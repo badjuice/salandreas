@@ -11,6 +11,7 @@ Adds to the converter output:
   - landmarks.json: areas (pitches, stadium, plazas, pools), points (monuments, ...), places
 """
 import math
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -20,6 +21,10 @@ STREET_MATCH_DIST = 9.0
 FIRE_STATION_NAME = "Bombeiros do Sal"   # no fire station in OSM inside the map: one is chosen
 
 # kind, priority. Higher priority wins when several POIs land on one building.
+# kinds whose whole block shares the look when the block is split into sections
+COMPOUND_KINDS = ("police", "hospital", "fire_station", "church", "school", "civic", "market")
+
+
 def classify(t):
     a, s = t.get("amenity"), t.get("shop")
     if a == "police":
@@ -72,6 +77,7 @@ def parse_osm(path):
         return np.array([((lo - lon0) * kx, (la - lat0) * ky) for la, lo in ll]).reshape(-1, 2)
 
     return {
+        "lat0": lat0, "lon0": lon0,
         "pois": [(t, proj([i])[0]) for i, t in pois],
         "ways": [(t, proj(ids)) for t, ids in ways if len(ids) >= 2],
     }
@@ -134,7 +140,7 @@ def _pts(a):
     return [[_r(x), _r(z)] for x, z in a]
 
 
-def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align, log):
+def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align, log, sections_csv=None):
     """Mutates buildings/roads (adds names, kinds) and returns the landmarks dict (or None)."""
     osm = parse_osm(osm_path)
     osm_bc = np.array([w.mean(0) for t, w in osm["ways"] if "building" in t and len(w) >= 3])
@@ -148,6 +154,16 @@ def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align,
 
     def G(p):   # OSM local metres -> Godot XZ
         return to_godot(np.asarray(p) @ R.T + T)
+
+    # big blocks -> separate buildings (Google Open Buildings, else procedural), before tagging
+    if sections_csv is not None:
+        import sections
+        polys = sections.load(sections_csv, osm["lat0"], osm["lon0"]) if Path(sections_csv).exists() else []
+        if not polys:
+            log(f"no Open Buildings file at {sections_csv} (run tools/fetch_open_buildings.py)")
+        groups = sections.apply(buildings, polys, topo_bc, to_godot, h_at, align, log)
+    else:
+        groups = []
 
     xs = [p for b in buildings for p in b["footprint"]]
     lo, hi = np.min(xs, 0) - 30, np.max(xs, 0) + 30
@@ -164,6 +180,11 @@ def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align,
         for i in near:
             if point_in_poly(p, fps[i]):
                 return int(i)
+        # inside a block that was split into sections, but between them (courtyard): the
+        # biggest section of that block
+        for orig, idx in groups:
+            if point_in_poly(p, orig):
+                return int(max(idx, key=lambda k: areas[k]))
         d = [(edge_dist(p, fps[i]), i) for i in near]
         dmin, i = min(d)
         return int(i) if dmin <= tol else None
@@ -254,6 +275,22 @@ def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align,
         _, mid, n, ln, gap = best
         return [_r(mid[0]), _r(mid[1]), _r(n[0], 4), _r(n[1], 4), _r(ln)], gap
 
+    # ---- blocks split into sections: a church / police / school... tag goes to the biggest
+    # section of its block, and the other sections share the kind (walls, minimap colour)
+    compound = {}
+    for orig, idx in groups:
+        hit = [i for i in idx if i in tagged and tagged[i]["kind"] in COMPOUND_KINDS]
+        if not hit:
+            continue
+        best = max(hit, key=lambda i: tagged[i]["prio"])
+        big = max(idx, key=lambda k: areas[k])
+        if big != best and big not in tagged:
+            tagged[big] = tagged.pop(best)
+            best = big
+        for i in idx:
+            if i != best and i not in tagged:
+                compound[i] = tagged[best]["kind"]
+
     # ---- the three featured buildings -----------------------------------------
     def pick(kind):
         c = [i for i, e in tagged.items() if e["kind"] == kind]
@@ -296,6 +333,9 @@ def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align,
         f, _ = front(i, major_only=(e["kind"] == "fire_station"))
         if f:
             b["front"] = f
+    for i, kind in compound.items():
+        buildings[i]["kind"] = kind
+        buildings[i]["compound"] = True    # shares the look, but no tower / signs of its own
     for kind, i in features.items():
         b = buildings[i]
         b["kind"] = kind

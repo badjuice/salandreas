@@ -8,6 +8,7 @@ uniform sampler2D noise_large : filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_detail : filter_linear_mipmap, repeat_enable;
 uniform sampler2D green_mask : filter_linear, repeat_disable;
 uniform sampler2D coast_mask : filter_linear, repeat_disable;
+uniform sampler2D rock_mask : filter_linear, repeat_disable;
 uniform float sea_level = 0.0;
 uniform vec2 map_origin = vec2(-464.5, -461.5);
 uniform vec2 map_size = vec2(930.0, 924.0);
@@ -15,6 +16,13 @@ uniform vec2 map_size = vec2(930.0, 924.0);
 uniform vec3 sand_color : source_color = vec3(0.80, 0.68, 0.50);
 uniform vec3 dirt_color : source_color = vec3(0.60, 0.45, 0.32);
 uniform vec3 rock_color : source_color = vec3(0.42, 0.36, 0.31);
+// volcanic rock of Monte Curral: dark basalt, rusty scoria, grey strata
+uniform vec3 basalt_color : source_color = vec3(0.24, 0.22, 0.21);
+uniform vec3 scoria_color : source_color = vec3(0.47, 0.27, 0.19);
+uniform vec3 strata_color : source_color = vec3(0.55, 0.53, 0.50);
+// loose volcanic ground on the mountain (instead of sand / dirt)
+uniform vec3 gravel_grey : source_color = vec3(0.46, 0.41, 0.37);
+uniform vec3 gravel_red : source_color = vec3(0.53, 0.36, 0.28);
 uniform vec3 grass_color : source_color = vec3(0.45, 0.52, 0.26);
 uniform float green_strength : hint_range(0.0, 1.0) = 0.85;
 uniform vec3 beach_color : source_color = vec3(0.93, 0.85, 0.66);
@@ -49,7 +57,19 @@ void fragment() {
 	col = mix(col, sea_bed_color * (0.8 + 0.3 * n_large), coast * smoothstep(-0.4, -2.5, y));
 
 	float slope = 1.0 - clamp(world_normal.y, 0.0, 1.0);
-	col = mix(col, rock_color * (0.8 + 0.4 * n_mid), smoothstep(0.07, 0.22, slope));
+	float rocky = texture(rock_mask, muv).r;
+	// rock colour: plain rock in town, volcanic tones on the mountain
+	vec3 volcanic = mix(basalt_color, scoria_color, smoothstep(0.35, 0.65, n_large));
+	float strata = smoothstep(0.6, 0.95, sin(world_pos.y * 1.3 + n_large * 9.0 + n_mid * 2.0) * 0.5 + 0.5);
+	volcanic = mix(volcanic, strata_color, strata * 0.22 * smoothstep(0.3, 0.6, n_large));
+	vec3 rock = mix(rock_color, volcanic, rocky) * (0.78 + 0.4 * n_mid) * (0.94 + 0.12 * n_fine);
+	// steep ground is rock everywhere; on the mountain ledges are scree (patchy rock)
+	// mountain ground: grey / reddish volcanic gravel with darker scree patches
+	vec3 gravel = mix(gravel_grey, gravel_red, smoothstep(0.3, 0.7, n_large + (n_mid - 0.5) * 0.4));
+	gravel *= (0.82 + 0.3 * n_mid) * (0.9 + 0.2 * n_fine);
+	gravel = mix(gravel, rock * 0.9, 0.45 * smoothstep(0.45, 0.75, n_mid));
+	col = mix(col, gravel, rocky * 0.92);
+	col = mix(col, rock, smoothstep(0.07, 0.22, slope));
 
 	float g = texture(green_mask, muv).r;
 	col = mix(col, grass_color * (0.75 + 0.5 * n_mid), g * green_strength);

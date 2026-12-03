@@ -42,6 +42,17 @@ builders change; the results are saved in the project.
    near the centre and makes it the *Bombeiros*. Sidewalks go on major roads and on roads with enough
    buildings along them, and are dropped where buildings leave no room. Thresholds are at the
    top of `convert_maps.py`.
+   **Building sections** (`tools/sections.py`): the map export and OSM often draw a whole block
+   or compound as one footprint (the police compound was a single 4700 m² box). Footprints over
+   350 m² are cut into the real separate buildings from Google Open Buildings (satellite
+   footprints, `data/openbuildings/espargos.csv`, refreshed with
+   `tools/.venv/bin/python tools/fetch_open_buildings.py`); blocks it doesn't split are cut
+   across their long side. Sections get varied heights. A church, police station, school... gives
+   its look to the whole block, but the tower, signs and feature go on the biggest section.
+   **Monte Curral** (`tools/mountain.py`, after the coast): rugged volcanic relief with broken
+   bands of rock cliffs (too steep to walk up) and scree ledges, away from the roads, the trail
+   and the buildings on top, so the road to the mast stays the easy way up. It writes
+   `rock_mask.png`, which the terrain shader uses for basalt, scoria and gravel colours.
    **Coast** (`tools/coast.py`): the square map becomes an island town. A ring road, the
    *Avenida Marginal*, runs on a wobbly loop about 40 m inside the original edge (it bends out
    around the radio mast and the stadium). Seaward of it the terrain drops to the sea: wide sand
@@ -91,6 +102,7 @@ The character asset also has `Pistol_*`, `Punch_*` and `Driving` animations for 
 ```
 godot --headless --script res://tests/test_player.gd      # movement/jump/curb checks, exit code 0 = pass
 godot --headless --script res://tests/test_coast.gd       # beaches, jetties, quay edge, place names
+godot --headless --script res://tests/test_mountain.gd    # Monte Curral can't be walked straight up from most sides
 godot --script res://tests/capture.gd -- /some/dir        # screenshots from several viewpoints
 godot --script res://tests/capture_landmarks.gd -- /some/dir   # screenshots of the landmarks
 godot --script res://tests/bench.gd                       # frame-time cost per feature

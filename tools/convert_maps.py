@@ -10,6 +10,7 @@ Outputs in data/espargos/ — all coordinates already in Godot space:
   - meta.json, heightmap.bin (float32, row-major [row=z][col=x], 1 m spacing)
   - buildings.json, roads.json, trees.json, green_areas.json, green_mask.png
   - landmarks.json + building kinds/names and street names from OpenStreetMap (osm_landmarks.py)
+  - rock_mask.png: rugged rock on Monte Curral (mountain.py, which also reshapes the heightmap)
   - coast.json + coast_mask.png: coastline, beaches, ring road and port (coast.py), which also
     reshapes the heightmap and removes what ends up in the sea
   - debug_layout.png (for eyeballing)
@@ -313,6 +314,8 @@ def main():
     ap.add_argument("--topo", default=str(DESKTOP / "sal-maps/topoexport-5EE561.zip"))
     ap.add_argument("--cad", default=str(DESKTOP / "sal-maps/cadmapper-espargos-sal-cv.zip"))
     ap.add_argument("--osm", default=str(ROOT / "data/osm/espargos.osm"))
+    ap.add_argument("--open-buildings", default=str(ROOT / "data/openbuildings/espargos.csv"),
+                        help="Google Open Buildings CSV (tools/fetch_open_buildings.py), splits large footprints")
     ap.add_argument("--out", default=str(ROOT / "data/espargos"))
     args = ap.parse_args()
     out = Path(args.out)
@@ -491,7 +494,7 @@ def main():
     if Path(args.osm).exists():
         import osm_landmarks
         landmarks = osm_landmarks.apply(args.osm, topo["buildings"], to_godot, h_at, buildings, roads,
-                                        align_similarity, log) or landmarks
+                                        align_similarity, log, sections_csv=args.open_buildings) or landmarks
         # nothing may stand on a pitch or in a pool (stray footprints, mapped trees)
         from osm_landmarks import point_in_poly as _pip
         open_areas = [a["polygon"] for a in landmarks["areas"] if a["kind"] in ("pitch", "pool")]
@@ -514,6 +517,21 @@ def main():
         buildings, roads, trees, landmarks, green, SIDEWALK_WIDTH, log)
     rows, cols = hm.shape
 
+    # --- Monte Curral: rugged rock and cliff bands, also on its seaward slopes --------------
+    import mountain
+    peaks = [p["pos"] for p in landmarks.get("places", []) if p.get("type") in ("peak", "volcano")]
+    if peaks:
+        peak = peaks[0]
+    else:
+        r_, c_ = np.unravel_index(hm.argmax(), hm.shape)
+        peak = [ox + c_ * GRID_STEP, oz + r_ * GRID_STEP]
+    rock_mask = mountain.apply(hm, (ox, oz), GRID_STEP, peak, buildings, roads, log)
+    # buildings and trees stand on protected ground, but keep their heights exact
+    for b in buildings:
+        g = np.array(b["footprint"])
+        gh = h_grid(hm, ox, oz, g[:, 0], g[:, 1])
+        b["base"], b["top_ground"] = round(float(gh.min()), 3), round(float(gh.max()), 3)
+
     # --- write ---------------------------------------------------------------
     (out / "heightmap.bin").write_bytes(hm.astype("<f4").tobytes())
     meta = {"cols": cols, "rows": rows, "step": GRID_STEP, "origin": [ox, oz],
@@ -527,9 +545,20 @@ def main():
     (out / "landmarks.json").write_text(json.dumps(landmarks, ensure_ascii=False))
     (out / "coast.json").write_text(json.dumps(coast, ensure_ascii=False))
     write_mask(out / "coast_mask.png", coast_mask)
+    write_mask(out / "rock_mask.png", rock_mask)
     write_green_mask(out / "green_mask.png", meta, green)
     write_debug_png(out / "debug_layout.png", hm, meta, buildings, roads, trees, green)
     log(f"wrote {out}")
+
+
+def h_grid(hm, ox, oz, gx, gz):
+    rows, cols = hm.shape
+    c = np.clip((np.asarray(gx) - ox) / GRID_STEP, 0, cols - 1.001)
+    r = np.clip((np.asarray(gz) - oz) / GRID_STEP, 0, rows - 1.001)
+    c0, r0 = np.floor(c).astype(int), np.floor(r).astype(int)
+    fc, fr = c - c0, r - r0
+    return (hm[r0, c0] * (1 - fc) * (1 - fr) + hm[r0, c0 + 1] * fc * (1 - fr)
+            + hm[r0 + 1, c0] * (1 - fc) * fr + hm[r0 + 1, c0 + 1] * fc * fr)
 
 
 def write_mask(path, mask):

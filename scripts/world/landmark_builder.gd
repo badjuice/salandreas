@@ -50,7 +50,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 				_hospital(ctx, b)
 			"fire_station":
 				_fire_station(ctx, b)
-		if b.kind == "church":
+		if b.kind == "church" and not b.compound:
 			_church(ctx, b)
 		elif b.kind == "tower":
 			_mast(ctx, b)

@@ -9,8 +9,12 @@
   Parente, L. (2023). https://doi.org/10.5281/zenodo.7676373
 - Tree canopy: Meta and World Resources Institute, Global Canopy Height Maps v2, CC BY 4.0.
 - Exported via topoexport.com.
+- Building sections: Google Open Buildings v3 (`data/openbuildings/espargos.csv`), used under ODbL v1.0
+  (the dataset is offered under CC BY 4.0 or ODbL at the user's choice). W. Sirko et al.,
+  "Continental-Scale Building Detection from High Resolution Satellite Imagery", 2021.
+  https://sites.research.google/open-buildings/
 
-The files in `data/osm/` and `data/espargos/` are, or are derived from, the data above, so the ODbL share-alike terms
+The files in `data/osm/`, `data/openbuildings/` and `data/espargos/` are, or are derived from, the data above, so the ODbL share-alike terms
 apply to them.
 
 ## Assets

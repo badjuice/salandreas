@@ -9,6 +9,31 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+### Added
+- Large footprints are split into separate buildings (`tools/sections.py`). Footprints over
+  350 m² are cut along the real building outlines from Google Open Buildings (satellite
+  footprints; `tools/fetch_open_buildings.py`, `data/openbuildings/`), and blocks it doesn't
+  split are cut across their long side. 143 blocks were split; for example, the police compound
+  is now its real separate buildings instead of one 4700 m² box. Sections have varied heights
+  (1 to 3 floors).
+- Monte Curral is rugged volcanic rock (`tools/mountain.py`): gullies, crags and broken bands of
+  rock cliffs too steep to walk up, with scree ledges between them. Walking straight up the
+  sides is blocked from 7 of 8 directions; the road to the radio mast is still the easy way up.
+- Rock colours on the mountain: dark basalt, rusty scoria and grey strata on the cliffs, and
+  grey and red-brown volcanic gravel instead of sand and dirt on the ground.
+- `tests/test_mountain.gd`.
+
+### Changed
+- The whole block of a church, police station, hospital, school, market or civic building takes
+  that building's look. The tower, signs and feature go on its biggest section.
+- Steep slopes elsewhere use the same rock colours.
+- 813 buildings in the map (from 456): the same blocks, now in sections.
+
+### Fixed
+- Police station, Adventist church and other large buildings looked like a single huge box.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

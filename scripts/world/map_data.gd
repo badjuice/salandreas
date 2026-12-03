@@ -66,6 +66,8 @@ func load_dir(dir: String) -> Error:
 			"kind": String(b.get("kind", "")), "name": String(b.get("name", "")),
 			"signs": Array(b.get("signs", [])), "feature": String(b.get("feature", "")),
 			"title": String(b.get("title", "")),
+			# other sections of a split block (church hall, police compound...): same look only
+			"compound": bool(b.get("compound", false)),
 		}
 		if b.has("front"):
 			var f: Array = b.front

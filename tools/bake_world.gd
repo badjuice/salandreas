@@ -77,6 +77,8 @@ func _materials(map: MapData) -> Dictionary:
 	if map.coast_mask_path != "":
 		sh.set_shader_parameter("coast_mask", load(map.coast_mask_path))
 	sh.set_shader_parameter("sea_level", map.sea_level)
+	if FileAccess.file_exists(DATA_DIR.path_join("rock_mask.png")):
+		sh.set_shader_parameter("rock_mask", load(DATA_DIR.path_join("rock_mask.png")))
 	m.terrain = _save(sh, "terrain")
 	# sea
 	var sea := ShaderMaterial.new()

@@ -1,40 +1,47 @@
 [gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" path="res://shaders/terrain.gdshader" id="1_5bfhh"]
-[ext_resource type="Texture2D" path="res://data/espargos/coast_mask.png" id="2_6w4p0"]
-[ext_resource type="Texture2D" path="res://data/espargos/green_mask.png" id="3_n5rlt"]
+[ext_resource type="Shader" path="res://shaders/terrain.gdshader" id="1_6w4p0"]
+[ext_resource type="Texture2D" path="res://data/espargos/coast_mask.png" id="2_n5rlt"]
+[ext_resource type="Texture2D" path="res://data/espargos/green_mask.png" id="3_jq0u0"]
+[ext_resource type="Texture2D" path="res://data/espargos/rock_mask.png" id="4_e7cy3"]
 
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_jq0u0"]
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_dicvw"]
 seed = 23
 frequency = 0.03
 fractal_octaves = 4
-
-[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_e7cy3"]
-noise = SubResource("FastNoiseLite_jq0u0")
-seamless = true
-
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_dicvw"]
-seed = 11
-frequency = 0.012
-fractal_octaves = 3
 
 [sub_resource type="NoiseTexture2D" id="NoiseTexture2D_2njj2"]
 noise = SubResource("FastNoiseLite_dicvw")
 seamless = true
 
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_lqqj3"]
+seed = 11
+frequency = 0.012
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_cmpb7"]
+noise = SubResource("FastNoiseLite_lqqj3")
+seamless = true
+
 [resource]
 render_priority = 0
-shader = ExtResource("1_5bfhh")
-shader_parameter/noise_large = SubResource("NoiseTexture2D_2njj2")
-shader_parameter/noise_detail = SubResource("NoiseTexture2D_e7cy3")
-shader_parameter/green_mask = ExtResource("3_n5rlt")
-shader_parameter/coast_mask = ExtResource("2_6w4p0")
+shader = ExtResource("1_6w4p0")
+shader_parameter/noise_large = SubResource("NoiseTexture2D_cmpb7")
+shader_parameter/noise_detail = SubResource("NoiseTexture2D_2njj2")
+shader_parameter/green_mask = ExtResource("3_jq0u0")
+shader_parameter/coast_mask = ExtResource("2_n5rlt")
+shader_parameter/rock_mask = ExtResource("4_e7cy3")
 shader_parameter/sea_level = 0.0
 shader_parameter/map_origin = Vector2(-585, -582)
 shader_parameter/map_size = Vector2(1170, 1164)
 shader_parameter/sand_color = null
 shader_parameter/dirt_color = null
 shader_parameter/rock_color = null
+shader_parameter/basalt_color = null
+shader_parameter/scoria_color = null
+shader_parameter/strata_color = null
+shader_parameter/gravel_grey = null
+shader_parameter/gravel_red = null
 shader_parameter/grass_color = null
 shader_parameter/green_strength = null
 shader_parameter/beach_color = null
