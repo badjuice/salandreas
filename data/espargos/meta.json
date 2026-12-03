@@ -1,0 +1,16 @@
+{
+ "cols": 465,
+ "rows": 462,
+ "step": 2.0,
+ "origin": [
+  -464.0,
+  -461.0
+ ],
+ "size": [
+  928.0,
+  922.0
+ ],
+ "source_zmin": 30.485960871865462,
+ "max_height": 60.06747055053711,
+ "cadmapper_aligned": true
+}

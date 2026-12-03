@@ -1,0 +1,10 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/prototype/Light/texture_01.png" id="1_skyam"]
+
+[resource]
+albedo_color = Color(0.78, 0.66, 0.52, 1)
+albedo_texture = ExtResource("1_skyam")
+roughness = 0.9
+uv1_scale = Vector3(0.1, 0.1, 1)
+texture_filter = 5

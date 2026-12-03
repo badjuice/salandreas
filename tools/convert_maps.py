@@ -1,0 +1,563 @@
+#!/usr/bin/env python3
+"""Convert the exported Espargos map data into Godot-friendly files.
+
+Inputs (zips, extracted to a temp dir):
+  - topoexport zip: 3D GLB (terrain mesh) + binary 2D DXF (footprints, road axes, trees...)
+  - cadmapper zip: ASCII DXF, used only for road classification (major/minor/path)
+
+Outputs in data/espargos/ — all coordinates already in Godot space:
+  Godot X = east, Godot Y = up, Godot Z = south. Map centered on (0, 0); lowest ground at y = 0.
+  - meta.json, heightmap.bin (float32, row-major [row=z][col=x], 1 m spacing)
+  - buildings.json, roads.json, trees.json, green_areas.json, green_mask.png
+  - landmarks.json + building kinds/names and street names from OpenStreetMap (osm_landmarks.py)
+  - debug_layout.png (for eyeballing)
+
+Usage:  tools/.venv/bin/python tools/convert_maps.py [--topo ZIP] [--cad ZIP] [--out DIR]
+"""
+import argparse
+import json
+import math
+import re
+import struct
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+import ezdxf
+import numpy as np
+
+# ---------------------------------------------------------------- config ----
+GRID_STEP = 2.0                 # heightmap spacing (m); source DTM is 30 m, so 2 m loses nothing
+SIDEWALK_BUILDINGS_PER_100M = 4.0   # building density along a road that earns sidewalks
+SIDEWALK_SEARCH_DIST = 15.0     # how far from the road edge a building counts (m)
+MIN_SIDEWALK_ROAD_WIDTH = 5.0   # narrow lanes / paths never get sidewalks
+CLASS_MATCH_DIST = 8.0          # max distance to a cadmapper road for class transfer (m)
+ALIGN_MAX_RESIDUAL = 5.0        # median error above which cadmapper alignment is rejected (m)
+DEFAULT_WIDTH = {"major": 9.0, "minor": 6.5, "path": 3.0, "unknown": 6.0}
+SPARSE_ROAD_WIDTH = 5.0         # unclassified roads in sparse areas (dirt tracks on the outskirts)
+SIDEWALK_WIDTH = 1.6            # per side (m)
+MIN_ROAD_WIDTH = 3.0
+CLEARANCE_PERCENTILE = 15       # road may not be wider than this percentile of building clearance
+DEFAULT_BUILDING_HEIGHT = 6.0
+# ------------------------------------------------------------------------------
+
+ROOT = Path(__file__).resolve().parent.parent
+DESKTOP = ROOT.parent
+
+
+def log(*a):
+    print("[convert]", *a, flush=True)
+
+
+# ------------------------------------------------------------------ GLB -------
+def load_glb(path):
+    b = Path(path).read_bytes()
+    magic, _ver, _len = struct.unpack("<III", b[:12])
+    assert magic == 0x46546C67, "not a GLB"
+    off = 12
+    js, binchunk = None, None
+    while off < len(b):
+        clen, ctype = struct.unpack("<II", b[off:off + 8])
+        data = b[off + 8: off + 8 + clen]
+        if ctype == 0x4E4F534A:
+            js = json.loads(data)
+        elif ctype == 0x004E4942:
+            binchunk = data
+        off += 8 + clen
+    return js, binchunk
+
+
+def glb_accessor(js, binchunk, idx):
+    acc = js["accessors"][idx]
+    bv = js["bufferViews"][acc["bufferView"]]
+    comp = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5121: np.uint8}[acc["componentType"]]
+    ncomp = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[acc["type"]]
+    start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    arr = np.frombuffer(binchunk, dtype=comp, count=acc["count"] * ncomp, offset=start)
+    return arr.reshape(acc["count"], ncomp) if ncomp > 1 else arr
+
+
+def glb_ground_triangles(js, binchunk):
+    """Return (N,3,3) triangles of the TPX_Ground mesh in source coords (x east, y north, z up)."""
+    tris = []
+    for mesh in js["meshes"]:
+        if not re.fullmatch(r"TPX_Ground(_\d+)?", mesh.get("name", "")):
+            continue
+        for prim in mesh["primitives"]:
+            pos = glb_accessor(js, binchunk, prim["attributes"]["POSITION"]).astype(np.float64)
+            if "indices" in prim:
+                idx = glb_accessor(js, binchunk, prim["indices"]).astype(np.int64).reshape(-1, 3)
+            else:
+                idx = np.arange(len(pos)).reshape(-1, 3)
+            tris.append(pos[idx])
+    if not tris:
+        sys.exit("TPX_Ground mesh not found in GLB")
+    # make sure the ground node has no transform (we rely on that)
+    for n in js["nodes"]:
+        if n.get("name", "").startswith("TPX_Ground") and any(k in n for k in ("matrix", "translation", "rotation", "scale")):
+            log("WARNING: TPX_Ground node has a transform; ignoring it")
+    return np.concatenate(tris)
+
+
+def rasterize_heightmap(tris, width, height, step):
+    """Barycentric rasterization of triangles onto a grid in *source* coords.
+    Grid cell (r, c) samples source point x = c*step, y = r*step."""
+    cols = int(math.floor(width / step)) + 1
+    rows = int(math.floor(height / step)) + 1
+    hm = np.full((rows, cols), np.nan)
+    for t in tris:
+        (x0, y0, z0), (x1, y1, z1), (x2, y2, z2) = t
+        det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+        if abs(det) < 1e-9:
+            continue
+        cmin = max(0, int(math.ceil(min(x0, x1, x2) / step)))
+        cmax = min(cols - 1, int(math.floor(max(x0, x1, x2) / step)))
+        rmin = max(0, int(math.ceil(min(y0, y1, y2) / step)))
+        rmax = min(rows - 1, int(math.floor(max(y0, y1, y2) / step)))
+        if cmin > cmax or rmin > rmax:
+            continue
+        cs = np.arange(cmin, cmax + 1) * step
+        rs = np.arange(rmin, rmax + 1) * step
+        X, Y = np.meshgrid(cs, rs)
+        l0 = ((y1 - y2) * (X - x2) + (x2 - x1) * (Y - y2)) / det
+        l1 = ((y2 - y0) * (X - x2) + (x0 - x2) * (Y - y2)) / det
+        l2 = 1.0 - l0 - l1
+        inside = (l0 >= -1e-6) & (l1 >= -1e-6) & (l2 >= -1e-6)
+        z = l0 * z0 + l1 * z1 + l2 * z2
+        sub = hm[rmin:rmax + 1, cmin:cmax + 1]
+        sub[inside] = z[inside]
+    # fill gaps (edges) by nearest valid neighbour sweeps
+    missing = np.isnan(hm)
+    if missing.any():
+        log(f"filling {missing.sum()} heightmap holes")
+        for _ in range(50):
+            if not np.isnan(hm).any():
+                break
+            padded = np.pad(hm, 1, mode="edge")
+            neigh = np.stack([padded[:-2, 1:-1], padded[2:, 1:-1], padded[1:-1, :-2], padded[1:-1, 2:]])
+            fill = np.nanmean(np.where(np.isnan(neigh), np.nan, neigh), axis=0)
+            hm = np.where(np.isnan(hm), fill, hm)
+        hm = np.nan_to_num(hm, nan=np.nanmin(hm))
+    return hm
+
+
+# ------------------------------------------------------------------ DXF -------
+def poly_area(pts):
+    x, y = pts[:, 0], pts[:, 1]
+    return 0.5 * (np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+
+
+def point_in_poly(px, py, pts):
+    inside = False
+    n = len(pts)
+    j = n - 1
+    for i in range(n):
+        xi, yi = pts[i]
+        xj, yj = pts[j]
+        if (yi > py) != (yj > py) and px < (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def seg_dist(p, a, b):
+    """Distance from points p (N,2) to segment ab."""
+    ab = b - a
+    t = np.clip(((p - a) @ ab) / max(ab @ ab, 1e-12), 0, 1)
+    return np.linalg.norm(p - (a + t[:, None] * ab), axis=1)
+
+
+def polyline_dist(p, line):
+    d = np.full(len(p), np.inf)
+    for a, b in zip(line[:-1], line[1:]):
+        d = np.minimum(d, seg_dist(p, a, b))
+    return d
+
+
+def resample(line, step):
+    out = [line[0]]
+    for a, b in zip(line[:-1], line[1:]):
+        seg = np.linalg.norm(b - a)
+        n = max(1, int(seg // step))
+        for k in range(1, n + 1):
+            out.append(a + (b - a) * k / n)
+    return np.array(out)
+
+
+def clean_polygon(pts):
+    pts = np.asarray(pts, dtype=np.float64)
+    if len(pts) > 1 and np.allclose(pts[0], pts[-1]):
+        pts = pts[:-1]
+    keep = [pts[0]]
+    for p in pts[1:]:
+        if np.linalg.norm(p - keep[-1]) > 0.05:
+            keep.append(p)
+    pts = np.array(keep)
+    if len(pts) > 3 and np.linalg.norm(pts[0] - pts[-1]) < 0.05:
+        pts = pts[:-1]
+    return pts
+
+
+def load_topo_dxf(path):
+    doc = ezdxf.readfile(path)
+    msp = doc.modelspace()
+    out = {"buildings": [], "heights": [], "axes": [], "contours": [], "trees": [], "green": [], "frame": None}
+    for e in msp:
+        lay, t = e.dxf.layer, e.dxftype()
+        if lay == "TPX_BUILDINGS" and t == "LWPOLYLINE":
+            pts = clean_polygon([(p[0], p[1]) for p in e.get_points("xy")])
+            if len(pts) >= 3:
+                out["buildings"].append(pts)
+        elif lay == "TPX_BUILDING_HEIGHTS_TEXT" and t == "TEXT":
+            m = re.search(r"([\d.]+)", e.dxf.text)
+            if m:
+                out["heights"].append((e.dxf.insert[0], e.dxf.insert[1], float(m.group(1))))
+        elif lay == "TPX_ROADS_AXES" and t == "LWPOLYLINE":
+            pts = np.array([(p[0], p[1]) for p in e.get_points("xy")], dtype=np.float64)
+            if len(pts) >= 2:
+                out["axes"].append(pts)
+        elif lay == "TPX_ROADS_CONTOURS" and t == "LWPOLYLINE":
+            pts = np.array([(p[0], p[1]) for p in e.get_points("xy")], dtype=np.float64)
+            if e.closed:
+                pts = np.vstack([pts, pts[:1]])
+            out["contours"].append(pts)
+        elif lay == "TPX_VEGETATION_TREES_INDIVIDUAL" and t == "INSERT":
+            m = re.match(r"TREETR(\d+)_CR(\d+)", e.dxf.name)
+            trunk, crown = (int(m.group(1)), int(m.group(2)) / 10.0) if m else (4, 5.0)
+            out["trees"].append((e.dxf.insert[0], e.dxf.insert[1], trunk, crown))
+        elif lay == "TPX_VEGETATION_GREEN_SPACES" and t == "LWPOLYLINE":
+            pts = clean_polygon([(p[0], p[1]) for p in e.get_points("xy")])
+            if len(pts) >= 3:
+                out["green"].append(pts)
+        elif lay == "TPX_FRAME_PROJECT" and t == "LWPOLYLINE":
+            pts = np.array([(p[0], p[1]) for p in e.get_points("xy")])
+            out["frame"] = (pts[:, 0].max() - pts[:, 0].min(), pts[:, 1].max() - pts[:, 1].min())
+    return out
+
+
+def load_cad_dxf(path):
+    """Minimal ASCII DXF reader for cadmapper's POLYLINE/VERTEX entities."""
+    lines = Path(path).read_text(errors="replace").splitlines()
+    pairs = [(lines[i].strip(), lines[i + 1].strip()) for i in range(0, len(lines) - 1, 2)]
+    polys = {}
+    cur, cur_layer, ent, layer, vx, vy = None, None, None, None, None, None
+
+    def flush_vertex():
+        if ent == "VERTEX" and cur is not None and vx is not None:
+            cur.append((vx, vy))
+
+    for code, val in pairs:
+        if code == "0":
+            flush_vertex()
+            if val == "SEQEND" and cur is not None:
+                polys.setdefault(cur_layer, []).append(np.array(cur))
+                cur = None
+            ent, layer, vx, vy = val, None, None, None
+            if val == "POLYLINE":
+                cur = []
+        elif code == "8":
+            layer = val
+            if ent == "POLYLINE":
+                cur_layer = val
+        elif code == "10":
+            vx = float(val)
+        elif code == "20":
+            vy = float(val)
+    return {k: [p for p in v if len(p) >= 2] for k, v in polys.items()}
+
+
+# ------------------------------------------------------------ alignment -------
+def nearest(src, dst):
+    """For each src point, index and distance of nearest dst point (brute force, small sets)."""
+    d2 = ((src[:, None, :] - dst[None, :, :]) ** 2).sum(-1)
+    idx = d2.argmin(1)
+    return idx, np.sqrt(d2[np.arange(len(src)), idx])
+
+
+def align_similarity(src, dst):
+    """Find R(theta), t with dst ≈ R src + t (both datasets are in metres, so scale is fixed at 1).
+    Coarse translation vote over all point pairs, then ICP on close matches only (the two
+    exports cover different, partly overlapping areas, so most points have no partner)."""
+    diffs = (dst[None, :, :] - src[:, None, :]).reshape(-1, 2)
+    lim = 1500
+    H, xe, ye = np.histogram2d(diffs[:, 0], diffs[:, 1], bins=[np.arange(-lim, lim, 3.0)] * 2)
+    i, j = np.unravel_index(H.argmax(), H.shape)
+    t = np.array([(xe[i] + xe[i + 1]) / 2, (ye[j] + ye[j + 1]) / 2])
+    R = np.eye(2)
+    cutoff = 8.0
+    for it in range(40):
+        moved = src @ R.T + t
+        idx, d = nearest(moved, dst)
+        m = d <= cutoff
+        if m.sum() < 10:
+            break
+        A, B = src[m], dst[idx[m]]
+        ma, mb = A.mean(0), B.mean(0)
+        U, _S, Vt = np.linalg.svd((B - mb).T @ (A - ma))
+        D = np.diag([1, np.sign(np.linalg.det(U @ Vt))])
+        R = U @ D @ Vt
+        t = mb - R @ ma
+        cutoff = max(3.0, cutoff * 0.9)
+    moved = src @ R.T + t
+    _, d = nearest(moved, dst)
+    inl = d <= 4.0
+    return 1.0, R, t, float(np.median(d[inl])) if inl.any() else 1e9, int(inl.sum())
+
+
+# ----------------------------------------------------------------- main -------
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--topo", default=str(DESKTOP / "sal-maps/topoexport-5EE561.zip"))
+    ap.add_argument("--cad", default=str(DESKTOP / "sal-maps/cadmapper-espargos-sal-cv.zip"))
+    ap.add_argument("--osm", default=str(ROOT / "data/osm/espargos.osm"))
+    ap.add_argument("--out", default=str(ROOT / "data/espargos"))
+    args = ap.parse_args()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        zipfile.ZipFile(args.topo).extractall(tmp / "topo")
+        zipfile.ZipFile(args.cad).extractall(tmp / "cad")
+        glb = next((tmp / "topo").rglob("*.glb"))
+        topo_dxf = next((tmp / "topo").rglob("*.dxf"))
+        cad_dxf = next((tmp / "cad").rglob("*.dxf"))
+        js, binchunk = load_glb(glb)
+        topo = load_topo_dxf(topo_dxf)
+        cad = load_cad_dxf(cad_dxf)
+
+    W, Hh = topo["frame"]
+    log(f"frame {W:.1f} x {Hh:.1f} m")
+
+    # --- heightmap (source coords), then flip to Godot orientation ----------
+    tris = glb_ground_triangles(js, binchunk)
+    hm_src = rasterize_heightmap(tris, W, Hh, GRID_STEP)
+    zmin = float(hm_src.min())
+    rows, cols = hm_src.shape
+    # Godot row r (z increasing south) corresponds to source y = (rows-1-r)*step
+    hm = (hm_src[::-1, :] - zmin).astype(np.float32)
+    log(f"heightmap {cols}x{rows}, height range 0..{hm.max():.1f} m (source zmin {zmin:.1f})")
+    size_x = (cols - 1) * GRID_STEP
+    size_z = (rows - 1) * GRID_STEP
+    ox, oz = -size_x / 2, -size_z / 2   # Godot coords of heightmap sample (0,0)
+    src_ymax = (rows - 1) * GRID_STEP
+
+    def to_godot(pts):
+        pts = np.asarray(pts, dtype=np.float64)
+        return np.stack([pts[..., 0] + ox, (src_ymax - pts[..., 1]) + oz], axis=-1)
+
+    def h_at(gx, gz):
+        c = np.clip((np.asarray(gx) - ox) / GRID_STEP, 0, cols - 1.001)
+        r = np.clip((np.asarray(gz) - oz) / GRID_STEP, 0, rows - 1.001)
+        c0, r0 = np.floor(c).astype(int), np.floor(r).astype(int)
+        fc, fr = c - c0, r - r0
+        return (hm[r0, c0] * (1 - fc) * (1 - fr) + hm[r0, c0 + 1] * fc * (1 - fr)
+                + hm[r0 + 1, c0] * (1 - fc) * fr + hm[r0 + 1, c0 + 1] * fc * fr)
+
+    # --- buildings ------------------------------------------------------------
+    heights = np.array(topo["heights"]) if topo["heights"] else np.zeros((0, 3))
+    buildings = []
+    for i, poly in enumerate(topo["buildings"]):
+        if abs(poly_area(poly)) < 4.0:
+            continue
+        h = None
+        if len(heights):
+            inside = [k for k in range(len(heights)) if point_in_poly(heights[k, 0], heights[k, 1], poly)]
+            if inside:
+                h = float(heights[inside[0], 2])
+            else:
+                c = poly.mean(0)
+                d = np.hypot(heights[:, 0] - c[0], heights[:, 1] - c[1])
+                if d.min() < 8:
+                    h = float(heights[d.argmin(), 2])
+        h = h or DEFAULT_BUILDING_HEIGHT
+        g = to_godot(poly)
+        if poly_area(g) < 0:      # enforce counter-clockwise in Godot XZ (x right, z down)
+            g = g[::-1]
+        gh = h_at(g[:, 0], g[:, 1])
+        buildings.append({
+            "id": len(buildings),
+            "height": round(h, 2),
+            "base": round(float(gh.min()), 3),
+            "top_ground": round(float(gh.max()), 3),
+            "footprint": [[round(float(x), 3), round(float(z), 3)] for x, z in g],
+        })
+    log(f"buildings: {len(buildings)} (heights: {sorted(set(b['height'] for b in buildings))[:12]}...)")
+
+    # --- cadmapper alignment & road classes -----------------------------------
+    cad_cent = np.array([p.mean(0) for p in cad.get("buildings", []) if len(p) >= 3])
+    topo_cent = np.array([p.mean(0) for p in topo["buildings"]])
+    cad_roads = {cls: cad.get(layer, []) for cls, layer in
+                 (("major", "major_roads"), ("minor", "minor_roads"), ("path", "paths"))}
+    aligned = False
+    if len(cad_cent) > 20:
+        s, R, t, resid, n_inl = align_similarity(cad_cent, topo_cent)
+        log(f"cadmapper alignment: rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.2f}°, "
+            f"translation ({t[0]:.1f}, {t[1]:.1f}), {n_inl} matched buildings, median residual {resid:.2f} m")
+        if resid <= ALIGN_MAX_RESIDUAL and n_inl >= 30:
+            aligned = True
+            cad_roads = {cls: [s * l @ R.T + t for l in lines] for cls, lines in cad_roads.items()}
+        else:
+            log("WARNING: alignment rejected; using building density only for sidewalks")
+    log("cadmapper roads: " + ", ".join(f"{k}={len(v)}" for k, v in cad_roads.items()))
+
+    # --- roads ----------------------------------------------------------------
+    bcent = np.array([np.mean(np.array(b["footprint"]), axis=0) for b in buildings])
+    brad = np.array([np.max(np.linalg.norm(np.array(b["footprint"]) - c, axis=1))
+                     for b, c in zip(buildings, bcent)])
+    bedges = np.array([[p[k], p[(k + 1) % len(p)]] for p in topo["buildings"] for k in range(len(p))]) \
+        if topo["buildings"] else np.zeros((0, 2, 2))
+    roads, n_sidewalk = [], 0
+    class_count = {}
+    for axis in topo["axes"]:
+        length = float(np.linalg.norm(np.diff(axis, axis=0), axis=1).sum())
+        if length < 1.0:
+            continue
+        samples = resample(axis, 3.0)
+        # class from cadmapper
+        cls = "unknown"
+        if aligned:
+            best = {}
+            for c, lines in cad_roads.items():
+                if not lines:
+                    continue
+                d = np.min([polyline_dist(samples, l) for l in lines], axis=0)
+                best[c] = float(np.mean(d <= CLASS_MATCH_DIST))
+            if best:
+                c, frac = max(best.items(), key=lambda kv: kv[1])
+                if frac >= 0.4:
+                    cls = c
+        class_count[cls] = class_count.get(cls, 0) + 1
+        # building density along the road (decides sidewalks for unclassified roads)
+        g = to_godot(axis)
+        near = 0
+        if len(bcent):
+            d = np.full(len(bcent), np.inf)
+            for a, b in zip(g[:-1], g[1:]):
+                d = np.minimum(d, seg_dist(bcent, a, b))
+            near = int(np.sum(d - brad <= DEFAULT_WIDTH["minor"] / 2 + SIDEWALK_SEARCH_DIST))
+        density = near / max(length, 25.0) * 100.0
+        # nominal width by class (topoexport's own road outlines are a uniform ~3 m, too narrow)
+        width = DEFAULT_WIDTH[cls]
+        if cls == "unknown":
+            width = DEFAULT_WIDTH["minor"] if density >= SIDEWALK_BUILDINGS_PER_100M else SPARSE_ROAD_WIDTH
+        sidewalk = cls != "path" and (cls == "major" or density >= SIDEWALK_BUILDINGS_PER_100M)
+        # never let the road (plus sidewalks) run into buildings: clearance to the nearest wall
+        clear = np.inf
+        if len(bedges):
+            inner = samples[1:-1] if len(samples) > 4 else samples
+            dd = np.full(len(inner), np.inf)
+            for k in range(0, len(bedges), 4096):
+                ea, eb = bedges[k:k + 4096, 0], bedges[k:k + 4096, 1]
+                ab = eb - ea
+                tt = np.clip((((inner[:, None, :] - ea[None]) * ab[None]).sum(-1)) / np.maximum((ab ** 2).sum(-1), 1e-9)[None], 0, 1)
+                proj = ea[None] + tt[..., None] * ab[None]
+                dd = np.minimum(dd, np.linalg.norm(inner[:, None, :] - proj, axis=-1).min(1))
+            clear = float(np.percentile(dd, CLEARANCE_PERCENTILE))
+        if sidewalk and 2 * clear - 2 * SIDEWALK_WIDTH - 0.4 < max(MIN_SIDEWALK_ROAD_WIDTH, width * 0.7):
+            sidewalk = False     # no room for sidewalks here
+        room = 2 * clear - (2 * SIDEWALK_WIDTH if sidewalk else 0) - 0.4
+        width = float(max(MIN_ROAD_WIDTH, min(width, room)))
+        n_sidewalk += sidewalk
+        gh = h_at(g[:, 0], g[:, 1])
+        roads.append({
+            "id": len(roads),
+            "class": cls,
+            "width": round(width, 2),
+            "sidewalk": bool(sidewalk),
+            "sidewalk_width": SIDEWALK_WIDTH if sidewalk else 0.0,
+            "building_density": round(density, 2),
+            "points": [[round(float(x), 3), round(float(y), 3), round(float(z), 3)]
+                       for (x, z), y in zip(g, gh)],
+        })
+    log(f"roads: {len(roads)} axes, classes {class_count}, sidewalks on {n_sidewalk}")
+
+    # --- trees ------------------------------------------------------------------
+    trees = []
+    for x, y, trunk, crown in topo["trees"]:
+        gx, gz = to_godot([[x, y]])[0]
+        trees.append({"pos": [round(float(gx), 3), round(float(h_at(gx, gz)), 3), round(float(gz), 3)],
+                      "trunk": trunk, "crown": crown})
+    log(f"trees: {len(trees)}")
+
+    green = [[[round(float(x), 3), round(float(z), 3)] for x, z in to_godot(p)] for p in topo["green"]]
+    log(f"green areas: {len(green)}")
+
+    # --- OpenStreetMap: landmarks, POI names, street and district names ----------
+    landmarks = {"areas": [], "points": [], "places": []}
+    if Path(args.osm).exists():
+        import osm_landmarks
+        landmarks = osm_landmarks.apply(args.osm, topo["buildings"], to_godot, h_at, buildings, roads,
+                                        align_similarity, log) or landmarks
+        # nothing may stand on a pitch or in a pool (stray footprints, mapped trees)
+        from osm_landmarks import point_in_poly as _pip
+        open_areas = [a["polygon"] for a in landmarks["areas"] if a["kind"] in ("pitch", "pool")]
+        def blocked(p):
+            return any(_pip(p, poly) for poly in open_areas)
+        n0, t0 = len(buildings), len(trees)
+        buildings = [b for b in buildings if not blocked(np.mean(np.array(b["footprint"]), axis=0))]
+        for i, b in enumerate(buildings):
+            b["id"] = i
+        trees = [t for t in trees if not blocked((t["pos"][0], t["pos"][2]))]
+        log(f"removed {n0 - len(buildings)} buildings and {t0 - len(trees)} trees standing on pitches/pools")
+    else:
+        log(f"no OSM file at {args.osm} (run tools/fetch_osm.py); skipping landmarks")
+
+    # --- write ---------------------------------------------------------------
+    (out / "heightmap.bin").write_bytes(hm.astype("<f4").tobytes())
+    meta = {"cols": cols, "rows": rows, "step": GRID_STEP, "origin": [ox, oz],
+            "size": [size_x, size_z], "source_zmin": zmin, "max_height": float(hm.max()),
+            "cadmapper_aligned": aligned}
+    (out / "meta.json").write_text(json.dumps(meta, indent=1))
+    (out / "buildings.json").write_text(json.dumps(buildings))
+    (out / "roads.json").write_text(json.dumps(roads))
+    (out / "trees.json").write_text(json.dumps(trees))
+    (out / "green_areas.json").write_text(json.dumps(green))
+    (out / "landmarks.json").write_text(json.dumps(landmarks, ensure_ascii=False))
+    write_green_mask(out / "green_mask.png", meta, green)
+    write_debug_png(out / "debug_layout.png", hm, meta, buildings, roads, trees, green)
+    log(f"wrote {out}")
+
+
+def write_green_mask(path, meta, green):
+    """L8 mask, one pixel per heightmap sample (row = Godot z), white inside green areas, softened."""
+    from PIL import Image, ImageDraw, ImageFilter
+    ox, oz = meta["origin"]
+    img = Image.new("L", (meta["cols"], meta["rows"]), 0)
+    dr = ImageDraw.Draw(img)
+    for g in green:
+        dr.polygon([((x - ox) / meta["step"], (z - oz) / meta["step"]) for x, z in g], fill=255)
+    img.filter(ImageFilter.GaussianBlur(1.5)).save(path)
+
+
+def write_debug_png(path, hm, meta, buildings, roads, trees, green):
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return
+    ox, oz = meta["origin"]
+    shade = ((hm - hm.min()) / max(np.ptp(hm), 1) * 120 + 100).astype(np.uint8)
+    img = Image.fromarray(np.stack([shade, shade * 0 + shade, (shade * 0.85).astype(np.uint8)], -1), "RGB")
+    dr = ImageDraw.Draw(img)
+
+    def px(p):
+        return ((p[0] - ox) / meta["step"], (p[1] - oz) / meta["step"])
+    for g in green:
+        dr.polygon([px(p) for p in g], fill=(120, 180, 100))
+    for r in roads:
+        col = {"major": (230, 60, 60), "minor": (80, 80, 80), "path": (160, 120, 60)}.get(r["class"], (40, 40, 160))
+        pts = [px((p[0], p[2])) for p in r["points"]]
+        if r["sidewalk"]:
+            dr.line(pts, fill=(255, 255, 255), width=int(r["width"] + 2 * r["sidewalk_width"]))
+        dr.line(pts, fill=col, width=max(1, int(r["width"])))
+    for b in buildings:
+        dr.polygon([px(p) for p in b["footprint"]], fill=(200, 140, 90), outline=(90, 50, 30))
+    for t in trees:
+        x, y = px((t["pos"][0], t["pos"][2]))
+        dr.ellipse([x - 2, y - 2, x + 2, y + 2], fill=(0, 110, 0))
+    img.save(path)
+
+
+if __name__ == "__main__":
+    main()

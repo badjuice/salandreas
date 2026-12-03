@@ -1,0 +1,141 @@
+class_name Minimap
+extends Control
+## GTA-style round minimap. A top-down orthographic camera in a SubViewport renders only the
+## flat minimap geometry (render layer 20) baked into the world. The map turns with the
+## player's camera, so "up" on the minimap is the direction the camera looks; the player
+## arrow in the centre shows which way the character faces.
+## Blips (police, hospital, fire station, stadium) come from Marker3D nodes in the "map_blip"
+## group; out-of-range blips stick to the rim, like in GTA.
+
+const LAYER := 1 << 19
+const CAMERA_HEIGHT := 450.0    # minimap geometry sits at y = 400
+
+@export var player_path: NodePath
+@export var view_size := 180.0          # metres shown across the map at rest
+@export var view_size_sprinting := 240.0
+
+var player: Player
+var blips: Array[Node3D] = []
+var _blip_layer: Control
+
+@onready var viewport: SubViewport = $SubViewport
+@onready var cam: Camera3D = $SubViewport/Camera3D
+@onready var map_rect: TextureRect = $Map
+@onready var arrow: Polygon2D = $Arrow
+@onready var north: Label = $North
+
+
+func _ready() -> void:
+	player = get_node_or_null(player_path)
+	map_rect.texture = viewport.get_texture()
+	cam.cull_mask = LAYER
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = view_size
+	cam.near = 1.0
+	cam.far = 100.0     # sees only the minimap layer band; keeps the world out of its frustum
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.80, 0.74, 0.62)
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	cam.environment = env
+	resized.connect(_layout)
+	_layout()
+	_blip_layer = Control.new()
+	_blip_layer.name = "Blips"
+	_blip_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_blip_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_blip_layer)
+	move_child(_blip_layer, map_rect.get_index() + 1)
+	_blip_layer.draw.connect(_draw_blips)
+	_find_blips.call_deferred()
+
+
+func _find_blips() -> void:
+	blips.clear()
+	for n in get_tree().get_nodes_in_group("map_blip"):
+		blips.append(n as Node3D)
+
+
+func _layout() -> void:
+	arrow.position = size * 0.5
+
+
+func _process(delta: float) -> void:
+	if player == null:
+		return
+	var yaw := player.camera_rig.yaw()
+	var p := player.get_global_transform_interpolated().origin
+	cam.global_transform = Transform3D(
+		Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -PI / 2.0),
+		Vector3(p.x, CAMERA_HEIGHT, p.z))
+	var goal := view_size_sprinting if player.horizontal_speed() > player.jog_speed + 0.5 else view_size
+	cam.size = lerpf(cam.size, goal, 1.0 - exp(-2.0 * delta))
+
+	# screen angle (clockwise from up) of a world direction, given the map rotation
+	var facing := -player.model.global_basis.z
+	arrow.rotation = _screen_angle(facing, yaw)
+	var n_angle := _screen_angle(Vector3.FORWARD, yaw)   # world north is -Z
+	var radius := size.x * 0.5 - 14.0
+	north.position = size * 0.5 + Vector2(sin(n_angle), -cos(n_angle)) * radius - north.size * 0.5
+	_blip_layer.queue_redraw()
+
+
+func _draw_blips() -> void:
+	if player == null or blips.is_empty():
+		return
+	var yaw := player.camera_rig.yaw()
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var p := player.get_global_transform_interpolated().origin
+	var px_per_m := size.x / cam.size
+	var c := size * 0.5
+	var rim := size.x * 0.5 - 13.0
+	for b in blips:
+		var rel := Vector2(b.global_position.x - p.x, b.global_position.z - p.z)
+		var s := Vector2(rel.dot(right), -rel.dot(fwd)) * px_per_m
+		var far := s.length() > rim
+		if far:
+			s = s.normalized() * rim
+		_draw_icon(c + s, String(b.get_meta("blip", "")), 0.8 if far else 1.0)
+
+
+func _draw_icon(at: Vector2, kind: String, k: float) -> void:
+	var ci := _blip_layer
+	var r := 9.0 * k
+	var fill: Color
+	match kind:
+		"police":
+			fill = Color(0.16, 0.32, 0.85)
+		"hospital":
+			fill = Color(0.85, 0.1, 0.1)
+		"fire_station":
+			fill = Color(0.95, 0.45, 0.05)
+		_:
+			fill = Color(0.2, 0.55, 0.25)
+	ci.draw_circle(at, r + 1.5, Color(0, 0, 0, 0.8))
+	ci.draw_circle(at, r, fill)
+	var w := Color.WHITE
+	match kind:
+		"police":   # star
+			var pts := PackedVector2Array()
+			for i in 10:
+				var rr := r * (0.68 if i % 2 == 0 else 0.3)
+				var a := -PI / 2.0 + i * PI / 5.0
+				pts.append(at + Vector2(cos(a), sin(a)) * rr)
+			ci.draw_colored_polygon(pts, w)
+		"hospital":  # cross
+			ci.draw_rect(Rect2(at - Vector2(r * 0.6, r * 0.2), Vector2(r * 1.2, r * 0.4)), w)
+			ci.draw_rect(Rect2(at - Vector2(r * 0.2, r * 0.6), Vector2(r * 0.4, r * 1.2)), w)
+		"fire_station":  # flame
+			ci.draw_colored_polygon(PackedVector2Array([
+				at + Vector2(0, -r * 0.7), at + Vector2(r * 0.45, r * 0.05), at + Vector2(r * 0.35, r * 0.45),
+				at + Vector2(0, r * 0.62), at + Vector2(-r * 0.35, r * 0.45), at + Vector2(-r * 0.45, r * 0.05)]), w)
+		_:  # stadium: ball
+			ci.draw_arc(at, r * 0.5, 0, TAU, 16, w, 1.6 * k, true)
+			ci.draw_line(at - Vector2(r * 0.5, 0), at + Vector2(r * 0.5, 0), w, 1.2 * k, true)
+
+
+static func _screen_angle(dir: Vector3, yaw: float) -> float:
+	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+	var right := Vector3(cos(yaw), 0, -sin(yaw))
+	return atan2(dir.dot(right), dir.dot(fwd))

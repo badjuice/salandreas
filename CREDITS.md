@@ -1,0 +1,22 @@
+# Credits and licences
+
+## Map data
+- Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
+  https://www.openstreetmap.org/copyright (exported via cadmapper.com, and `data/osm/espargos.osm`
+  downloaded from the OSM API for landmarks, names and points of interest)
+- Buildings, roads, trees, green areas and waterways: Overture Maps Foundation, 2026 (ODbL).
+- Terrain: OpenGeoHub Ensemble Digital Terrain Model (EDTM) 2023, CC BY 4.0. Ho, Y.-F., Hengl, T.,
+  Parente, L. (2023). https://doi.org/10.5281/zenodo.7676373
+- Tree canopy: Meta and World Resources Institute, Global Canopy Height Maps v2, CC BY 4.0.
+- Exported via topoexport.com.
+
+The files in `data/osm/` and `data/espargos/` are, or are derived from, the data above, so the ODbL share-alike terms
+apply to them.
+
+## Assets
+- Prototype textures: Kenney (www.kenney.nl), CC0 1.0. See `assets/textures/prototype/License.txt`.
+- Character and animations: Universal Animation Library (standard / free edition) by Quaternius,
+  CC0 1.0. https://quaternius.itch.io/universal-animation-library
+  (glTF copy from github.com/J-Ponzo/gltf-universal-animation-library). See `assets/characters/ual/LICENSE.txt`.
+- Skybox: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal and Jarod Guest, Poly Haven,
+  CC0 1.0. https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky

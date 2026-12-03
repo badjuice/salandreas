@@ -1,0 +1,142 @@
+extends SceneTree
+## Headless smoke test for the on-foot controller on the real map.
+##   godot --headless --script res://tests/test_player.gd
+## Exits with code 0 when all checks pass, 1 otherwise.
+
+var failures := 0
+var player: Player
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var main: Node = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	player = main.get_node("Player")
+	player.use_device_input = false
+	await _frames(90)
+
+	_check(player.is_on_floor(), "player stands on the ground after spawning")
+	var ground := _ground_y()
+	_check(absf(player.global_position.y - ground) < 0.5,
+		"player is at ground height (y=%.2f, ground=%.2f)" % [player.global_position.y, ground])
+
+	# jog forward
+	var start := player.global_position
+	player.move_input = Vector2(0, 1)
+	await _frames(120)
+	var jog_dist := _flat(player.global_position - start)
+	_check(jog_dist > 6.5 and jog_dist < 9.5, "jog 2 s covers ~8.5 m (got %.2f)" % jog_dist)
+	_check(absf(player.horizontal_speed() - player.jog_speed) < 0.6,
+		"jog speed ~%.1f (got %.2f)" % [player.jog_speed, player.horizontal_speed()])
+
+	# sprint
+	player.sprint_input = true
+	await _frames(90)
+	_check(absf(player.horizontal_speed() - player.sprint_speed) < 0.8,
+		"sprint speed ~%.1f (got %.2f)" % [player.sprint_speed, player.horizontal_speed()])
+	player.sprint_input = false
+
+	# walk
+	player.walk_input = true
+	await _frames(90)
+	_check(absf(player.horizontal_speed() - player.walk_speed) < 0.4,
+		"walk speed ~%.1f (got %.2f)" % [player.walk_speed, player.horizontal_speed()])
+	player.walk_input = false
+
+	# strafe right relative to camera: the model should turn to face the movement
+	player.move_input = Vector2(1, 0)
+	await _frames(60)
+	var facing := -player.model.global_basis.z
+	var right := player.camera_rig.yaw_basis().x
+	_check(facing.dot(right) > 0.9, "character turns to face strafe direction (dot %.2f)" % facing.dot(right))
+
+	# stop
+	player.move_input = Vector2.ZERO
+	await _frames(40)
+	_check(player.horizontal_speed() < 0.05, "player stops when input released")
+
+	# jump in place (hold button)
+	var y0 := player.global_position.y
+	var peak := y0
+	var left_ground := false
+	var landed := false
+	player.jump_input = true
+	for i in 120:
+		await physics_frame
+		peak = maxf(peak, player.global_position.y)
+		if not player.is_on_floor():
+			left_ground = true
+		elif left_ground:
+			landed = true
+			break
+	player.jump_input = false
+	_check(left_ground, "jump leaves the ground")
+	_check(peak - y0 > 0.9 and peak - y0 < 1.4, "full jump height ~%.1f m (got %.2f)" % [player.jump_height, peak - y0])
+	_check(landed, "player lands again after jumping")
+
+	# short hop: tap jump
+	await _frames(30)
+	y0 = player.global_position.y
+	peak = y0
+	player.jump_input = true
+	await _frames(3)
+	player.jump_input = false
+	for i in 90:
+		await physics_frame
+		peak = maxf(peak, player.global_position.y)
+	_check(peak - y0 < 0.75, "tapping jump gives a lower hop (got %.2f)" % (peak - y0))
+
+	# curb: from the spawn (middle of a major road with sidewalks) walk sideways onto the sidewalk
+	var spawn: Marker3D = main.get_node("World/PlayerSpawn")
+	player.teleport(spawn.global_position + Vector3.UP * 0.2, spawn.global_rotation.y)
+	await _frames(30)
+	var side_start := player.global_position
+	var stood_on_sidewalk := false
+	player.move_input = Vector2(1, 0)
+	for i in 150:
+		await physics_frame
+		for c in player.get_slide_collision_count():
+			var col := player.get_slide_collision(c)
+			if col.get_collider() and col.get_collider().name == "SidewalkCollision" and col.get_normal().y > 0.7:
+				stood_on_sidewalk = true
+	player.move_input = Vector2.ZERO
+	var side_dist := _flat(player.global_position - side_start)
+	_check(side_dist > 9.0, "walks sideways off the road without getting stuck at the curb (%.1f m)" % side_dist)
+	_check(stood_on_sidewalk, "stepped up onto the raised sidewalk on the way")
+
+	# animation tree present and in a valid state
+	var tree: AnimationTree = player.get_node_or_null("AnimationTree")
+	_check(tree != null and tree.active, "animation tree is active")
+	if tree:
+		var state: StringName = tree.get("parameters/playback").get_current_node()
+		_check(state in [&"move", &"land"], "animation back on the ground state (%s)" % state)
+	_check(player.weapon_holder != null, "weapon holder attached to right hand")
+
+	print("\n%s: %d failure(s)" % ["PASS" if failures == 0 else "FAIL", failures])
+	quit(1 if failures else 0)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+
+func _flat(v: Vector3) -> float:
+	return Vector2(v.x, v.z).length()
+
+
+func _ground_y() -> float:
+	var space := player.get_world_3d().direct_space_state
+	var from := player.global_position + Vector3.UP * 5.0
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 50.0, 1)
+	var hit := space.intersect_ray(q)
+	return hit.position.y if hit else NAN
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		failures += 1

@@ -1,0 +1,100 @@
+class_name MinimapGeometry
+extends RefCounted
+## Flat, unshaded copy of the map (ground, green areas, roads, buildings) drawn only on
+## render layer 20. The minimap's top-down camera sees only this layer; the main camera
+## excludes it.
+
+const LAYER := 1 << 19          # render layer 20
+const BASE_Y := 400.0           # high above the world so it never shows up in physics or views
+
+const COLORS := {
+	"ground": Color(0.80, 0.74, 0.62),
+	"green": Color(0.58, 0.70, 0.45),
+	"sidewalk": Color(0.93, 0.93, 0.93),
+	"road": Color(0.42, 0.42, 0.44),
+	"path": Color(0.66, 0.58, 0.46),
+	"building": Color(0.55, 0.47, 0.40),
+	"plaza": Color(0.88, 0.85, 0.78),
+	"stadium": Color(0.76, 0.55, 0.45),
+	"pitch": Color(0.40, 0.66, 0.36),
+	"pool": Color(0.30, 0.62, 0.90),
+	# landmark buildings
+	"police": Color(0.22, 0.38, 0.80),
+	"hospital": Color(0.96, 0.96, 0.96),
+	"fire_station": Color(0.85, 0.22, 0.15),
+	"church": Color(0.80, 0.70, 0.45),
+	"school": Color(0.85, 0.72, 0.30),
+}
+
+
+static func build(map: MapData) -> Node3D:
+	var root := Node3D.new()
+	root.name = "MinimapGeometry"
+	var mats := {}
+	for k in COLORS:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = COLORS[k]
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mats[k] = m
+	var mb := MeshBuilder.new()
+	# ground
+	var o := map.origin
+	var e := map.origin + map.size
+	_flat_quad(mb, mats.ground, Vector2(o.x - 500, o.y - 500), Vector2(e.x + 500, e.y + 500), 0.0)
+	for poly in map.green_areas:
+		_flat_poly(mb, mats.green, poly, 0.1)
+	for a in map.areas:
+		var k: String = a.kind
+		if COLORS.has(k):
+			_flat_poly(mb, mats[k], a.polygon, 0.12 if k in ["plaza", "stadium"] else 0.15)
+	for road in map.roads:
+		var line := PackedVector2Array()
+		for p in road.points:
+			line.append(Vector2(p.x, p.z))
+		var w: float = road.width
+		if road.sidewalk:
+			_flat_line(mb, mats.sidewalk, line, w + 2.0 * road.sidewalk_width, 0.2)
+		_flat_line(mb, mats.path if road["class"] == "path" else mats.road, line, w, 0.3)
+	for b in map.buildings:
+		_flat_poly(mb, mats[b.kind] if mats.has(b.kind) else mats.building, b.footprint, 0.4)
+	var mi := MeshInstance3D.new()
+	mi.name = "Flat"
+	mi.mesh = mb.commit()
+	mi.layers = LAYER
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	root.add_child(mi)
+	return root
+
+
+static func _v(p: Vector2, dy: float) -> Vector3:
+	return Vector3(p.x, BASE_Y + dy, p.y)
+
+
+static func _flat_quad(mb: MeshBuilder, mat: Material, a: Vector2, b: Vector2, dy: float) -> void:
+	mb.add_quad(mat, _v(a, dy), _v(Vector2(b.x, a.y), dy), _v(b, dy), _v(Vector2(a.x, b.y), dy), Vector3.UP)
+
+
+static func _flat_poly(mb: MeshBuilder, mat: Material, poly: PackedVector2Array, dy: float) -> void:
+	var tri := Geometry2D.triangulate_polygon(poly)
+	for k in range(0, tri.size(), 3):
+		mb.add_tri(mat, _v(poly[tri[k]], dy), _v(poly[tri[k + 1]], dy), _v(poly[tri[k + 2]], dy), Vector3.UP)
+
+
+static func _flat_line(mb: MeshBuilder, mat: Material, line: PackedVector2Array, width: float, dy: float) -> void:
+	var hw := width * 0.5
+	for i in line.size() - 1:
+		var a := line[i]
+		var b := line[i + 1]
+		var d := (b - a).normalized()
+		var n := Vector2(-d.y, d.x) * hw
+		mb.add_quad(mat, _v(a + n, dy), _v(b + n, dy), _v(b - n, dy), _v(a - n, dy), Vector3.UP)
+	# round joints/caps
+	for p in line:
+		const SEG := 10
+		for s in SEG:
+			var a0 := TAU * s / SEG
+			var a1 := TAU * (s + 1) / SEG
+			mb.add_tri(mat, _v(p, dy), _v(p + Vector2(cos(a0), sin(a0)) * hw, dy),
+				_v(p + Vector2(cos(a1), sin(a1)) * hw, dy), Vector3.UP)

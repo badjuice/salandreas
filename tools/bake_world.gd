@@ -1,0 +1,241 @@
+extends SceneTree
+## Builds the Espargos world from data/espargos (output of tools/convert_maps.py) and saves
+## it as res://scenes/world/espargos.scn, plus editable materials in res://assets/materials/.
+##
+## Run from the project folder (after `godot --headless --import` so textures are imported):
+##   godot --headless --script res://tools/bake_world.gd
+
+const DATA_DIR := "res://data/espargos"
+const OUT_SCENE := "res://scenes/world/espargos.scn"
+const MAT_DIR := "res://assets/materials"
+const TEX := "res://assets/textures/prototype/"
+
+
+func _init() -> void:
+	var t0 := Time.get_ticks_msec()
+	var map := MapData.new()
+	if map.load_dir(DATA_DIR) != OK:
+		push_error("could not load map data from " + DATA_DIR)
+		quit(1)
+		return
+	print("[bake] map: %d buildings, %d roads, %d trees, %dx%d heightmap" % [
+		map.buildings.size(), map.roads.size(), map.trees.size(), map.cols, map.rows])
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(MAT_DIR))
+	var mats := _materials(map)
+
+	var root := Node3D.new()
+	root.name = "Espargos"
+	root.add_child(TerrainBuilder.build(map, mats.terrain))
+	print("[bake] terrain done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.add_child(RoadBuilder.build(map, mats))
+	print("[bake] roads done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.add_child(BuildingBuilder.build(map, mats.walls, mats.roof, mats.kind_walls))
+	print("[bake] buildings done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.add_child(VegetationBuilder.build(map, mats))
+	print("[bake] vegetation done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.add_child(LandmarkBuilder.build(map, mats))
+	print("[bake] landmarks done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.add_child(LocationInfo.build(map))
+	root.add_child(MinimapGeometry.build(map))
+	root.add_child(_bounds(map))
+	var spawn := Marker3D.new()
+	spawn.name = "PlayerSpawn"
+	var sp := _spawn_point(map)
+	spawn.position = Vector3(sp.x, sp.y, sp.z)
+	spawn.rotation.y = sp.w
+	root.add_child(spawn)
+
+	_set_owner(root, root)
+	var packed := PackedScene.new()
+	var err := packed.pack(root)
+	if err == OK:
+		err = ResourceSaver.save(packed, OUT_SCENE, ResourceSaver.FLAG_COMPRESS)
+	root.free()
+	if err != OK:
+		push_error("failed to save world scene: %s" % error_string(err))
+		quit(1)
+		return
+	print("[bake] saved %s in %d ms" % [OUT_SCENE, Time.get_ticks_msec() - t0])
+	quit(0)
+
+
+func _materials(map: MapData) -> Dictionary:
+	var m := {}
+	# terrain
+	var sh := ShaderMaterial.new()
+	sh.shader = load("res://shaders/terrain.gdshader")
+	sh.set_shader_parameter("noise_large", _noise(512, 0.012, 3, 11))
+	sh.set_shader_parameter("noise_detail", _noise(512, 0.03, 4, 23))
+	sh.set_shader_parameter("green_mask", load(map.green_mask_path))
+	# mask pixels sit on heightmap samples: shift by half a pixel
+	sh.set_shader_parameter("map_origin", map.origin - Vector2.ONE * map.step * 0.5)
+	sh.set_shader_parameter("map_size", Vector2(map.cols, map.rows) * map.step)
+	m.terrain = _save(sh, "terrain")
+	# roads (world-space triplanar so overlapping pieces match)
+	# roads, sidewalks and roofs get world-XZ UVs from the builders (MeshBuilder.planar_uv)
+	m.road = _save(_planar(_tex_mat(TEX + "Dark/texture_09.png", Color(0.85, 0.85, 0.88), 1.0, false), 0.25), "road")
+	m.sidewalk = _save(_planar(_tex_mat(TEX + "Light/texture_07.png", Color(0.95, 0.93, 0.9), 1.0, false), 0.5), "sidewalk")
+	m.curb = _save(_tex_mat(TEX + "Light/texture_13.png", Color(0.75, 0.75, 0.75), 1.0, true), "curb")
+	m.roof = _save(_planar(_tex_mat(TEX + "Dark/texture_02.png", Color(0.75, 0.72, 0.7), 1.0, false), 0.25), "roof")
+	# building walls: Kenney "window" pattern per colour + the user's orange wall texture
+	m.walls = []
+	for spec in [["Light/texture_11.png", "light"], ["Orange/texture_13.png", "orange"],
+			["Red/texture_13.png", "red"], ["Green/texture_13.png", "green"],
+			["Purple/texture_13.png", "purple"], ["Light/texture_11.png", "cream"]]:
+		var tint := Color(1.0, 0.93, 0.78) if spec[1] == "cream" else Color.WHITE
+		m.walls.append(_save(_tex_mat(TEX + spec[0], tint, 1.0, false), "wall_" + spec[1]))
+	var wall_orange := _tex_mat(TEX + "wall_orange.png", Color.WHITE, 1.0, false)
+	wall_orange.uv1_scale = Vector3(3, 3, 1)   # walls use 3 m UV tiles; this texture is 1 m
+	m.walls.append(_save(wall_orange, "wall_orange_grid"))
+	# landmark buildings: wall texture per kind (police, hospital...)
+	m.kind_walls = {}
+	for spec in [["police", "Light/texture_11.png", Color(0.80, 0.88, 1.0)],
+			["hospital", "Light/texture_11.png", Color(1.0, 1.0, 1.0)],
+			["fire_station", "Red/texture_13.png", Color(1.0, 0.85, 0.85)],
+			["church", "Light/texture_11.png", Color(1.0, 0.96, 0.86)],
+			["school", "Light/texture_11.png", Color(1.0, 0.88, 0.55)],
+			["tower", "Light/texture_01.png", Color(0.95, 0.95, 0.95)],
+			["tank", "Light/texture_01.png", Color(0.85, 0.87, 0.88)]]:
+		m.kind_walls[spec[0]] = _save(_tex_mat(TEX + spec[1], spec[2], 1.0, false), "wall_" + spec[0])
+	# landmark details (LandmarkBuilder)
+	for spec in [["police_blue", Color(0.08, 0.2, 0.55)], ["hospital_red", Color(0.8, 0.06, 0.06)],
+			["white", Color(0.95, 0.95, 0.93)], ["garage", Color(0.62, 0.08, 0.05)],
+			["garage_rib", Color(0.45, 0.05, 0.03)], ["fire_wall", Color(0.72, 0.12, 0.08)],
+			["church_wall", Color(0.96, 0.93, 0.85)], ["bell_dark", Color(0.12, 0.1, 0.09)],
+			["roof_tile", Color(0.62, 0.28, 0.18)], ["metal", Color(0.55, 0.56, 0.58)],
+			["mast_red", Color(0.8, 0.12, 0.1)], ["turf", Color(0.27, 0.52, 0.22)],
+			["dirt_pitch", Color(0.70, 0.50, 0.36)], ["court", Color(0.22, 0.42, 0.52)],
+			["net", Color(0.2, 0.2, 0.2)], ["stadium_wall", Color(0.93, 0.89, 0.80)],
+			["pool_deck", Color(0.9, 0.9, 0.87)], ["stone", Color(0.80, 0.76, 0.68)],
+			["statue", Color(0.93, 0.93, 0.9)], ["flag_blue", Color(0.0, 0.25, 0.6)],
+			["flag_white", Color(1, 1, 1)], ["flag_red", Color(0.8, 0.1, 0.1)]]:
+		m[spec[0]] = _save(_color_mat(spec[1]), "lm_" + spec[0])
+	var line := _color_mat(Color(0.97, 0.97, 0.97))
+	line.roughness = 0.7
+	m.line = _save(line, "lm_line")
+	var glass := _color_mat(Color(0.12, 0.16, 0.2))
+	glass.roughness = 0.15
+	glass.metallic = 0.3
+	m.glass = _save(glass, "lm_glass")
+	var water := _color_mat(Color(0.15, 0.55, 0.78))
+	water.roughness = 0.05
+	m.water = _save(water, "lm_water")
+	for spec in [["lamp", Color(1.0, 0.97, 0.85), 2.0], ["beacon", Color(1.0, 0.1, 0.05), 4.0]]:
+		var e := _color_mat(spec[1])
+		e.emission_enabled = true
+		e.emission = spec[1]
+		e.emission_energy_multiplier = spec[2]
+		m[spec[0]] = _save(e, "lm_" + spec[0])
+	m.plaza = _save(_planar(_tex_mat(TEX + "Light/texture_07.png", Color(1.0, 0.93, 0.82), 1.0, false), 0.35), "plaza")
+	m.track = _save(_planar(_tex_mat(TEX + "Light/texture_01.png", Color(0.78, 0.66, 0.52), 1.0, false), 0.1), "track")
+	# vegetation
+	m.trunk = _save(_color_mat(Color(0.36, 0.26, 0.18)), "tree_trunk")
+	m.crown = _save(_color_mat(Color(0.33, 0.45, 0.20)), "tree_crown")
+	m.shrub = _save(_color_mat(Color(0.47, 0.50, 0.27)), "shrub")
+	m.grass = _save(_color_mat(Color(0.74, 0.66, 0.40)), "dry_grass")
+	m.rock = _save(_color_mat(Color(0.50, 0.44, 0.38)), "rock")
+	return m
+
+
+func _tex_mat(path: String, tint: Color, scale: float, world_triplanar: bool) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = load(path)
+	mat.albedo_color = tint
+	mat.roughness = 0.9
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if world_triplanar:
+		mat.uv1_triplanar = true
+		mat.uv1_world_triplanar = true
+		mat.uv1_triplanar_sharpness = 4.0
+		mat.uv1_scale = Vector3(scale, scale, scale)
+	return mat
+
+
+func _planar(mat: StandardMaterial3D, scale: float) -> StandardMaterial3D:
+	mat.uv1_scale = Vector3(scale, scale, 1.0)
+	return mat
+
+
+func _color_mat(c: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = c
+	mat.roughness = 0.95
+	return mat
+
+
+func _noise(size: int, freq: float, octaves: int, seed: int) -> NoiseTexture2D:
+	var n := FastNoiseLite.new()
+	n.seed = seed
+	n.frequency = freq
+	n.fractal_octaves = octaves
+	var tex := NoiseTexture2D.new()
+	tex.width = size
+	tex.height = size
+	tex.seamless = true
+	tex.generate_mipmaps = true
+	tex.noise = n
+	return tex
+
+
+func _save(mat: Material, name: String) -> Material:
+	var path := MAT_DIR.path_join(name + ".tres")
+	var err := ResourceSaver.save(mat, path)
+	if err != OK:
+		push_error("could not save " + path)
+		return mat
+	mat.take_over_path(path)
+	return mat
+
+
+func _bounds(map: MapData) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "MapBounds"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var c := map.origin + map.size * 0.5
+	var hs := map.size * 0.5
+	for spec in [[Vector3(c.x, 0, map.origin.y - 1), Vector3(map.size.x + 4, 400, 2)],
+			[Vector3(c.x, 0, map.origin.y + map.size.y + 1), Vector3(map.size.x + 4, 400, 2)],
+			[Vector3(map.origin.x - 1, 0, c.y), Vector3(2, 400, map.size.y + 4)],
+			[Vector3(map.origin.x + map.size.x + 1, 0, c.y), Vector3(2, 400, map.size.y + 4)]]:
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = spec[1]
+		cs.shape = box
+		cs.position = spec[0]
+		body.add_child(cs)
+	return body
+
+
+## Spawn on a major road, as close as possible to the middle of town, facing along the road.
+## Returns (x, y, z, yaw).
+func _spawn_point(map: MapData) -> Vector4:
+	var town := Vector2.ZERO
+	for b in map.buildings:
+		town += b.center
+	town /= maxi(1, map.buildings.size())
+	var best := map.origin + map.size * 0.5
+	var best_dir := Vector2(0, -1)
+	var best_d := INF
+	for road in map.roads:
+		var pts: PackedVector3Array = road.points
+		for i in pts.size() - 1:
+			var a := Vector2(pts[i].x, pts[i].z)
+			var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+			var q := (a + b) * 0.5
+			var d := q.distance_to(town) + (0.0 if road["class"] == "major" else 10000.0)
+			if d < best_d and a.distance_to(b) > 4.0:
+				best_d = d
+				best = q
+				best_dir = (b - a).normalized()
+	# face whichever way along the road points more towards the town centre
+	if best_dir.dot(town - best) < 0.0:
+		best_dir = -best_dir
+	var yaw := atan2(-best_dir.x, -best_dir.y)
+	return Vector4(best.x, map.height_at(best.x, best.y) + 0.3, best.y, yaw)
+
+
+func _set_owner(node: Node, owner: Node) -> void:
+	for child in node.get_children():
+		child.owner = owner
+		_set_owner(child, owner)

@@ -1,0 +1,77 @@
+class_name CameraRig
+extends Node3D
+## Third-person orbit camera. Mouse controls yaw/pitch, a SpringArm3D keeps the camera out
+## of walls, and the field of view widens a little while sprinting. Runs as top_level and
+## follows the target's interpolated position, so it stays smooth at any frame rate.
+
+const MINIMAP_LAYER := 1 << 19
+
+@export var target_path: NodePath = ^".."
+@export var height := 1.55
+@export var distance := 3.8
+@export var mouse_sensitivity := 0.0025
+@export var min_pitch_deg := -70.0
+@export var max_pitch_deg := 35.0
+@export var default_pitch_deg := -12.0
+@export var follow_sharpness := 25.0
+@export var base_fov := 70.0
+@export var sprint_fov := 78.0
+
+var sprinting := false
+
+@onready var yaw_node: Node3D = $Yaw
+@onready var pitch_node: Node3D = $Yaw/Pitch
+@onready var arm: SpringArm3D = $Yaw/Pitch/SpringArm3D
+@onready var camera: Camera3D = $Yaw/Pitch/SpringArm3D/Camera3D
+@onready var target: Node3D = get_node(target_path)
+
+
+func _ready() -> void:
+	top_level = true
+	arm.spring_length = distance
+	pitch_node.rotation.x = deg_to_rad(default_pitch_deg)
+	camera.fov = base_fov
+	camera.cull_mask &= ~MINIMAP_LAYER
+	if target is CollisionObject3D:
+		arm.add_excluded_object(target.get_rid())
+	global_position = target.global_position + Vector3.UP * height
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		rotate_by(event.relative * mouse_sensitivity)
+	elif event.is_action_pressed("toggle_mouse"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
+			else Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func rotate_by(delta: Vector2) -> void:
+	yaw_node.rotation.y = wrapf(yaw_node.rotation.y - delta.x, -PI, PI)
+	pitch_node.rotation.x = clampf(pitch_node.rotation.x - delta.y,
+		deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
+
+
+func _process(delta: float) -> void:
+	var goal := target.get_global_transform_interpolated().origin + Vector3.UP * height
+	global_position = global_position.lerp(goal, 1.0 - exp(-follow_sharpness * delta))
+	var fov_goal := sprint_fov if sprinting else base_fov
+	camera.fov = lerpf(camera.fov, fov_goal, 1.0 - exp(-4.0 * delta))
+
+
+func yaw() -> float:
+	return yaw_node.rotation.y
+
+
+## Basis with only the camera's yaw (used for camera-relative movement and the minimap).
+func yaw_basis() -> Basis:
+	return Basis(Vector3.UP, yaw_node.rotation.y)
+
+
+func snap_behind(target_yaw: float) -> void:
+	yaw_node.rotation.y = target_yaw
+	pitch_node.rotation.x = deg_to_rad(default_pitch_deg)
+	global_position = target.global_position + Vector3.UP * height

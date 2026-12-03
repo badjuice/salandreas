@@ -1,0 +1,391 @@
+"""OpenStreetMap layer for convert_maps.py: landmarks, POI names, street and district names.
+
+The OSM extract (data/osm/espargos.osm, see fetch_osm.py) is in lat/lon. It is projected to local
+metres, then aligned to the topoexport map by matching building centroids (same rigid ICP as the
+cadmapper alignment). Everything is then output in Godot XZ.
+
+Adds to the converter output:
+  - buildings.json: optional "kind", "name", "signs", "front" (facade facing the nearest road)
+    and "feature" (police / hospital / fire_station: the three special buildings)
+  - roads.json: optional "name" (street name)
+  - landmarks.json: areas (pitches, stadium, plazas, pools), points (monuments, ...), places
+"""
+import math
+import xml.etree.ElementTree as ET
+
+import numpy as np
+
+ALIGN_MAX_RESIDUAL = 3.0
+STREET_MATCH_DIST = 9.0
+FIRE_STATION_NAME = "Bombeiros do Sal"   # no fire station in OSM inside the map: one is chosen
+
+# kind, priority. Higher priority wins when several POIs land on one building.
+def classify(t):
+    a, s = t.get("amenity"), t.get("shop")
+    if a == "police":
+        return "police", 100
+    if a == "fire_station":
+        return "fire_station", 100
+    if a in ("hospital", "clinic", "doctors") or t.get("healthcare") in ("hospital", "clinic"):
+        return "hospital", 90
+    if a == "place_of_worship" or t.get("building") in ("church", "chapel", "cathedral"):
+        return "church", 80
+    if a in ("school", "kindergarten", "college", "university") or t.get("office") == "educational_institution":
+        return "school", 70
+    if a in ("townhall", "library", "post_office", "theatre", "social_centre", "social_facility",
+             "community_centre", "courthouse"):
+        return "civic", 60
+    if s in ("mall", "supermarket") or a == "marketplace":
+        return "market", 50
+    if t.get("tourism") in ("hotel", "guest_house", "apartment", "hostel"):
+        return "hotel", 40
+    if t.get("leisure") in ("sports_centre", "fitness_centre"):
+        return "sports", 40
+    if t.get("man_made") in ("tower", "mast", "communications_tower"):
+        return "tower", 45
+    if t.get("man_made") in ("storage_tank", "water_tower", "water_works"):
+        return "tank", 45
+    if s or a in ("restaurant", "cafe", "bar", "fast_food", "bank", "pharmacy", "pub") or t.get("office"):
+        return "shop", 20
+    return None, 0
+
+
+def parse_osm(path):
+    root = ET.parse(path).getroot()
+    b = root.find("bounds")
+    lat0 = (float(b.get("minlat")) + float(b.get("maxlat"))) / 2
+    lon0 = (float(b.get("minlon")) + float(b.get("maxlon"))) / 2
+    nodes, pois, ways = {}, [], []
+    for el in root:
+        tags = {x.get("k"): x.get("v") for x in el.findall("tag")}
+        if el.tag == "node":
+            nodes[el.get("id")] = (float(el.get("lat")), float(el.get("lon")))
+            if tags:
+                pois.append((el.get("id"), tags))
+        elif el.tag == "way":
+            ways.append((tags, [nd.get("ref") for nd in el.findall("nd")]))
+    kx = 111320.0 * math.cos(math.radians(lat0))
+    ky = 110574.0
+
+    def proj(ids):
+        ll = [nodes[i] for i in ids if i in nodes]
+        return np.array([((lo - lon0) * kx, (la - lat0) * ky) for la, lo in ll]).reshape(-1, 2)
+
+    return {
+        "pois": [(t, proj([i])[0]) for i, t in pois],
+        "ways": [(t, proj(ids)) for t, ids in ways if len(ids) >= 2],
+    }
+
+
+def point_in_poly(p, poly):
+    x, y = p
+    inside = False
+    n = len(poly)
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-12) + x1:
+            inside = not inside
+    return inside
+
+
+def poly_area(p):
+    p = np.asarray(p)
+    return 0.5 * float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]))
+
+
+def edge_dist(p, poly):
+    poly = np.asarray(poly)
+    a, b = poly, np.roll(poly, -1, axis=0)
+    ab = b - a
+    t = np.clip(((p - a) * ab).sum(1) / np.maximum((ab ** 2).sum(1), 1e-9), 0, 1)
+    return float(np.min(np.linalg.norm(a + t[:, None] * ab - p, axis=1)))
+
+
+def min_area_rect(poly):
+    """Oriented bounding rectangle: centre, (long, short) size, angle of the long axis."""
+    pts = np.asarray(poly)
+    best = None
+    for i in range(len(pts)):
+        e = pts[(i + 1) % len(pts)] - pts[i]
+        if np.hypot(*e) < 1e-6:
+            continue
+        ang = math.atan2(e[1], e[0])
+        c, s = math.cos(ang), math.sin(ang)
+        R = np.array([[c, s], [-s, c]])
+        q = pts @ R.T
+        lo, hi = q.min(0), q.max(0)
+        area = float(np.prod(hi - lo))
+        if best is None or area < best[0]:
+            centre = ((lo + hi) / 2) @ R
+            best = (area, centre, hi - lo, ang)
+    _, centre, size, ang = best
+    if size[1] > size[0]:
+        size = size[::-1]
+        ang += math.pi / 2
+    return centre, size, ang
+
+
+def _r(v, n=3):
+    return round(float(v), n)
+
+
+def _pts(a):
+    return [[_r(x), _r(z)] for x, z in a]
+
+
+def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align, log):
+    """Mutates buildings/roads (adds names, kinds) and returns the landmarks dict (or None)."""
+    osm = parse_osm(osm_path)
+    osm_bc = np.array([w.mean(0) for t, w in osm["ways"] if "building" in t and len(w) >= 3])
+    topo_bc = np.array([p.mean(0) for p in topo_buildings_src])
+    _s, R, T, resid, n_inl = align(osm_bc, topo_bc)
+    log(f"OSM alignment: rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.2f}°, "
+        f"{n_inl} matched buildings, median residual {resid:.2f} m")
+    if resid > ALIGN_MAX_RESIDUAL or n_inl < 50:
+        log("WARNING: OSM alignment rejected; no landmarks")
+        return None
+
+    def G(p):   # OSM local metres -> Godot XZ
+        return to_godot(np.asarray(p) @ R.T + T)
+
+    xs = [p for b in buildings for p in b["footprint"]]
+    lo, hi = np.min(xs, 0) - 30, np.max(xs, 0) + 30
+
+    def on_map(p):
+        return lo[0] <= p[0] <= hi[0] and lo[1] <= p[1] <= hi[1]
+
+    fps = [np.array(b["footprint"]) for b in buildings]
+    cents = np.array([f.mean(0) for f in fps])
+    areas = np.array([abs(poly_area(f)) for f in fps])
+
+    def building_at(p, tol=5.0):
+        near = np.argsort(np.linalg.norm(cents - p, axis=1))[:8]
+        for i in near:
+            if point_in_poly(p, fps[i]):
+                return int(i)
+        d = [(edge_dist(p, fps[i]), i) for i in near]
+        dmin, i = min(d)
+        return int(i) if dmin <= tol else None
+
+    # ---- POIs and tagged buildings onto our footprints ------------------------
+    tagged = {}   # building index -> {"kind", "prio", "name", "signs"}
+
+    def tag(i, t, sign=True):
+        kind, prio = classify(t)
+        if not kind:
+            return
+        e = tagged.setdefault(i, {"kind": None, "prio": -1, "name": None, "signs": []})
+        name = t.get("name")
+        if prio > e["prio"]:
+            e["kind"], e["prio"] = kind, prio
+            if name:
+                e["name"] = name
+        elif name and not e["name"]:
+            e["name"] = name
+        if sign and name and name not in e["signs"]:
+            e["signs"].append(name)
+
+    for t, p in osm["pois"]:
+        if "place" in t or "natural" in t or "highway" in t:
+            continue
+        g = G(p[None])[0]
+        if on_map(g):
+            i = building_at(g)
+            if i is not None:
+                tag(i, t)
+    for t, w in osm["ways"]:
+        if len(w) < 3 or "highway" in t:
+            continue
+        kind, _ = classify(t)
+        if not kind:
+            continue
+        g = G(w)
+        c = g.mean(0)
+        if not on_map(c):
+            continue
+        if "building" in t:
+            i = building_at(c, tol=6.0)
+            if i is not None:
+                tag(i, t)
+        else:   # a site (school grounds, hospital grounds): every building inside it
+            inside = [i for i in range(len(buildings)) if point_in_poly(cents[i], g)]
+            for k, i in enumerate(sorted(inside, key=lambda i: -areas[i])):
+                tag(i, t, sign=(k == 0))
+
+    # ---- facade facing the street (for signs, doors) --------------------------
+    segs = []
+    for r in roads:
+        p = np.array([[q[0], q[2]] for q in r["points"]])
+        for a, b in zip(p[:-1], p[1:]):
+            segs.append((a, b, r["width"] / 2 + r.get("sidewalk_width", 0.0), r["class"]))
+    sa = np.array([s[0] for s in segs])
+    sb = np.array([s[1] for s in segs])
+    shw = np.array([s[2] for s in segs])
+    smajor = np.array([s[3] == "major" for s in segs])
+
+    def road_gap(p, major_only=False):
+        ab = sb - sa
+        t = np.clip(((p - sa) * ab).sum(1) / np.maximum((ab ** 2).sum(1), 1e-9), 0, 1)
+        d = np.linalg.norm(sa + t[:, None] * ab - p, axis=1) - shw
+        if major_only:
+            d = np.where(smajor, d, np.inf)
+        return float(d.min())
+
+    def front(i, major_only=False):
+        fp = fps[i]
+        best = None
+        for k in range(len(fp)):
+            a, b = fp[k], fp[(k + 1) % len(fp)]
+            ln = float(np.linalg.norm(b - a))
+            if ln < 2.5:
+                continue
+            d = (b - a) / ln
+            n = np.array([d[1], -d[0]])
+            mid = (a + b) / 2
+            if point_in_poly(mid + n * 0.3, fp):
+                n = -n
+            gap = road_gap(mid + n * 1.0, major_only)
+            score = gap - min(ln, 12.0) * 0.4
+            if best is None or score < best[0]:
+                best = (score, mid, n, ln, gap)
+        if best is None:
+            return None, np.inf
+        _, mid, n, ln, gap = best
+        return [_r(mid[0]), _r(mid[1]), _r(n[0], 4), _r(n[1], 4), _r(ln)], gap
+
+    # ---- the three featured buildings -----------------------------------------
+    def pick(kind):
+        c = [i for i, e in tagged.items() if e["kind"] == kind]
+        c.sort(key=lambda i: (tagged[i]["name"] is None, -areas[i]))
+        return c[0] if c else None
+
+    features = {}
+    for kind in ("police", "hospital", "fire_station"):
+        i = pick(kind)
+        if i is not None:
+            features[kind] = i
+    if "fire_station" not in features:
+        town = cents.mean(0)
+        best = None
+        for i in range(len(buildings)):
+            if i in tagged or not 150 <= areas[i] <= 900 or buildings[i]["height"] > 10:
+                continue
+            if any(np.linalg.norm(cents[i] - cents[j]) < 150 for j in features.values()):
+                continue
+            f, gap = front(i, major_only=True)
+            if f is None or gap > 6.0 or f[4] < 10.0:
+                continue
+            score = float(np.linalg.norm(cents[i] - town))
+            if best is None or score < best[0]:
+                best = (score, i)
+        if best:
+            i = best[1]
+            features["fire_station"] = i
+            tagged[i] = {"kind": "fire_station", "prio": 100, "name": FIRE_STATION_NAME, "signs": []}
+            log(f"no fire station in OSM: using building {i} ({areas[i]:.0f} m², on a major road)")
+    feature_title = {"police": "POLÍCIA", "hospital": "HOSPITAL", "fire_station": "BOMBEIROS"}
+
+    for i, e in tagged.items():
+        b = buildings[i]
+        b["kind"] = e["kind"]
+        if e["name"]:
+            b["name"] = e["name"]
+        if e["signs"]:
+            b["signs"] = e["signs"][:2]
+        f, _ = front(i, major_only=(e["kind"] == "fire_station"))
+        if f:
+            b["front"] = f
+    for kind, i in features.items():
+        b = buildings[i]
+        b["kind"] = kind
+        b["feature"] = kind
+        b["title"] = feature_title[kind]
+        log(f"featured {kind}: building {i} '{b.get('name', '')}' {areas[i]:.0f} m²")
+
+    # ---- street names onto our road axes ----------------------------------------
+    named = []
+    for t, w in osm["ways"]:
+        if "highway" in t and t.get("name"):
+            named.append((t["name"], G(w)))
+    n_named = 0
+    for r in roads:
+        p = np.array([[q[0], q[2]] for q in r["points"]])
+        seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
+        samples = [p[0]]
+        for a, b, ln in zip(p[:-1], p[1:], seg):
+            for k in range(1, max(1, int(ln / 3.0)) + 1):
+                samples.append(a + (b - a) * k / max(1, int(ln / 3.0)))
+        samples = np.array(samples)
+        best = (0.0, None)
+        for name, line in named:
+            d = np.full(len(samples), np.inf)
+            for a, b in zip(line[:-1], line[1:]):
+                ab = b - a
+                t = np.clip(((samples - a) @ ab) / max(ab @ ab, 1e-9), 0, 1)
+                d = np.minimum(d, np.linalg.norm(a + t[:, None] * ab - samples, axis=1))
+            frac = float(np.mean(d <= STREET_MATCH_DIST))
+            if frac > best[0]:
+                best = (frac, name)
+        if best[0] >= 0.5:
+            r["name"] = best[1]
+            n_named += 1
+    log(f"street names on {n_named} of {len(roads)} road axes ({len(named)} named OSM ways)")
+
+    # ---- areas and points ---------------------------------------------------------
+    areas_out, points, places = [], [], []
+    for t, w in osm["ways"]:
+        if len(w) < 4:
+            continue
+        g = G(w)
+        if np.linalg.norm(g[0] - g[-1]) < 0.5:
+            g = g[:-1]
+        c = g.mean(0)
+        if not on_map(c):
+            continue
+        le = t.get("leisure")
+        kind = None
+        if le == "stadium":
+            kind = "stadium"
+        elif le == "pitch":
+            kind = "pitch"
+        elif le == "swimming_pool":
+            kind = "pool"
+        elif le in ("common", "park", "garden") or t.get("place") == "square" \
+                or (t.get("amenity") == "marketplace" and "building" not in t) \
+                or (t.get("highway") == "pedestrian" and t.get("area") == "yes"):
+            kind = "plaza"
+        if not kind:
+            continue
+        if poly_area(g) < 0:
+            g = g[::-1]
+        a = {"kind": kind, "polygon": _pts(g)}
+        if t.get("name"):
+            a["name"] = t["name"]
+        if kind == "pitch":
+            centre, size, ang = min_area_rect(g)
+            a.update(sport=t.get("sport", ""), center=[_r(centre[0]), _r(centre[1])],
+                     size=[_r(size[0]), _r(size[1])], angle=_r(ang, 4))
+            if size[1] < 8 or size[0] < 12:
+                continue
+        areas_out.append(a)
+    for t, p in osm["pois"]:
+        g = G(p[None])[0]
+        kind = None
+        if t.get("historic") in ("monument", "memorial"):
+            kind = "statue" if t.get("subject:wikidata") == "Q302" else "obelisk"
+        elif t.get("amenity") == "fuel":
+            kind = "fuel"
+        if kind and on_map(g):
+            pt = {"kind": kind, "pos": [_r(g[0]), _r(g[1])]}
+            if t.get("name"):
+                pt["name"] = t["name"]
+            points.append(pt)
+        if t.get("name") and (t.get("place") in ("suburb", "neighbourhood", "quarter", "village",
+                                                 "hamlet", "locality", "town")
+                              or t.get("natural") in ("peak", "volcano")):
+            places.append({"name": t["name"], "pos": [_r(g[0]), _r(g[1])],
+                           "type": t.get("place") or t.get("natural")})
+    log(f"landmarks: {len(areas_out)} areas ({', '.join(sorted(set(a['kind'] for a in areas_out)))}), "
+        f"{len(points)} points, {len(places)} places, {len(tagged)} tagged buildings")
+    return {"areas": areas_out, "points": points, "places": places}
