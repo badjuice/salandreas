@@ -9,6 +9,10 @@ const BASE_Y := 400.0           # high above the world so it never shows up in p
 
 const COLORS := {
 	"ground": Color(0.80, 0.74, 0.62),
+	"sea": Color(0.27, 0.55, 0.78),
+	"beach": Color(0.95, 0.88, 0.68),
+	"quay": Color(0.78, 0.78, 0.76),
+	"jetty": Color(0.55, 0.40, 0.26),
 	"green": Color(0.58, 0.70, 0.45),
 	"sidewalk": Color(0.93, 0.93, 0.93),
 	"road": Color(0.42, 0.42, 0.44),
@@ -41,7 +45,22 @@ static func build(map: MapData) -> Node3D:
 	# ground
 	var o := map.origin
 	var e := map.origin + map.size
-	_flat_quad(mb, mats.ground, Vector2(o.x - 500, o.y - 500), Vector2(e.x + 500, e.y + 500), 0.0)
+	if map.coast_loop.is_empty():
+		_flat_quad(mb, mats.ground, Vector2(o.x - 500, o.y - 500), Vector2(e.x + 500, e.y + 500), 0.0)
+	else:
+		_flat_quad(mb, mats.sea, Vector2(o.x - 2000, o.y - 2000), Vector2(e.x + 2000, e.y + 2000), 0.0)
+		_flat_poly(mb, mats.beach, map.coast_polygon("shore"), 0.03)
+		_flat_poly(mb, mats.ground, map.coast_polygon("beach"), 0.06)
+		if not map.port.is_empty():
+			var apron := PackedVector2Array(map.port.inner)
+			var quay: PackedVector2Array = map.port.quay
+			for i in range(quay.size() - 1, -1, -1):
+				apron.append(quay[i])
+			_flat_poly(mb, mats.quay, apron, 0.08)
+			for ju in PortBuilder.JETTIES:
+				var p0: Vector2 = map.port.quay_mid + map.port.tangent * ju
+				_flat_line(mb, mats.jetty, PackedVector2Array([p0, p0 + map.port.normal * PortBuilder.JETTY_LEN]),
+					PortBuilder.DECK_W * 1.5, 0.09)
 	for poly in map.green_areas:
 		_flat_poly(mb, mats.green, poly, 0.1)
 	for a in map.areas:

@@ -110,6 +110,8 @@ func _draw_icon(at: Vector2, kind: String, k: float) -> void:
 			fill = Color(0.85, 0.1, 0.1)
 		"fire_station":
 			fill = Color(0.95, 0.45, 0.05)
+		"port":
+			fill = Color(0.05, 0.35, 0.65)
 		_:
 			fill = Color(0.2, 0.55, 0.25)
 	ci.draw_circle(at, r + 1.5, Color(0, 0, 0, 0.8))
@@ -130,6 +132,11 @@ func _draw_icon(at: Vector2, kind: String, k: float) -> void:
 			ci.draw_colored_polygon(PackedVector2Array([
 				at + Vector2(0, -r * 0.7), at + Vector2(r * 0.45, r * 0.05), at + Vector2(r * 0.35, r * 0.45),
 				at + Vector2(0, r * 0.62), at + Vector2(-r * 0.35, r * 0.45), at + Vector2(-r * 0.45, r * 0.05)]), w)
+		"port":  # anchor
+			ci.draw_line(at + Vector2(0, -r * 0.55), at + Vector2(0, r * 0.55), w, 1.6 * k, true)
+			ci.draw_line(at + Vector2(-r * 0.32, -r * 0.25), at + Vector2(r * 0.32, -r * 0.25), w, 1.6 * k, true)
+			ci.draw_arc(at + Vector2(0, r * 0.05), r * 0.5, 0.15, PI - 0.15, 10, w, 1.6 * k, true)
+			ci.draw_circle(at + Vector2(0, -r * 0.62), r * 0.14, w)
 		_:  # stadium: ball
 			ci.draw_arc(at, r * 0.5, 0, TAU, 16, w, 1.6 * k, true)
 			ci.draw_line(at - Vector2(r * 0.5, 0), at + Vector2(r * 0.5, 0), w, 1.2 * k, true)

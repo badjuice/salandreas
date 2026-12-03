@@ -25,6 +25,7 @@ const SIGN_STYLE := {
 	"market": [Color(0.10, 0.42, 0.22), Color(1, 1, 1)],
 	"hotel": [Color(0.45, 0.10, 0.18), Color(1.0, 0.92, 0.75)],
 	"stadium": [Color(0.10, 0.35, 0.18), Color(1, 1, 1)],
+	"port": [Color(0.05, 0.28, 0.52), Color(1, 1, 1)],
 	"default": [Color(0.13, 0.13, 0.15), Color(1.0, 0.95, 0.80)],
 }
 

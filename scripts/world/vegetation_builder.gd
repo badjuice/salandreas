@@ -22,7 +22,119 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	root.name = "Vegetation"
 	root.add_child(_trees(map, mats))
 	root.add_child(_wild(map, mats))
+	if not map.palms.is_empty():
+		root.add_child(_palms(map, mats))
 	return root
+
+
+# --------------------------------------------------------------------- palms --
+
+static func _palms(map: MapData, mats: Dictionary) -> Node3D:
+	var node := Node3D.new()
+	node.name = "Palms"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SEED + 2
+	var meshes := [palm_mesh(6.5, 0.9, mats), palm_mesh(8.0, 1.4, mats), palm_mesh(5.0, 0.5, mats)]
+	var groups := {}
+	var body := StaticBody3D.new()
+	body.name = "PalmCollision"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	for k in map.palms.size():
+		var p: Vector3 = map.palms[k]
+		p.y = map.height_at(p.x, p.z) - 0.15
+		var v := rng.randi() % meshes.size()
+		var s := rng.randf_range(0.85, 1.15)
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), p)
+		var gk := Vector3i(v, floori(p.x / CHUNK), floori(p.z / CHUNK))
+		if not groups.has(gk):
+			groups[gk] = []
+		groups[gk].append(xf)
+		var cs := CollisionShape3D.new()
+		var shape := CylinderShape3D.new()
+		shape.radius = 0.2 * s
+		shape.height = 3.0
+		cs.shape = shape
+		cs.position = p + Vector3.UP * 1.5
+		body.add_child(cs)
+	for gk in groups:
+		node.add_child(_multimesh("Palms_%d_%d_%d" % [gk.x, gk.y, gk.z], meshes[gk.x], groups[gk], 700.0, true))
+	node.add_child(body)
+	return node
+
+
+## Coconut palm: slightly curved, leaning trunk (rings of tapered cylinders) and a crown of
+## drooping fronds (double-sided strips).
+static func palm_mesh(height: float, lean: float, mats: Dictionary) -> ArrayMesh:
+	var parts := {}
+	const SEGS := 6
+	var top := Vector3.ZERO
+	var prev := Vector3.ZERO
+	for i in SEGS:
+		var t := float(i + 1) / SEGS
+		var p := Vector3(lean * t * t, height * t, 0)
+		var cyl := CylinderMesh.new()
+		var seg_len := prev.distance_to(p)
+		cyl.height = seg_len + 0.08
+		cyl.bottom_radius = lerpf(0.24, 0.15, float(i) / SEGS)
+		cyl.top_radius = lerpf(0.24, 0.15, t) * 0.92
+		cyl.radial_segments = 7
+		cyl.rings = 1
+		cyl.cap_top = false
+		cyl.cap_bottom = false
+		var dir := (p - prev).normalized()
+		var basis := Basis(Vector3.UP.cross(dir).normalized(), Vector3.UP.angle_to(dir)) if dir.cross(Vector3.UP).length() > 1e-4 else Basis()
+		_add_prim(parts, cyl, Transform3D(basis, (prev + p) * 0.5), mats.palm_trunk)
+		prev = p
+		top = p
+	# coconuts
+	var nut := SphereMesh.new()
+	nut.radius = 0.16
+	nut.height = 0.32
+	nut.radial_segments = 6
+	nut.rings = 3
+	for k in 3:
+		var a := TAU * k / 3.0
+		_add_prim(parts, nut, Transform3D(Basis(), top + Vector3(cos(a) * 0.2, -0.25, sin(a) * 0.2)), mats.palm_trunk)
+	# fronds
+	var fr: Dictionary = {}
+	const FRONDS := 9
+	for k in FRONDS:
+		var a := TAU * k / FRONDS + 0.3 * sin(k * 2.3)
+		var d := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-d.z, 0, d.x)
+		var length := 3.2 + 0.5 * sin(k * 1.7)
+		var rise := 0.5 + 0.2 * cos(k * 3.1)
+		var pts := []
+		for j in 6:
+			var t := j / 5.0
+			# arches up, then droops
+			pts.append(top + d * length * t + Vector3.UP * (rise * sin(t * PI * 0.8) - 1.6 * t * t))
+		for j in 5:
+			var t0 := j / 5.0
+			var t1 := (j + 1) / 5.0
+			var w0 := 0.55 * sin(maxf(t0, 0.08) * PI) + 0.05
+			var w1 := 0.55 * sin(t1 * PI) + 0.05
+			var a0: Vector3 = pts[j]
+			var a1: Vector3 = pts[j + 1]
+			var n := (a1 - a0).cross(side).normalized()
+			if n.y < 0.0:
+				n = -n
+			# slight V shape across the frond
+			var dip := Vector3.DOWN * 0.12
+			_frond_quad(fr, a0 - side * w0 + dip * w0, a1 - side * w1 + dip * w1, a1, a0, n)
+			_frond_quad(fr, a0, a1, a1 + side * w1 + dip * w1, a0 + side * w0 + dip * w0, n)
+	parts[mats.palm_frond] = fr
+	return _finish(parts)
+
+
+static func _frond_quad(part: Dictionary, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
+	if part.is_empty():
+		part.merge({"v": PackedVector3Array(), "n": PackedVector3Array(), "i": PackedInt32Array()})
+	var base: int = part.v.size()
+	part.v.append_array([a, b, c, d])
+	part.n.append_array([n, n, n, n])
+	part.i.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
 
 
 # --------------------------------------------------------------------- trees --
@@ -92,6 +204,9 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 	node.name = "Wild"
 	var meshes := {"shrub": _shrub_mesh(mats), "grass": _grass_mesh(mats), "rock": _rock_mesh(mats)}
 	var green := Image.load_from_file(ProjectSettings.globalize_path(map.green_mask_path))
+	var coast: Image = null
+	if map.coast_mask_path != "":
+		coast = Image.load_from_file(ProjectSettings.globalize_path(map.coast_mask_path))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED + 1
 	var groups := {}
@@ -112,6 +227,15 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 			var type := _pick(roll, g)
 			if type == "":
 				continue
+			if map.height_at(p.x, p.y) < map.sea_level + 0.3:   # nothing in the sea
+				continue
+			if map.in_port(p, 2.0):
+				continue
+			if coast and type != "rock":   # no shrubs/grass on beaches
+				var cx := clampi(roundi((p.x - map.origin.x) / map.step), 0, map.cols - 1)
+				var cz := clampi(roundi((p.y - map.origin.y) / map.step), 0, map.rows - 1)
+				if coast.get_pixel(cx, cz).r > 0.3 and map.height_at(p.x, p.y) < map.sea_level + 4.0:
+					continue
 			if g < 0.5 and map.buildings_near(p, WILD_DENSITY_RADIUS).size() > WILD_MAX_BUILDINGS:
 				continue
 			if map.road_clearance(p, true) < 1.2:

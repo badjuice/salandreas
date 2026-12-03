@@ -3,12 +3,13 @@ extends Node
 ## Street and district names for any point of the map, baked from OpenStreetMap data.
 ## The HUD asks it where the player is (GTA-style location text).
 
-const PEAK_RADIUS := 160.0      # a hill name (Monte Curral) only counts near its top
+## Local names only count within a radius: hill tops (Monte Curral) and the harbour.
+const LOCAL_RADIUS := {"peak": 160.0, "volcano": 160.0, "harbour": 90.0}
 
 @export var default_zone := "Espargos"
 @export var place_names: PackedStringArray
 @export var place_pos: PackedVector2Array
-@export var place_is_peak: PackedByteArray
+@export var place_radius: PackedFloat32Array   # 0 = nearest place wins
 @export var street_names: PackedStringArray
 @export var seg_a: PackedVector2Array
 @export var seg_b: PackedVector2Array
@@ -25,7 +26,7 @@ static func build(map: MapData) -> LocationInfo:
 			continue
 		info.place_names.append(pl.name)
 		info.place_pos.append(pl.pos)
-		info.place_is_peak.append(1 if pl.type in ["peak", "volcano"] else 0)
+		info.place_radius.append(LOCAL_RADIUS.get(pl.type, 0.0))
 	var ids := {}
 	for road in map.roads:
 		if road.name == "":
@@ -42,14 +43,14 @@ static func build(map: MapData) -> LocationInfo:
 	return info
 
 
-## District name: the nearest named place (hill tops win close to the top).
+## District name: the nearest named place (hill tops and the harbour win close to them).
 func zone_at(p: Vector2) -> String:
 	var best := default_zone
 	var best_d := INF
 	for i in place_names.size():
 		var d := p.distance_to(place_pos[i])
-		if place_is_peak[i]:
-			if d < PEAK_RADIUS:
+		if place_radius[i] > 0.0:
+			if d < place_radius[i]:
 				return place_names[i]
 			continue
 		if d < best_d:

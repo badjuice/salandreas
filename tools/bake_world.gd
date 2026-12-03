@@ -35,6 +35,10 @@ func _init() -> void:
 	print("[bake] vegetation done (%d ms)" % (Time.get_ticks_msec() - t0))
 	root.add_child(LandmarkBuilder.build(map, mats))
 	print("[bake] landmarks done (%d ms)" % (Time.get_ticks_msec() - t0))
+	var port: Array = PortBuilder.build(map, mats)
+	root.add_child(port[0])
+	root.add_child(SeaBuilder.build(map, mats.sea, port[1]))
+	print("[bake] port and sea done (%d ms)" % (Time.get_ticks_msec() - t0))
 	root.add_child(LocationInfo.build(map))
 	root.add_child(MinimapGeometry.build(map))
 	root.add_child(_bounds(map))
@@ -70,7 +74,27 @@ func _materials(map: MapData) -> Dictionary:
 	# mask pixels sit on heightmap samples: shift by half a pixel
 	sh.set_shader_parameter("map_origin", map.origin - Vector2.ONE * map.step * 0.5)
 	sh.set_shader_parameter("map_size", Vector2(map.cols, map.rows) * map.step)
+	if map.coast_mask_path != "":
+		sh.set_shader_parameter("coast_mask", load(map.coast_mask_path))
+	sh.set_shader_parameter("sea_level", map.sea_level)
 	m.terrain = _save(sh, "terrain")
+	# sea
+	var sea := ShaderMaterial.new()
+	sea.shader = load("res://shaders/sea.gdshader")
+	sea.set_shader_parameter("heightmap", SeaBuilder.height_texture(map))
+	sea.set_shader_parameter("map_origin", map.origin)
+	sea.set_shader_parameter("map_size", Vector2(map.cols - 1, map.rows - 1) * map.step)
+	sea.set_shader_parameter("map_texels", Vector2(map.cols, map.rows))
+	sea.set_shader_parameter("sea_level", map.sea_level)
+	sea.set_shader_parameter("island_center", map.origin + map.size * 0.5)
+	var half_diag := (map.size * 0.5).length()
+	sea.set_shader_parameter("wave_fade_start", half_diag)
+	sea.set_shader_parameter("wave_fade_end", half_diag + SeaBuilder.GRID_MARGIN * 0.8)
+	var ripples := _noise(256, 0.06, 3, 41)
+	ripples.as_normal_map = true
+	ripples.bump_strength = 6.0
+	sea.set_shader_parameter("ripple_noise", ripples)
+	m.sea = _save(sea, "sea")
 	# roads (world-space triplanar so overlapping pieces match)
 	# roads, sidewalks and roofs get world-XZ UVs from the builders (MeshBuilder.planar_uv)
 	m.road = _save(_planar(_tex_mat(TEX + "Dark/texture_09.png", Color(0.85, 0.85, 0.88), 1.0, false), 0.25), "road")
@@ -128,7 +152,21 @@ func _materials(map: MapData) -> Dictionary:
 		m[spec[0]] = _save(e, "lm_" + spec[0])
 	m.plaza = _save(_planar(_tex_mat(TEX + "Light/texture_07.png", Color(1.0, 0.93, 0.82), 1.0, false), 0.35), "plaza")
 	m.track = _save(_planar(_tex_mat(TEX + "Light/texture_01.png", Color(0.78, 0.66, 0.52), 1.0, false), 0.1), "track")
+	# port (PortBuilder)
+	m.quay = _save(_planar(_tex_mat(TEX + "Light/texture_07.png", Color(0.86, 0.86, 0.84), 1.0, false), 0.3), "quay")
+	m.quay_wall = _save(_tex_mat(TEX + "Light/texture_13.png", Color(0.62, 0.60, 0.56), 1.0, false), "quay_wall")
+	for spec in [["quay_edge", Color(0.95, 0.80, 0.15)], ["bollard", Color(0.12, 0.12, 0.13)],
+			["deck", Color(0.55, 0.40, 0.26)], ["pile", Color(0.36, 0.26, 0.18)],
+			["boulder", Color(0.45, 0.42, 0.40)], ["shed_wall", Color(0.88, 0.86, 0.80)],
+			["shed_roof", Color(0.42, 0.46, 0.50)], ["shed_door", Color(0.20, 0.40, 0.60)],
+			["crate", Color(0.62, 0.45, 0.25)], ["barrel", Color(0.15, 0.35, 0.65)],
+			["boat_inside", Color(0.93, 0.92, 0.88)], ["motor", Color(0.15, 0.15, 0.17)]]:
+		m[spec[0]] = _save(_color_mat(spec[1]), "port_" + spec[0])
 	# vegetation
+	m.palm_trunk = _save(_color_mat(Color(0.52, 0.42, 0.30)), "palm_trunk")
+	var frond := _color_mat(Color(0.30, 0.50, 0.18))
+	frond.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.palm_frond = _save(frond, "palm_frond")
 	m.trunk = _save(_color_mat(Color(0.36, 0.26, 0.18)), "tree_trunk")
 	m.crown = _save(_color_mat(Color(0.33, 0.45, 0.20)), "tree_crown")
 	m.shrub = _save(_color_mat(Color(0.47, 0.50, 0.27)), "shrub")

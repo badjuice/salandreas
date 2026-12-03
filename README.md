@@ -42,6 +42,14 @@ builders change; the results are saved in the project.
    near the centre and makes it the *Bombeiros*. Sidewalks go on major roads and on roads with enough
    buildings along them, and are dropped where buildings leave no room. Thresholds are at the
    top of `convert_maps.py`.
+   **Coast** (`tools/coast.py`): the square map becomes an island town. A ring road, the
+   *Avenida Marginal*, runs on a wobbly loop about 40 m inside the original edge (it bends out
+   around the radio mast and the stadium). Seaward of it the terrain drops to the sea: wide sand
+   beaches with palms where the road is low (north, east, south), a rugged rocky slope below Monte
+   Curral (west). The heightmap is grown by 120 m on every side for the sea bed. A small fishing
+   port sits at the lowest point of the middle of the east coast. Buildings, roads, trees and
+   areas cut by the new coast are removed, roads that cross the ring road are cut to meet it, and
+   zig-zag footpaths are smoothed. Constants are at the top of `coast.py`.
 
 2. **Bake** (Godot) builds meshes, collision and materials and saves `scenes/world/espargos.scn`:
    ```
@@ -59,6 +67,8 @@ builders change; the results are saved in the project.
 | Buildings | `scripts/world/building_builder.gd` |
 | Trees + wild vegetation | `scripts/world/vegetation_builder.gd`, `scripts/world/instanced_chunk.gd` |
 | Landmarks, signs, stadium, pitches, minimap blips | `scripts/world/landmark_builder.gd` |
+| Sea (wavy water, invisible wall a few metres into the water) | `scripts/world/sea_builder.gd`, `shaders/sea.gdshader` |
+| Fishing port: quay, jetties, boats, boat yard, breakwaters | `scripts/world/port_builder.gd`, `scripts/world/boat_bob.gd` |
 | Street / district names for the HUD | `scripts/world/location_info.gd`, `scripts/ui/location_hud.gd` |
 | Minimap geometry (render layer 20) | `scripts/world/minimap_geometry.gd` |
 
@@ -80,6 +90,7 @@ The character asset also has `Pistol_*`, `Punch_*` and `Driving` animations for 
 
 ```
 godot --headless --script res://tests/test_player.gd      # movement/jump/curb checks, exit code 0 = pass
+godot --headless --script res://tests/test_coast.gd       # beaches, jetties, quay edge, place names
 godot --script res://tests/capture.gd -- /some/dir        # screenshots from several viewpoints
 godot --script res://tests/capture_landmarks.gd -- /some/dir   # screenshots of the landmarks
 godot --script res://tests/bench.gd                       # frame-time cost per feature
@@ -91,7 +102,7 @@ in focus to 1 fps.
 
 `assets/sky/` holds a CC0 HDRI from Poly Haven, drawn by `shaders/sky_panorama.gdshader`
 (the brightness is set by `energy` on the WorldEnvironment's sky material). Below the horizon it
-fades to sand, so the edge of the map doesn't show a dark band. The `Sun` light in `scenes/main.tscn` points
+fades to sand; the sea plane covers it out to the horizon. The `Sun` light in `scenes/main.tscn` points
 from the sun in that image (48° up), so shadows match the sky. To use another HDRI, find its
 brightest pixel (u, v) and aim the light at the direction
 `(sin φ sin θ, cos θ, −cos φ sin θ)` with φ = (u − 0.5)·2π and θ = v·π.

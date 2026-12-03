@@ -1,0 +1,447 @@
+"""Coastline, beaches, ring road and port for convert_maps.py.
+
+Turns the square map into an island-like town:
+  - a closed ring road ("Avenida Marginal") runs ~40 m inside the old square edge, on a gently
+    wobbling line with limited grade
+  - seaward of it the terrain drops to the sea: wide beaches where the road is low (east, south),
+    short embankments / cliffs where it is high (Monte Curral, west)
+  - inland the terrain blends back into the original heights
+  - a small fishing port replaces the beach at the lowest point of the east coast
+  - buildings, roads, trees and landmarks that end up in the sea, on the ring road or on ground
+    that had to be reshaped are removed; roads crossing the ring road are cut to meet it
+
+Everything works in Godot XZ (x east, z south) on the converter's heightmap grid.
+Outputs (returned to convert_maps.py): new heightmap (in place), filtered lists, the ring road
+(added to roads), coast.json data and a mask of the beach / sea bed for the terrain shader.
+"""
+import math
+
+import numpy as np
+
+SEA_LEVEL = 0.0
+ROAD_NAME = "Avenida Marginal"
+ROAD_WIDTH = 10.0
+SHOULDER = 1.5
+LOOP_INSET = 40.0              # ring road centre, metres inside the square edge (average)
+LOOP_WOBBLE = ((9.0, 3), (5.0, 7), (3.0, 12))   # (amplitude m, waves per loop)
+SUPERELLIPSE_N = 7.0           # corner roundness of the loop (higher = squarer)
+LOOP_STEP = 4.0                # ring road vertex spacing (m)
+SMOOTH_WINDOW = 120.0          # ring road height smoothing along the loop (m)
+MAX_GRADE = 0.09               # ring road max slope
+ROAD_MIN_HEIGHT = SEA_LEVEL + 1.9
+BEACH_TOP = SEA_LEVEL + 1.4    # where the sand starts (top of the beach)
+PAD = 120.0                    # the heightmap is extended by this much on every side (sea bed)
+MIN_SEA_GAP = 50.0             # coastline stays this far inside the extended heightmap
+SEA_BED_DEPTH = 12.0           # sea bed depth far out (the water shader assumes this off the map)
+PROTECT_GAP = 12.0             # protected buildings keep this much room from the road edge
+PORT_HALF = 32.0               # port length along the coast = 2 * PORT_HALF
+PORT_BLEND = 14.0
+PORT_APRON = 18.0              # boat yard / quay depth from the road edge
+PORT_DEPTH = 2.8               # water depth at the quay
+BUILDING_MAX_CHANGE = 1.5      # remove buildings whose ground moved more than this (m)
+SEED = 20261203
+
+
+def _smoothstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _resample_closed(pts, step):
+    p = np.vstack([pts, pts[:1]])
+    seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    s = np.concatenate([[0], np.cumsum(seg)])
+    n = max(16, int(round(s[-1] / step)))
+    t = np.linspace(0, s[-1], n, endpoint=False)
+    return np.stack([np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1])], axis=1)
+
+
+def _loop_frames(P, centre):
+    T = np.roll(P, -1, axis=0) - np.roll(P, 1, axis=0)
+    T /= np.linalg.norm(T, axis=1, keepdims=True)
+    N = np.stack([T[:, 1], -T[:, 0]], axis=1)
+    if np.mean(np.sum(N * (P - centre), axis=1)) < 0:
+        N = -N
+    return T, N
+
+
+def _circular_smooth(v, win):
+    win = max(1, int(win)) | 1
+    k = np.ones(win) / win
+    pad = win // 2
+    return np.convolve(np.concatenate([v[-pad:], v, v[:pad]]), k, mode="valid")
+
+
+def _along(i, j, n, step):
+    d = abs(i - j) % n
+    return min(d, n - d) * step
+
+
+def _smooth_path(pc, max_turn_deg=75.0, iters=3):
+    """Footpaths from the DTM zig-zag: drop hairpin vertices, then Chaikin-smooth (ends kept)."""
+    pts = [p for p in pc]
+    changed = True
+    while changed and len(pts) > 2:
+        changed = False
+        for k in range(1, len(pts) - 1):
+            a, b = pts[k] - pts[k - 1], pts[k + 1] - pts[k]
+            la, lb = np.linalg.norm(a), np.linalg.norm(b)
+            if la < 1e-6 or lb < 1e-6 or np.degrees(np.arccos(np.clip(a @ b / (la * lb), -1, 1))) > max_turn_deg:
+                del pts[k]
+                changed = True
+                break
+    pc = np.array(pts)
+    for _ in range(iters):
+        if len(pc) < 3:
+            break
+        q = [pc[0]]
+        for k in range(len(pc) - 1):
+            q += [0.75 * pc[k] + 0.25 * pc[k + 1], 0.25 * pc[k] + 0.75 * pc[k + 1]]
+        q.append(pc[-1])
+        pc = np.array(q)
+    return pc
+
+
+class Loop:
+    """Ring road centre line + per-point profile parameters; signed distance queries."""
+
+    def __init__(self, P, centre):
+        self.P = P
+        self.n = len(P)
+        self.T, self.N = _loop_frames(P, centre)
+
+    def nearest(self, Q, chunk=2048):
+        """For points Q (k x 2): signed distance (inland +), segment index, fraction."""
+        A = self.P
+        B = np.roll(self.P, -1, axis=0)
+        AB = B - A
+        L2 = np.maximum((AB ** 2).sum(1), 1e-9)
+        d_out = np.empty(len(Q))
+        i_out = np.empty(len(Q), dtype=np.int64)
+        f_out = np.empty(len(Q))
+        for k in range(0, len(Q), chunk):
+            q = Q[k:k + chunk]
+            t = np.clip((((q[:, None, :] - A[None]) * AB[None]).sum(-1)) / L2[None], 0, 1)
+            proj = A[None] + t[..., None] * AB[None]
+            dist2 = ((q[:, None, :] - proj) ** 2).sum(-1)
+            i = dist2.argmin(1)
+            rows = np.arange(len(q))
+            pr = proj[rows, i]
+            f = t[rows, i]
+            # outward normal interpolated along the segment
+            n = self.N[i] * (1 - f)[:, None] + self.N[(i + 1) % self.n] * f[:, None]
+            side = -np.sign(((q - pr) * n).sum(1))
+            side[side == 0] = 1
+            d_out[k:k + chunk] = np.sqrt(dist2[rows, i]) * side
+            i_out[k:k + chunk] = i
+            f_out[k:k + chunk] = f
+        return d_out, i_out, f_out
+
+    def interp(self, arr, i, f):
+        return arr[i] * (1 - f) + arr[(i + 1) % self.n] * f
+
+
+def apply(hm_in, meta, buildings, roads, trees, landmarks, green, sidewalk_width, log):
+    rng = np.random.default_rng(SEED)
+    sea = SEA_LEVEL
+    step = meta["step"]
+    # the loop is laid out on the original square ...
+    ox, oz = meta["origin"]
+    sx, sz = meta["size"]
+    centre = np.array([ox + sx / 2, oz + sz / 2])
+    # ... on a heightmap grown by PAD (edge values) so slopes and sea bed have room
+    pad = int(round(PAD / step))
+    hm = np.pad(hm_in, pad, mode="edge").astype(np.float32)
+    rows, cols = hm.shape
+    gox, goz = ox - pad * step, oz - pad * step
+    gsx, gsz = (cols - 1) * step, (rows - 1) * step
+    hm0 = hm.copy()
+
+    def h_at(x, z, grid=hm):
+        c = np.clip((np.asarray(x) - gox) / step, 0, cols - 1.001)
+        r = np.clip((np.asarray(z) - goz) / step, 0, rows - 1.001)
+        c0, r0 = np.floor(c).astype(int), np.floor(r).astype(int)
+        fc, fr = c - c0, r - r0
+        return (grid[r0, c0] * (1 - fc) * (1 - fr) + grid[r0, c0 + 1] * fc * (1 - fr)
+                + grid[r0 + 1, c0] * (1 - fc) * fr + grid[r0 + 1, c0 + 1] * fc * fr)
+
+    half_road = ROAD_WIDTH / 2 + sidewalk_width
+    R0 = half_road + SHOULDER
+
+    # ---- loop shape: wobbly superellipse --------------------------------------------
+    th = np.linspace(0, 2 * np.pi, 4000, endpoint=False)
+    m = np.full_like(th, LOOP_INSET)
+    for amp, k in LOOP_WOBBLE:
+        m += amp * np.sin(k * th + rng.uniform(0, 2 * np.pi))
+    a, b = sx / 2 - m, sz / 2 - m
+    e = 2.0 / SUPERELLIPSE_N
+    P = np.stack([centre[0] + a * np.sign(np.cos(th)) * np.abs(np.cos(th)) ** e,
+                  centre[1] + b * np.sign(np.sin(th)) * np.abs(np.sin(th)) ** e], axis=1)
+    P = _resample_closed(P, LOOP_STEP)
+    lim_lo = np.array([gox, goz]) + MIN_SEA_GAP + R0 + 30.0
+    lim_hi = np.array([gox + gsx, goz + gsz]) - MIN_SEA_GAP - R0 - 30.0
+
+    # protected buildings (radio mast, police/hospital/fire): push the road seaward around them
+    protected = {i for i, b in enumerate(buildings) if b.get("kind") == "tower" or b.get("feature")}
+    prot = [p for i in protected for p in buildings[i]["footprint"]]
+    # sports grounds mostly inside the loop (the stadium) also keep the road off them
+    loop0 = Loop(P, centre)
+    for a_ in landmarks.get("areas", []):
+        poly = np.array(a_["polygon"], dtype=np.float64)
+        if a_["kind"] in ("stadium", "pitch", "pool") and loop0.nearest(poly.mean(0)[None])[0][0] > 15.0:
+            for k in range(len(poly)):
+                q0, q1 = poly[k], poly[(k + 1) % len(poly)]
+                steps = max(1, int(np.linalg.norm(q1 - q0) / 5.0))
+                prot += [q0 + (q1 - q0) * t for t in np.arange(steps) / steps]
+    prot_pts = np.array(prot) if prot else np.zeros((0, 2))
+    for _ in range(6):
+        loop = Loop(P, centre)
+        if not len(prot_pts):
+            break
+        d, idx, _f = loop.nearest(prot_pts)
+        need = R0 + PROTECT_GAP - d
+        if need.max() <= 0.5:
+            break
+        push = np.zeros(loop.n)
+        s_idx = np.arange(loop.n)
+        for k in np.where(need > 0)[0]:
+            dist = np.minimum(np.abs(s_idx - idx[k]), loop.n - np.abs(s_idx - idx[k])) * LOOP_STEP
+            push = np.maximum(push, (need[k] + 1.0) * np.exp(-(dist / 45.0) ** 2))
+        P = np.clip(P + loop.N * push[:, None], lim_lo, lim_hi)
+        P = _resample_closed(P, LOOP_STEP)
+    P = np.clip(P, lim_lo, lim_hi)
+    loop = Loop(P, centre)
+    n = loop.n
+    log(f"ring road: {n * LOOP_STEP:.0f} m loop, {n} points")
+
+    # ---- ring road height: smoothed terrain, port dip, grade limit ------------------------
+    H = _circular_smooth(h_at(P[:, 0], P[:, 1]), SMOOTH_WINDOW / LOOP_STEP)
+    # port: lowest ring road point on the middle stretch of the east coast
+    east = np.where((loop.N[:, 0] > 0.85) & (np.abs(P[:, 1] - centre[1]) < 0.3 * sz))[0]
+    port_i = int(east[np.argmin(H[east])]) if len(east) else None
+    if port_i is not None:
+        # level along the whole quay, then climbing back to the terrain
+        cone = np.array([ROAD_MIN_HEIGHT + 0.1 + MAX_GRADE * max(0.0, _along(i, port_i, n, LOOP_STEP)
+                                                                  - PORT_HALF - PORT_BLEND) for i in range(n)])
+        H = np.minimum(H, cone)
+    for _ in range(3):   # largest MAX_GRADE-Lipschitz profile below H (cuts peaks)
+        for i in range(2 * n):
+            j = i % n
+            H[j] = min(H[j], H[j - 1] + MAX_GRADE * LOOP_STEP)
+        for i in range(2 * n, 0, -1):
+            j = i % n
+            H[j] = min(H[j], H[(j + 1) % n] + MAX_GRADE * LOOP_STEP)
+    H = np.maximum(H, ROAD_MIN_HEIGHT)
+
+    # ---- seaward profile per loop point -------------------------------------------------
+    # room to the square edge along the outward normal
+    room = np.full(n, np.inf)
+    for axis, lo, hi in ((0, gox, gox + gsx), (1, goz, goz + gsz)):
+        nn = loop.N[:, axis]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t_hi = np.where(nn > 1e-6, (hi - P[:, axis]) / nn, np.inf)
+            t_lo = np.where(nn < -1e-6, (lo - P[:, axis]) / nn, np.inf)
+        room = np.minimum(room, np.minimum(t_hi, t_lo))
+    room -= MIN_SEA_GAP
+    noise = _circular_smooth(rng.uniform(0, 1, n), 60 / LOOP_STEP)
+    noise = (noise - noise.min()) / max(np.ptp(noise), 1e-6)
+    wb = np.interp(H - sea, [2, 6, 12, 20], [26, 20, 9, 3]) * (0.75 + 0.5 * noise)
+    # embankment / rocky slope down to the beach: wider where higher, wobbling along the coast
+    noise2 = _circular_smooth(rng.uniform(0, 1, n), 40 / LOOP_STEP)
+    noise2 = (noise2 - noise2.min()) / max(np.ptp(noise2), 1e-6)
+    E = np.maximum(3.0, (H - BEACH_TOP) * (1.4 + 0.9 * noise2))
+    over = R0 + E + wb - room
+    wb = np.where(over > 0, np.maximum(3.0, wb - over), wb)
+    over = R0 + E + wb - room
+    E = np.where(over > 0, np.maximum(1.5, E - over), E)
+    wp = np.zeros(n)
+    if port_i is not None:
+        al = np.array([_along(i, port_i, n, LOOP_STEP) for i in range(n)])
+        wp = 1.0 - _smoothstep(PORT_HALF, PORT_HALF + PORT_BLEND, al)
+    coast_d = R0 + E + wb
+    coast_d = coast_d * (1 - wp) + (R0 + PORT_APRON) * wp
+    beach_d = (R0 + E) * (1 - wp) + (R0 + PORT_APRON) * wp
+
+    # ---- new heightmap ---------------------------------------------------------------
+    gx, gz = np.meshgrid(gox + np.arange(cols) * step, goz + np.arange(rows) * step)
+    G = np.stack([gx.ravel(), gz.ravel()], axis=1)
+    d, gi, gf = loop.nearest(G)
+    Hp = loop.interp(H, gi, gf)
+    Ep = loop.interp(E, gi, gf)
+    Wp = loop.interp(wb, gi, gf)
+    Pp = loop.interp(wp, gi, gf)
+    h0 = hm0.ravel().astype(np.float64)
+    hn = np.empty_like(h0)
+    inland = d >= 0
+    # inland: flat terrace under the road, then blend back to the original ground
+    di = d[inland]
+    Wt = np.clip(np.abs(h0[inland] - Hp[inland]) * 2.0 + 6.0, 8.0, 45.0)
+    w = _smoothstep(0.0, Wt, di - R0)
+    hn[inland] = Hp[inland] + (h0[inland] - Hp[inland]) * w
+    # seaward: road terrace, embankment, beach, sea bed (or the port quay)
+    s = ~inland
+    v = -d[s] - R0
+    He, Ee, We = Hp[s], Ep[s], Wp[s]
+    # rugged slope: a little 2D noise, strongest half way down
+    t_e = np.clip(v / np.maximum(Ee, 1e-3), 0, 1)
+    rough = (np.sin(G[s, 0] * 0.21 + np.sin(G[s, 1] * 0.13) * 2.0) * np.sin(G[s, 1] * 0.17 + G[s, 0] * 0.05)
+             * np.minimum(He - BEACH_TOP, 20.0) * 0.12 * np.sin(t_e * np.pi))
+    emb = BEACH_TOP + (He - BEACH_TOP) * (1.0 - _smoothstep(0.0, Ee, v)) + rough
+    beach = BEACH_TOP + (sea - 0.3 - BEACH_TOP) * np.clip((v - Ee) / We, 0, 1) ** 1.15
+    bed = sea - 0.3 - np.minimum((v - Ee - We) * 0.12, SEA_BED_DEPTH - 0.3)
+    normal = np.where(v <= Ee, emb, np.where(v <= Ee + We, beach, bed))
+    port = np.where(v <= PORT_APRON, He, np.where(v <= PORT_APRON + 1.0,
+                    He + (sea - PORT_DEPTH - He) * (v - PORT_APRON),
+                    sea - PORT_DEPTH - np.minimum((v - PORT_APRON - 1.0) * 0.08, SEA_BED_DEPTH - PORT_DEPTH)))
+    prof = normal * (1 - Pp[s]) + port * Pp[s]
+    hn[s] = np.where(v <= 0, He, prof)
+    hm[:, :] = hn.reshape(rows, cols).astype(np.float32)
+    log(f"coast: sea level {sea}, ring road height {H.min():.1f}..{H.max():.1f} m, "
+        f"beach width {wb.min():.0f}..{wb.max():.0f} m")
+
+    # beach / sea-bed mask (1 seaward of the road shoulder, except the port apron)
+    mask = ((d < -(R0 + 0.5)) & ~((Pp > 0.5) & (-d - R0 <= PORT_APRON + 0.5))).astype(np.float32)
+    mask = mask.reshape(rows, cols)
+
+    def dist_of(pts):
+        return loop.nearest(np.asarray(pts, dtype=np.float64).reshape(-1, 2))[0]
+
+    # ---- buildings ---------------------------------------------------------------------
+    kept = []
+    removed_edge = removed_ground = 0
+    for i, b in enumerate(buildings):
+        fp = np.array(b["footprint"])
+        if i not in protected:
+            if dist_of(fp).min() < R0 + 2.0:
+                removed_edge += 1
+                continue
+            if np.abs(h_at(fp[:, 0], fp[:, 1]) - h_at(fp[:, 0], fp[:, 1], hm0)).max() > BUILDING_MAX_CHANGE:
+                removed_ground += 1
+                continue
+        gh = h_at(fp[:, 0], fp[:, 1])
+        b["base"] = round(float(gh.min()), 3)
+        b["top_ground"] = round(float(gh.max()), 3)
+        kept.append(b)
+    for k, b in enumerate(kept):
+        b["id"] = k
+    log(f"buildings: removed {removed_edge} cut by the coast / ring road, "
+        f"{removed_ground} on reshaped ground; {len(kept)} left")
+
+    # ---- roads: cut at the ring road centre line --------------------------------------------
+    new_roads = []
+    dropped = 0
+    for r in roads:
+        pts = np.array([[q[0], q[2]] for q in r["points"]])
+        dd = dist_of(pts)
+        pieces, cur = [], []
+        for k in range(len(pts)):
+            if dd[k] >= 0:
+                if not cur and k > 0 and dd[k - 1] < 0:
+                    t = dd[k - 1] / (dd[k - 1] - dd[k])
+                    cur.append(pts[k - 1] + (pts[k] - pts[k - 1]) * t)
+                cur.append(pts[k])
+            elif cur:
+                t = dd[k - 1] / (dd[k - 1] - dd[k])
+                cur.append(pts[k - 1] + (pts[k] - pts[k - 1]) * t)
+                pieces.append(np.array(cur))
+                cur = []
+        if cur:
+            pieces.append(np.array(cur))
+        for pc in pieces:
+            if len(pc) < 2:
+                continue
+            length = float(np.linalg.norm(np.diff(pc, axis=0), axis=1).sum())
+            if length < 12.0:
+                dropped += 1
+                continue
+            # pieces running along inside the road corridor would double the ring road
+            samp = np.concatenate([pc[j] + (pc[j + 1] - pc[j]) * np.linspace(0, 1, 6, endpoint=False)[:, None]
+                                   for j in range(len(pc) - 1)])
+            if np.mean(dist_of(samp) < R0 + 3.0) > 0.5:
+                dropped += 1
+                continue
+            if r["class"] == "path":
+                pc = _smooth_path(pc)
+            nr = dict(r)
+            nr["points"] = [[round(float(x), 3), round(float(h_at(x, z)), 3), round(float(z), 3)] for x, z in pc]
+            new_roads.append(nr)
+    ring = {
+        "class": "major", "width": ROAD_WIDTH, "sidewalk": True, "sidewalk_width": sidewalk_width,
+        "building_density": 0.0, "name": ROAD_NAME, "ring": True,
+        "points": [[round(float(x), 3), round(float(h + 0.0), 3), round(float(z), 3)]
+                   for (x, z), h in zip(np.vstack([P, P[:1]]), np.append(H, H[0]))],
+    }
+    new_roads.append(ring)
+    for k, r in enumerate(new_roads):
+        r["id"] = k
+    log(f"roads: {len(roads)} -> {len(new_roads)} (cut at the ring road, {dropped} stubs dropped, +ring road)")
+
+    # ---- trees, green areas, landmarks -----------------------------------------------------
+    tp = np.array([[t["pos"][0], t["pos"][2]] for t in trees]) if trees else np.zeros((0, 2))
+    td = dist_of(tp) if len(tp) else np.zeros(0)
+    new_trees = []
+    for t, dt in zip(trees, td):
+        x, z = t["pos"][0], t["pos"][2]
+        if dt < R0 + 1.5 or abs(h_at(x, z) - h_at(x, z, hm0)) > 1.0:
+            continue
+        t["pos"][1] = round(float(h_at(x, z)), 3)
+        new_trees.append(t)
+    new_green = [g for g in green if dist_of(np.mean(np.array(g), axis=0)).min() >= R0]
+    areas = []
+    for a in landmarks.get("areas", []):
+        if dist_of(a["polygon"]).min() >= R0 + 1.0:
+            areas.append(a)
+    points = [p for p in landmarks.get("points", []) if dist_of(p["pos"]).min() >= R0 + 2.0]
+    log(f"trees {len(trees)} -> {len(new_trees)}, landmark areas {len(landmarks.get('areas', []))} -> {len(areas)}, "
+        f"points {len(landmarks.get('points', []))} -> {len(points)}")
+    landmarks["areas"] = areas
+    landmarks["points"] = points
+
+    # ---- palms on the upper beach ---------------------------------------------------------
+    palms = []
+    i = 0
+    while i < n:
+        if wb[i] >= 10.0 and wp[i] < 0.05:
+            q = P[i] + loop.N[i] * (R0 + E[i] + 2.0 + rng.uniform(0, 4.0)) + loop.T[i] * rng.uniform(-3, 3)
+            y = float(h_at(q[0], q[1]))
+            if y > sea + 0.6:
+                palms.append([round(float(q[0]), 2), round(y, 3), round(float(q[1]), 2)])
+            i += int(rng.integers(4, 9))
+        else:
+            i += 1
+
+    # ---- port ------------------------------------------------------------------------------
+    port = None
+    if port_i is not None:
+        win = [j % n for j in range(port_i - int(PORT_HALF / LOOP_STEP), port_i + int(PORT_HALF / LOOP_STEP) + 1)]
+        port = {
+            "index": port_i,
+            "height": round(float(H[port_i]), 3),
+            "road_edge": round(R0 - SHOULDER, 3),
+            "apron": PORT_APRON,
+            "depth": PORT_DEPTH,
+            "half_length": PORT_HALF,
+            "center": [round(float(v), 3) for v in P[port_i] + loop.N[port_i] * (R0 + PORT_APRON * 0.5)],
+            "quay_mid": [round(float(v), 3) for v in P[port_i] + loop.N[port_i] * (R0 + PORT_APRON)],
+            "tangent": [round(float(v), 4) for v in loop.T[port_i]],
+            "normal": [round(float(v), 4) for v in loop.N[port_i]],
+            "inner": [[round(float(v), 3) for v in P[j] + loop.N[j] * (R0 - SHOULDER)] for j in win],
+            "quay": [[round(float(v), 3) for v in P[j] + loop.N[j] * (R0 + PORT_APRON)] for j in win],
+        }
+        log(f"port at loop point {port_i}: ({P[port_i][0]:.0f}, {P[port_i][1]:.0f}), quay height {H[port_i]:.1f} m")
+
+    coast = {
+        "sea_level": sea,
+        "road_name": ROAD_NAME,
+        "road_half_width": round(half_road, 3),
+        # per loop point: x, z, road height, outward normal x/z, distance to the shoreline, port weight,
+        # distance to the top of the beach
+        "loop": [[round(float(P[j][0]), 3), round(float(P[j][1]), 3), round(float(H[j]), 3),
+                  round(float(loop.N[j][0]), 4), round(float(loop.N[j][1]), 4),
+                  round(float(coast_d[j]), 3), round(float(wp[j]), 3),
+                  round(float(beach_d[j]), 3)] for j in range(n)],
+        "palms": palms,
+        "port": port,
+    }
+    log(f"palms: {len(palms)}")
+    return hm, (gox, goz), (gsx, gsz), kept, new_roads, new_trees, new_green, coast, mask

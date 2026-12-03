@@ -21,6 +21,13 @@ var areas: Array = []        # landmarks: {kind, name, polygon: PackedVector2Arr
 var points: Array = []       # landmarks: {kind, name, pos: Vector2} (obelisk/statue/fuel)
 var places: Array = []       # district / hill names: {name, pos: Vector2, type}
 
+# coast (coast.json): sea level, ring road loop, beach palms and the fishing port
+var sea_level := 0.0
+var coast_loop: Array = []   # {pos: Vector2, height, normal: Vector2, shore, beach, port} per loop point
+var palms: PackedVector3Array
+var port: Dictionary = {}    # see tools/coast.py; Vector2 fields: center, quay_mid, tangent, normal
+var coast_mask_path := ""    # 1 = beach / sea bed (seaward of the ring road), L8 on the heightmap grid
+
 var _road_hash := {}         # Vector2i -> Array[Vector3i(road, seg, 0)]
 var _bld_hash := {}          # Vector2i -> Array[int]
 
@@ -100,8 +107,60 @@ func load_dir(dir: String) -> Error:
 				"pos": Vector2(pt.pos[0], pt.pos[1])})
 		for pl in lm.get("places", []):
 			places.append({"name": String(pl.name), "type": String(pl.type), "pos": Vector2(pl.pos[0], pl.pos[1])})
+	if FileAccess.file_exists(dir.path_join("coast.json")):
+		_load_coast(_read_json(dir.path_join("coast.json")))
+		coast_mask_path = dir.path_join("coast_mask.png")
 	_build_hashes()
 	return OK
+
+
+func _load_coast(c: Dictionary) -> void:
+	sea_level = float(c.sea_level)
+	for q in c.loop:
+		coast_loop.append({"pos": Vector2(q[0], q[1]), "height": float(q[2]), "normal": Vector2(q[3], q[4]),
+			"shore": float(q[5]), "port": float(q[6]), "beach": float(q[7])})
+	for p in c.palms:
+		palms.append(Vector3(p[0], p[1], p[2]))
+	if c.get("port") != null:
+		var pd: Dictionary = c.port
+		port = {"height": float(pd.height), "apron": float(pd.apron), "depth": float(pd.depth),
+			"half_length": float(pd.half_length), "road_edge": float(pd.road_edge), "index": int(pd.index)}
+		for k in ["center", "quay_mid", "tangent", "normal"]:
+			port[k] = Vector2(pd[k][0], pd[k][1])
+		for k in ["inner", "quay"]:
+			var line := PackedVector2Array()
+			for q in pd[k]:
+				line.append(Vector2(q[0], q[1]))
+			port[k] = line
+		places.append({"name": "Porto de Pesca", "type": "harbour", "pos": port.center})
+
+
+## True inside the port apron (quay), grown by `margin`.
+func in_port(p: Vector2, margin := 0.0) -> bool:
+	if port.is_empty():
+		return false
+	if not port.has("_poly"):
+		var poly := PackedVector2Array(port.inner)
+		var quay: PackedVector2Array = port.quay
+		for i in range(quay.size() - 1, -1, -1):
+			poly.append(quay[i])
+		port["_poly"] = poly
+	if Geometry2D.is_point_in_polygon(p, port._poly):
+		return true
+	if margin > 0.0:
+		var poly: PackedVector2Array = port._poly
+		for k in poly.size():
+			if Geometry2D.get_closest_point_to_segment(p, poly[k], poly[(k + 1) % poly.size()]).distance_to(p) < margin:
+				return true
+	return false
+
+
+## Closed polygon at `field` ("shore" / "beach") distance seaward of the ring road centre line.
+func coast_polygon(field: String, extra := 0.0) -> PackedVector2Array:
+	var poly := PackedVector2Array()
+	for q in coast_loop:
+		poly.append(q.pos + q.normal * (q[field] + extra))
+	return poly
 
 
 # ------------------------------------------------------------------ terrain --

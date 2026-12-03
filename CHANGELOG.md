@@ -9,6 +9,45 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+### Added
+- Coastline (`tools/coast.py`): the map is now an island town with an irregular, smooth coast.
+  Sand beaches with wet sand at the waterline and palm trees on the low north, east and south
+  sides; a rugged rocky slope down to a narrow shore below Monte Curral on the west.
+- Ring road *Avenida Marginal* around the whole town (with sidewalks), at most 9% steep. It
+  bends out around the radio mast, the stadium and the featured buildings.
+- Sea with waves (`shaders/sea.gdshader`): moving surface, ripples, foam at the waterline, and
+  turquoise shallows that fade to deep blue. Colour and transparency come from the real water
+  depth.
+- Fishing port on the east coast: quay with bollards and lamps, two wooden jetties with
+  railings, 14 colourful fishing boats bobbing in the water, rock breakwaters, and a boat yard
+  with a shed (*Porto de Pesca* / *Estaleiro* signs), a slipway, boats on cradles, crates and
+  barrels.
+- Port blip (anchor) on the minimap. The minimap now draws sea, beaches, the quay and the
+  jetties.
+- "Porto de Pesca" district name near the port; the ring road shows as *Avenida Marginal*.
+- Invisible wall a few metres into the water, so the player can walk down to the sea but not
+  into deep water. At the port it runs along the quay edge, with openings for the jetties.
+- `tests/test_coast.gd`: beaches, jetties, quay edge and place names.
+
+### Removed
+- 192 buildings cut by the old square edge or standing where the coast and ring road now are,
+  plus 6 on ground that had to be reshaped (456 buildings left).
+- The winding mountain road on the west edge (it ran off the map). Road stubs left outside the
+  ring road, and trees and landmark areas that ended up in the sea.
+
+### Changed
+- The heightmap is 120 m larger on every side (585×582 samples) to hold the sea bed.
+- Roads that crossed the old map edge now end at the ring road.
+- Footpaths (such as the trail over Monte Curral) are smoothed: hairpin zig-zags removed and
+  corners rounded.
+- Steep slopes look rockier.
+- No wild shrubs or grass on beaches, in the sea or on the port quay.
+
+### Fixed
+- Square, cut-off map edges with buildings sliced in half at the border.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

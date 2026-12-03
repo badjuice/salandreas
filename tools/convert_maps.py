@@ -10,6 +10,8 @@ Outputs in data/espargos/ — all coordinates already in Godot space:
   - meta.json, heightmap.bin (float32, row-major [row=z][col=x], 1 m spacing)
   - buildings.json, roads.json, trees.json, green_areas.json, green_mask.png
   - landmarks.json + building kinds/names and street names from OpenStreetMap (osm_landmarks.py)
+  - coast.json + coast_mask.png: coastline, beaches, ring road and port (coast.py), which also
+    reshapes the heightmap and removes what ends up in the sea
   - debug_layout.png (for eyeballing)
 
 Usage:  tools/.venv/bin/python tools/convert_maps.py [--topo ZIP] [--cad ZIP] [--out DIR]
@@ -504,6 +506,14 @@ def main():
     else:
         log(f"no OSM file at {args.osm} (run tools/fetch_osm.py); skipping landmarks")
 
+    # --- coastline, beaches, ring road, port (reshapes the terrain) ---------------
+    import coast as coast_mod
+    # the heightmap grows by coast.PAD on every side (room for the sea bed and the slopes)
+    hm, (ox, oz), (size_x, size_z), buildings, roads, trees, green, coast, coast_mask = coast_mod.apply(
+        hm, {"step": GRID_STEP, "origin": [ox, oz], "size": [size_x, size_z]},
+        buildings, roads, trees, landmarks, green, SIDEWALK_WIDTH, log)
+    rows, cols = hm.shape
+
     # --- write ---------------------------------------------------------------
     (out / "heightmap.bin").write_bytes(hm.astype("<f4").tobytes())
     meta = {"cols": cols, "rows": rows, "step": GRID_STEP, "origin": [ox, oz],
@@ -515,9 +525,17 @@ def main():
     (out / "trees.json").write_text(json.dumps(trees))
     (out / "green_areas.json").write_text(json.dumps(green))
     (out / "landmarks.json").write_text(json.dumps(landmarks, ensure_ascii=False))
+    (out / "coast.json").write_text(json.dumps(coast, ensure_ascii=False))
+    write_mask(out / "coast_mask.png", coast_mask)
     write_green_mask(out / "green_mask.png", meta, green)
     write_debug_png(out / "debug_layout.png", hm, meta, buildings, roads, trees, green)
     log(f"wrote {out}")
+
+
+def write_mask(path, mask):
+    """L8 mask from a 0..1 array on the heightmap grid (row = Godot z), softened."""
+    from PIL import Image, ImageFilter
+    Image.fromarray((np.clip(mask, 0, 1) * 255).astype(np.uint8), "L").filter(ImageFilter.GaussianBlur(1.0)).save(path)
 
 
 def write_green_mask(path, meta, green):
