@@ -9,6 +9,13 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-04
+
+### Fixed
+- Hanging from a ledge, climbing up and ladders: the hands are at shoulder width instead of
+  crossing over each other. The sideways axis in `scripts/player/arm_reach.gd` pointed the
+  wrong way, so each arm tilted towards the other.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

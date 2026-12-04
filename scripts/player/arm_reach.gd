@@ -10,7 +10,7 @@ extends SkeletonModifier3D
 var target_world := Vector3.UP
 var alternate := false
 var phase := 0.0
-var spread := 0.22        # hands apart (shoulder width-ish), as a sideways tilt
+var spread := 0.06        # outward tilt of each arm: ~0 keeps the hands at shoulder width
 
 const ARMS := [["DEF-upper_arm.L", "DEF-forearm.L", "DEF-hand.L", -1.0],
 	["DEF-upper_arm.R", "DEF-forearm.R", "DEF-hand.R", 1.0]]
@@ -34,9 +34,10 @@ func _process_modification() -> void:
 	var sk := get_skeleton()
 	var to_skel := sk.global_basis.orthonormalized().inverse()
 	var up := (to_skel * target_world).normalized()
-	# sideways axis of the character in skeleton space (perpendicular to up and forward)
+	# the character's right in skeleton space (perpendicular to up and forward); .L arms
+	# (s = -1) tilt to the left, .R arms to the right, so the hands stay apart
 	var fwd := (to_skel * get_parent_node_3d_forward()).normalized()
-	var side := up.cross(fwd).normalized()
+	var side := fwd.cross(up).normalized()
 	for ids in _ids:
 		var s: float = ids[3]
 		var dir := up + side * s * spread
