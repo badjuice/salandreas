@@ -7,12 +7,15 @@ extends MultiMeshInstance3D
 @export var instance_mesh: Mesh
 ## 12 floats per instance: basis x, y, z columns then origin, relative to this node.
 @export var transforms := PackedFloat32Array()
+## Optional: 4 floats per instance, passed to the shader as INSTANCE_CUSTOM.
+@export var custom := PackedFloat32Array()
 
 
 func _ready() -> void:
 	var n := transforms.size() / 12
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = not custom.is_empty()
 	mm.mesh = instance_mesh
 	mm.instance_count = n
 	for i in n:
@@ -21,6 +24,8 @@ func _ready() -> void:
 		mm.set_instance_transform(i, Transform3D(
 			Vector3(t[o], t[o + 1], t[o + 2]), Vector3(t[o + 3], t[o + 4], t[o + 5]),
 			Vector3(t[o + 6], t[o + 7], t[o + 8]), Vector3(t[o + 9], t[o + 10], t[o + 11])))
+		if mm.use_custom_data:
+			mm.set_instance_custom_data(i, Color(custom[i * 4], custom[i * 4 + 1], custom[i * 4 + 2], custom[i * 4 + 3]))
 	multimesh = mm
 
 

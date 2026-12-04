@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://shaders/sway.gdshader" id="1_3xrxf"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_3xrxf")
+shader_parameter/albedo = Color(0.22, 0.42, 0.2, 1)
+shader_parameter/albedo_alt = Color(0.35, 0.45, 0.18, 1)
+shader_parameter/strength = 0.025
+shader_parameter/speed = 0.8
+shader_parameter/wavelength = null
+shader_parameter/tip_height = 4.0

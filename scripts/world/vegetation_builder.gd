@@ -1,7 +1,11 @@
 class_name VegetationBuilder
 extends RefCounted
-## Trees at the positions marked on the map (acacia-like, with trunk collision) and wild
-## vegetation (shrubs, dry grass tufts, rocks) scattered where there are few houses.
+## Trees at the positions marked on the map (with trunk collision) and wild vegetation
+## scattered where there are few houses. Species after Sal's dry flora: umbrella acacias,
+## multi-trunk Prosopis, feathery tamarisks; shrubs, Calotropis (big pale leaves), succulent
+## clumps (also on the beaches), candelabra euphorbias, dead twiggy bushes, two kinds of dry
+## grass and three kinds of rock. Each kind has a few mesh variants and colour variants.
+## `catalog()` lists every mesh (the zoo islet shows them all).
 
 const CHUNK := 96.0
 const WILD_STEP := 3.0             # jittered grid spacing for wild vegetation
@@ -11,10 +15,16 @@ const SEED := 20261203
 
 # per wild type: [probability per grid point, visibility range]
 const WILD_TYPES := {
-	"shrub": [0.13, 300.0],
+	"shrub": [0.075, 300.0],
+	"calotropis": [0.025, 260.0],
+	"succulent": [0.035, 160.0],
+	"euphorbia": [0.012, 260.0],
+	"deadbush": [0.03, 200.0],
 	"grass": [0.22, 160.0],
 	"rock": [0.05, 200.0],
 }
+const BEACH_TYPES := ["rock", "succulent"]
+const TREE_SPECIES := ["acacia", "acacia", "prosopis", "tamarisk"]
 
 
 static func build(map: MapData, mats: Dictionary) -> Node3D:
@@ -42,6 +52,8 @@ static func _palms(map: MapData, mats: Dictionary) -> Node3D:
 	body.collision_mask = 0
 	for k in map.palms.size():
 		var p: Vector3 = map.palms[k]
+		if map.near_bridge(Vector2(p.x, p.z), 2.5):
+			continue
 		p.y = map.height_at(p.x, p.z) - 0.15
 		var v := rng.randi() % meshes.size()
 		var s := rng.randf_range(0.85, 1.15)
@@ -151,9 +163,12 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	for t in map.trees:
-		var key := "%d|%.1f" % [int(t.trunk), t.crown]
+		var p0: Vector3 = t.pos
+		var species: String = TREE_SPECIES[absi(hash(Vector2i(roundi(p0.x * 10), roundi(p0.z * 10)))) % TREE_SPECIES.size()]
+		var tint := absi(hash(roundi(p0.x * 7 + p0.z * 13))) % 3
+		var key := "%s|%d|%.1f|%d" % [species, int(t.trunk), t.crown, tint]
 		if not meshes.has(key):
-			meshes[key] = tree_mesh(float(t.trunk), float(t.crown), mats)
+			meshes[key] = species_mesh(species, float(t.trunk), float(t.crown), mats, tint)
 		var p: Vector3 = t.pos
 		p.y = map.height_at(p.x, p.z) - 0.1
 		var s := rng.randf_range(0.85, 1.15)
@@ -170,13 +185,13 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 		cs.position = p + Vector3.UP * shape.height * 0.5
 		body.add_child(cs)
 	for gk in groups:
-		node.add_child(_multimesh("Trees_%s_%d_%d" % [gk[0].replace("|", "_"), gk[1].x, gk[1].y],
+		node.add_child(_multimesh("Trees_%s_%d_%d" % [gk[0].replace("|", "_").replace(".", "_"), gk[1].x, gk[1].y],
 			meshes[gk[0]], groups[gk], 700.0, true))
 	node.add_child(body)
 	return node
 
 
-static func tree_mesh(trunk_h: float, crown: float, mats: Dictionary) -> ArrayMesh:
+static func tree_mesh(trunk_h: float, crown: float, mats: Dictionary, crown_mat: Material = null) -> ArrayMesh:
 	var parts := {}
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.12
@@ -193,7 +208,7 @@ static func tree_mesh(trunk_h: float, crown: float, mats: Dictionary) -> ArrayMe
 	sph.radial_segments = 9
 	sph.rings = 4
 	var basis := Basis().scaled(Vector3(r, r * 0.38, r))
-	_add_prim(parts, sph, Transform3D(basis, Vector3(0, trunk_h + r * 0.15, 0)), mats.crown)
+	_add_prim(parts, sph, Transform3D(basis, Vector3(0, trunk_h + r * 0.15, 0)), crown_mat if crown_mat else mats.crown)
 	return _finish(parts)
 
 
@@ -202,7 +217,7 @@ static func tree_mesh(trunk_h: float, crown: float, mats: Dictionary) -> ArrayMe
 static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 	var node := Node3D.new()
 	node.name = "Wild"
-	var meshes := {"shrub": _shrub_mesh(mats), "grass": _grass_mesh(mats), "rock": _rock_mesh(mats)}
+	var meshes := wild_meshes(mats)
 	var green := Image.load_from_file(ProjectSettings.globalize_path(map.green_mask_path))
 	var coast: Image = null
 	if map.coast_mask_path != "":
@@ -210,7 +225,7 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED + 1
 	var groups := {}
-	var counts := {"shrub": 0, "grass": 0, "rock": 0}
+	var counts := {}
 	var z := map.origin.y + 2.0
 	while z < map.origin.y + map.size.y - 2.0:
 		var x := map.origin.x + 2.0
@@ -229,9 +244,9 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 				continue
 			if map.height_at(p.x, p.y) < map.sea_level + 0.3:   # nothing in the sea
 				continue
-			if map.in_port(p, 2.0):
+			if map.in_port(p, 2.0) or map.on_dev_island(p) or map.near_bridge(p, 1.5):
 				continue
-			if coast and type != "rock":   # no shrubs/grass on beaches
+			if coast and not type in BEACH_TYPES:   # only rocks and succulents on beaches
 				var cx := clampi(roundi((p.x - map.origin.x) / map.step), 0, map.cols - 1)
 				var cz := clampi(roundi((p.y - map.origin.y) / map.step), 0, map.rows - 1)
 				if coast.get_pixel(cx, cz).r > 0.3 and map.height_at(p.x, p.y) < map.sea_level + 4.0:
@@ -247,6 +262,7 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 			var n := map.normal_at(p.x, p.y)
 			if type != "rock" and n.y < 0.85:
 				continue
+			var v: int = rng.randi() % meshes[type].size()
 			var s := rng.randf_range(0.6, 1.4)
 			var basis := Basis(Vector3.UP, rng.randf() * TAU)
 			if type == "rock":
@@ -255,14 +271,14 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 			else:
 				basis = basis.scaled(Vector3(s, s * rng.randf_range(0.8, 1.2), s))
 			var pos := Vector3(p.x, map.height_at(p.x, p.y) - 0.05, p.y)
-			var gk := [type, Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK))]
+			var gk := [type, v, Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK))]
 			if not groups.has(gk):
 				groups[gk] = []
 			groups[gk].append(Transform3D(basis, pos))
-			counts[type] += 1
+			counts[type] = counts.get(type, 0) + 1
 		z += WILD_STEP
 	for gk in groups:
-		node.add_child(_multimesh("%s_%d_%d" % [gk[0], gk[1].x, gk[1].y], meshes[gk[0]], groups[gk],
+		node.add_child(_multimesh("%s%d_%d_%d" % [gk[0], gk[1], gk[2].x, gk[2].y], meshes[gk[0]][gk[1]], groups[gk],
 			WILD_TYPES[gk[0]][1], false))
 	print("[bake] wild vegetation: ", counts)
 	return node
@@ -279,19 +295,19 @@ static func _pick(roll: float, green: float) -> String:
 	return ""
 
 
-static func _shrub_mesh(mats: Dictionary) -> ArrayMesh:
+static func _shrub_mesh(mats: Dictionary, mat: Material) -> ArrayMesh:
 	var parts := {}
 	var sph := SphereMesh.new()
 	sph.radius = 1.0
 	sph.height = 2.0
 	sph.radial_segments = 7
 	sph.rings = 3
-	_add_prim(parts, sph, Transform3D(Basis().scaled(Vector3(0.7, 0.45, 0.6)), Vector3(0, 0.25, 0)), mats.shrub)
-	_add_prim(parts, sph, Transform3D(Basis().scaled(Vector3(0.45, 0.35, 0.5)), Vector3(0.4, 0.2, 0.25)), mats.shrub)
+	_add_prim(parts, sph, Transform3D(Basis().scaled(Vector3(0.7, 0.45, 0.6)), Vector3(0, 0.25, 0)), mat)
+	_add_prim(parts, sph, Transform3D(Basis().scaled(Vector3(0.45, 0.35, 0.5)), Vector3(0.4, 0.2, 0.25)), mat)
 	return _finish(parts)
 
 
-static func _grass_mesh(mats: Dictionary) -> ArrayMesh:
+static func _grass_mesh(mats: Dictionary, mat: Material) -> ArrayMesh:
 	var parts := {}
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.0
@@ -304,18 +320,209 @@ static func _grass_mesh(mats: Dictionary) -> ArrayMesh:
 		var a := TAU * k / 5.0
 		var off := Vector3(cos(a), 0, sin(a)) * 0.12
 		var tilt := Basis(Vector3(sin(a), 0, -cos(a)), 0.35)
-		_add_prim(parts, cone, Transform3D(tilt, off + tilt * Vector3(0, 0.25, 0)), mats.grass)
+		_add_prim(parts, cone, Transform3D(tilt, off + tilt * Vector3(0, 0.25, 0)), mat)
 	return _finish(parts)
 
 
-static func _rock_mesh(mats: Dictionary) -> ArrayMesh:
+static func _rock_mesh(mats: Dictionary, mat: Material) -> ArrayMesh:
 	var parts := {}
 	var sph := SphereMesh.new()
 	sph.radius = 0.4
 	sph.height = 0.6
 	sph.radial_segments = 6
 	sph.rings = 3
-	_add_prim(parts, sph, Transform3D(Basis(), Vector3(0, 0.1, 0)), mats.rock)
+	_add_prim(parts, sph, Transform3D(Basis(), Vector3(0, 0.1, 0)), mat)
+	return _finish(parts)
+
+
+# ------------------------------------------------------------ species / variety --
+
+## Every vegetation mesh with a name, for the zoo: [[name, mesh], ...].
+static func catalog(mats: Dictionary) -> Array:
+	var out := []
+	for sp in ["acacia", "prosopis", "tamarisk"]:
+		for tint in 3:
+			out.append(["tree: %s (%d)" % [sp, tint + 1], species_mesh(sp, 3, 6.0, mats, tint)])
+	out.append(["palm 6.5 m", palm_mesh(6.5, 0.9, mats)])
+	out.append(["palm 8 m", palm_mesh(8.0, 1.4, mats)])
+	out.append(["palm 5 m", palm_mesh(5.0, 0.5, mats)])
+	var wild := wild_meshes(mats)
+	for type in wild:
+		for i in wild[type].size():
+			out.append(["%s (%d)" % [type, i + 1], wild[type][i]])
+	return out
+
+
+static func wild_meshes(mats: Dictionary) -> Dictionary:
+	return {
+		"shrub": [_shrub_mesh(mats, mats.shrub), _shrub_mesh(mats, mats.shrub_alt), _shrub_mesh2(mats)],
+		"calotropis": [_calotropis_mesh(mats)],
+		"succulent": [_succulent_mesh(mats, mats.succulent), _succulent_mesh(mats, mats.succulent_red)],
+		"euphorbia": [_euphorbia_mesh(mats, 5), _euphorbia_mesh(mats, 3)],
+		"deadbush": [_deadbush_mesh(mats)],
+		"grass": [_grass_mesh(mats, mats.grass), _grass_mesh(mats, mats.grass_green)],
+		"rock": [_rock_mesh(mats, mats.rock), _rock_mesh(mats, mats.rock_dark), _rock_cluster_mesh(mats)],
+	}
+
+
+static func species_mesh(species: String, trunk_h: float, crown: float, mats: Dictionary, tint: int) -> ArrayMesh:
+	var crown_mat: Material = [mats.crown, mats.crown_alt, mats.crown_dry][tint % 3]
+	match species:
+		"prosopis":
+			return _prosopis_mesh(trunk_h, crown, mats, crown_mat)
+		"tamarisk":
+			return _tamarisk_mesh(trunk_h, crown, mats)
+	return tree_mesh(trunk_h, crown, mats, crown_mat)
+
+
+## Multi-trunk Prosopis: three leaning stems, an irregular crown of several blobs.
+static func _prosopis_mesh(trunk_h: float, crown: float, mats: Dictionary, crown_mat: Material) -> ArrayMesh:
+	var parts := {}
+	var r := crown * 0.5
+	for k in 3:
+		var a := TAU * k / 3.0 + 0.5
+		var lean := Vector3(cos(a), 0, sin(a)) * r * 0.45
+		var top := lean + Vector3(0, trunk_h, 0)
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.07
+		cyl.bottom_radius = 0.12
+		cyl.height = top.length()
+		cyl.radial_segments = 5
+		cyl.rings = 1
+		var dir := top.normalized()
+		var basis := Basis(Vector3.UP.cross(dir).normalized(), Vector3.UP.angle_to(dir))
+		_add_prim(parts, cyl, Transform3D(basis, top * 0.5), mats.trunk)
+		var sph := SphereMesh.new()
+		sph.radius = 1.0
+		sph.height = 2.0
+		sph.radial_segments = 7
+		sph.rings = 4
+		var rr := r * (0.55 + 0.12 * k)
+		_add_prim(parts, sph, Transform3D(Basis().scaled(Vector3(rr, rr * 0.45, rr * 0.9)), top + Vector3(0, rr * 0.1, 0)), crown_mat)
+	return _finish(parts)
+
+
+## Tamarisk: short trunk, tall grey-green feathery cones.
+static func _tamarisk_mesh(trunk_h: float, crown: float, mats: Dictionary) -> ArrayMesh:
+	var parts := {}
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.1
+	cyl.bottom_radius = 0.18
+	cyl.height = trunk_h * 0.6
+	cyl.radial_segments = 6
+	cyl.rings = 1
+	_add_prim(parts, cyl, Transform3D(Basis(), Vector3(0, cyl.height * 0.5, 0)), mats.trunk)
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.05
+	cone.bottom_radius = 1.0
+	cone.height = 1.0
+	cone.radial_segments = 7
+	cone.rings = 2
+	var r := crown * 0.35
+	for k in 5:
+		var a := TAU * k / 5.0
+		var o := Vector3(cos(a), 0, sin(a)) * r * (0.5 if k > 0 else 0.0)
+		var hh := trunk_h * (1.0 + 0.25 * (k % 2))
+		_add_prim(parts, cone, Transform3D(Basis().scaled(Vector3(r * 0.7, hh, r * 0.7)), o + Vector3(0, trunk_h * 0.5 + hh * 0.5, 0)), mats.tamarisk)
+	return _finish(parts)
+
+
+static func _shrub_mesh2(mats: Dictionary) -> ArrayMesh:
+	# low, wide, flat-topped bush
+	var parts := {}
+	var sph := SphereMesh.new()
+	sph.radius = 1.0
+	sph.height = 2.0
+	sph.radial_segments = 8
+	sph.rings = 3
+	for k in 4:
+		var a := TAU * k / 4.0 + 0.3
+		_add_prim(parts, sph, Transform3D(Basis().scaled(Vector3(0.55, 0.3, 0.5)), Vector3(cos(a) * 0.45, 0.2, sin(a) * 0.45)), mats.shrub_alt)
+	return _finish(parts)
+
+
+## Calotropis procera: a few upright pale stems with big grey-green leaves.
+static func _calotropis_mesh(mats: Dictionary) -> ArrayMesh:
+	var parts := {}
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.03
+	cyl.bottom_radius = 0.05
+	cyl.height = 1.6
+	cyl.radial_segments = 4
+	cyl.rings = 1
+	var leaf := BoxMesh.new()
+	leaf.size = Vector3(0.28, 0.02, 0.18)
+	for k in 4:
+		var a := TAU * k / 4.0 + 0.7
+		var o := Vector3(cos(a), 0, sin(a)) * 0.2
+		var tilt := Basis(Vector3(sin(a), 0, -cos(a)), 0.15)
+		_add_prim(parts, cyl, Transform3D(tilt, o + tilt * Vector3(0, 0.8, 0)), mats.calotropis_stem)
+		for j in 4:
+			var y := 0.6 + j * 0.28
+			var la := a + j * 1.9
+			var lp := o + tilt * Vector3(0, y, 0) + Vector3(cos(la), 0, sin(la)) * 0.14
+			_add_prim(parts, leaf, Transform3D(Basis(Vector3.UP, la).rotated(Vector3(cos(la), 0, sin(la)), 0.4), lp), mats.calotropis)
+	return _finish(parts)
+
+
+## Succulent clump (Zygophyllum-like): many small fleshy blobs, low to the ground.
+static func _succulent_mesh(mats: Dictionary, mat: Material) -> ArrayMesh:
+	var parts := {}
+	var sph := SphereMesh.new()
+	sph.radius = 0.09
+	sph.height = 0.16
+	sph.radial_segments = 5
+	sph.rings = 3
+	for k in 14:
+		var a := k * 2.4
+		var r := 0.05 + 0.03 * k
+		_add_prim(parts, sph, Transform3D(Basis(), Vector3(cos(a) * r, 0.05 + 0.02 * (k % 3), sin(a) * r)), mat)
+	return _finish(parts)
+
+
+## Candelabra euphorbia: a cluster of upright ribbed columns.
+static func _euphorbia_mesh(mats: Dictionary, arms: int) -> ArrayMesh:
+	var parts := {}
+	var col := CylinderMesh.new()
+	col.top_radius = 0.07
+	col.bottom_radius = 0.09
+	col.radial_segments = 6
+	col.rings = 1
+	for k in arms:
+		var a := TAU * k / arms
+		var r := 0.0 if k == 0 else 0.22
+		var h := 1.4 - 0.15 * (k % 3) if k > 0 else 1.7
+		col.height = h
+		_add_prim(parts, col, Transform3D(Basis(), Vector3(cos(a) * r, h * 0.5, sin(a) * r)), mats.euphorbia)
+	return _finish(parts)
+
+
+## Dead bush: grey twigs fanning out.
+static func _deadbush_mesh(mats: Dictionary) -> ArrayMesh:
+	var parts := {}
+	var twig := CylinderMesh.new()
+	twig.top_radius = 0.005
+	twig.bottom_radius = 0.025
+	twig.height = 0.9
+	twig.radial_segments = 3
+	twig.rings = 1
+	for k in 9:
+		var a := TAU * k / 9.0 + k * 0.3
+		var tilt := Basis(Vector3(sin(a), 0, -cos(a)), 0.5 + 0.1 * (k % 3))
+		_add_prim(parts, twig, Transform3D(tilt, tilt * Vector3(0, 0.45, 0)), mats.deadwood)
+	return _finish(parts)
+
+
+static func _rock_cluster_mesh(mats: Dictionary) -> ArrayMesh:
+	var parts := {}
+	var sph := SphereMesh.new()
+	sph.radius = 0.3
+	sph.height = 0.45
+	sph.radial_segments = 6
+	sph.rings = 3
+	for k in 4:
+		var a := TAU * k / 4.0
+		_add_prim(parts, sph, Transform3D(Basis().scaled(Vector3.ONE * (0.6 + 0.2 * k)), Vector3(cos(a) * 0.35, 0.05, sin(a) * 0.3)), mats.rock_dark if k % 2 else mats.rock)
 	return _finish(parts)
 
 

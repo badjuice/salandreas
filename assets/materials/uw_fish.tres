@@ -1,0 +1,11 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://shaders/fish.gdshader" id="1_mab7j"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_mab7j")
+shader_parameter/color_a = null
+shader_parameter/color_b = null
+shader_parameter/color_c = null
+shader_parameter/color_d = null

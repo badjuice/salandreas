@@ -28,6 +28,16 @@ var palms: PackedVector3Array
 var port: Dictionary = {}    # see tools/coast.py; Vector2 fields: center, quay_mid, tangent, normal
 var coast_mask_path := ""    # 1 = beach / sea bed (seaward of the ring road), L8 on the heightmap grid
 
+# town details (tools/town.py): alley walls {a, b: Vector2, base, height, door} and the summit
+# road wall {points: PackedVector3Array, height}
+var alley_walls: Array = []
+var summit_walls: Array = []
+# development islands (tools/islands.py): {name, kind (gym/zoo/museum), center: Vector2,
+# radii: Vector2, plateau (height), plateau_rel, outline: PackedVector2Array}; bridges
+# {name, kind (suspension/foot), a, b: Vector3 (x, height, z), width}
+var islands: Array = []
+var bridges: Array = []
+
 var _road_hash := {}         # Vector2i -> Array[Vector3i(road, seg, 0)]
 var _bld_hash := {}          # Vector2i -> Array[int]
 
@@ -68,7 +78,15 @@ func load_dir(dir: String) -> Error:
 			"title": String(b.get("title", "")),
 			# other sections of a split block (church hall, police compound...): same look only
 			"compound": bool(b.get("compound", false)),
+			# tools/town.py: storeys, roof parapet height, recessed top floor, roof clutter
+			"storeys": int(b.get("storeys", 0)), "parapet": float(b.get("parapet", 0.4)),
+			"upper_height": float(b.get("upper_height", 0.0)), "roof": Array(b.get("roof", [])),
 		}
+		if b.has("upper"):
+			var up := PackedVector2Array()
+			for p in b.upper:
+				up.append(Vector2(p[0], p[1]))
+			bd.upper = up
 		if b.has("front"):
 			var f: Array = b.front
 			bd.front = {"pos": Vector2(f[0], f[1]), "normal": Vector2(f[2], f[3]), "length": float(f[4])}
@@ -112,8 +130,61 @@ func load_dir(dir: String) -> Error:
 	if FileAccess.file_exists(dir.path_join("coast.json")):
 		_load_coast(_read_json(dir.path_join("coast.json")))
 		coast_mask_path = dir.path_join("coast_mask.png")
+	if FileAccess.file_exists(dir.path_join("walls.json")):
+		for w in _read_json(dir.path_join("walls.json")):
+			if w.type == "alley":
+				alley_walls.append({"a": Vector2(w.a[0], w.a[1]), "b": Vector2(w.b[0], w.b[1]),
+					"base": float(w.base), "height": float(w.height), "door": bool(w.get("door", false))})
+			else:
+				var pts := PackedVector3Array()
+				for p in w.points:
+					pts.append(Vector3(p[0], p[2], p[1]))
+				summit_walls.append({"points": pts, "height": float(w.height)})
+	if FileAccess.file_exists(dir.path_join("islands.json")):
+		var isl: Dictionary = _read_json(dir.path_join("islands.json"))
+		for i in isl.islands:
+			var ol := PackedVector2Array()
+			for p in i.outline:
+				ol.append(Vector2(p[0], p[1]))
+			islands.append({"name": String(i.name), "kind": String(i.kind), "center": Vector2(i.center[0], i.center[1]),
+				"radii": Vector2(i.radii[0], i.radii[1]), "plateau": float(i.plateau),
+				"plateau_rel": float(i.plateau_rel), "outline": ol})
+		for b in isl.bridges:
+			bridges.append({"name": String(b.name), "kind": String(b.kind), "width": float(b.width),
+				"a": Vector3(b.a[0], b.a[2], b.a[1]), "b": Vector3(b.b[0], b.b[2], b.b[1])})
 	_build_hashes()
 	return OK
+
+
+## Development island by kind ("gym", "zoo", "museum"), or an empty dictionary.
+func island(kind: String) -> Dictionary:
+	for i in islands:
+		if i.kind == kind:
+			return i
+	return {}
+
+
+## True on the flat plateau of a development island (grown by `margin` as a fraction).
+func on_dev_island(p: Vector2, margin := 0.03) -> bool:
+	for i in islands:
+		var d: Vector2 = (p - i.center) / i.radii
+		if d.length() < i.plateau_rel + margin:
+			return true
+	return false
+
+
+## True within `margin` metres of a bridge deck (seen from above).
+func near_bridge(p: Vector2, margin := 1.0) -> bool:
+	for b in bridges:
+		var q := Geometry2D.get_closest_point_to_segment(p, Vector2(b.a.x, b.a.z), Vector2(b.b.x, b.b.z))
+		if q.distance_to(p) < b.width * 0.5 + margin:
+			return true
+	return false
+
+
+## Half-size of the flat plateau of an island (an ellipse; this is the inscribed rectangle).
+func island_flat_half(i: Dictionary) -> Vector2:
+	return i.radii * i.plateau_rel * 0.7071
 
 
 func _load_coast(c: Dictionary) -> void:

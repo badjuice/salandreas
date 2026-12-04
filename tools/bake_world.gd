@@ -29,16 +29,28 @@ func _init() -> void:
 	print("[bake] terrain done (%d ms)" % (Time.get_ticks_msec() - t0))
 	root.add_child(RoadBuilder.build(map, mats))
 	print("[bake] roads done (%d ms)" % (Time.get_ticks_msec() - t0))
-	root.add_child(BuildingBuilder.build(map, mats.walls, mats.roof, mats.kind_walls))
+	root.add_child(BuildingBuilder.build(map, mats.walls, mats.roof, mats.kind_walls, mats))
 	print("[bake] buildings done (%d ms)" % (Time.get_ticks_msec() - t0))
 	root.add_child(VegetationBuilder.build(map, mats))
 	print("[bake] vegetation done (%d ms)" % (Time.get_ticks_msec() - t0))
 	root.add_child(LandmarkBuilder.build(map, mats))
-	print("[bake] landmarks done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.add_child(AntennaBuilder.build(map, mats))
+	root.add_child(WallBuilder.build(map, mats))
+	print("[bake] landmarks, antennas, walls done (%d ms)" % (Time.get_ticks_msec() - t0))
 	var port: Array = PortBuilder.build(map, mats)
 	root.add_child(port[0])
 	root.add_child(SeaBuilder.build(map, mats.sea, port[1]))
-	print("[bake] port and sea done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.add_child(UnderwaterBuilder.build(map, mats))
+	print("[bake] port, sea and underwater done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.add_child(BridgeBuilder.build(map, mats))
+	var dev := Node3D.new()
+	dev.name = "DevIslands"
+	dev.add_child(GymBuilder.build(map, mats))
+	dev.add_child(ZooBuilder.build(map, mats))
+	dev.add_child(MuseumBuilder.build(map, mats))
+	root.add_child(dev)
+	print("[bake] bridges, gym, zoo, museum done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.set_meta("sea_level", map.sea_level)
 	root.add_child(LocationInfo.build(map))
 	root.add_child(MinimapGeometry.build(map))
 	root.add_child(_bounds(map))
@@ -174,7 +186,62 @@ func _materials(map: MapData) -> Dictionary:
 	m.shrub = _save(_color_mat(Color(0.47, 0.50, 0.27)), "shrub")
 	m.grass = _save(_color_mat(Color(0.74, 0.66, 0.40)), "dry_grass")
 	m.rock = _save(_color_mat(Color(0.50, 0.44, 0.38)), "rock")
+	# vegetation variety
+	for spec in [["crown_alt", Color(0.40, 0.50, 0.22)], ["crown_dry", Color(0.47, 0.47, 0.25)],
+			["tamarisk", Color(0.42, 0.50, 0.40)], ["shrub_alt", Color(0.40, 0.44, 0.22)],
+			["calotropis", Color(0.60, 0.68, 0.55)], ["calotropis_stem", Color(0.75, 0.73, 0.62)],
+			["succulent", Color(0.45, 0.58, 0.22)], ["succulent_red", Color(0.62, 0.38, 0.22)],
+			["euphorbia", Color(0.32, 0.46, 0.28)], ["deadwood", Color(0.55, 0.50, 0.44)],
+			["grass_green", Color(0.58, 0.60, 0.33)], ["rock_dark", Color(0.27, 0.25, 0.24)]]:
+		m[spec[0]] = _save(_color_mat(spec[1]), "veg_" + spec[0])
+	# underwater
+	m.kelp = _save(_sway_mat(Color(0.36, 0.33, 0.12), Color(0.25, 0.38, 0.15), 0.03, 4.0), "uw_kelp")
+	m.kelp_alt = _save(_sway_mat(Color(0.22, 0.42, 0.2), Color(0.35, 0.45, 0.18), 0.025, 4.0), "uw_kelp_alt")
+	m.seagrass = _save(_sway_mat(Color(0.30, 0.50, 0.22), Color(0.45, 0.55, 0.25), 0.9, 0.5), "uw_seagrass")
+	m.seagrass_static = _save(_color_mat(Color(0.3, 0.45, 0.2)), "uw_weed")
+	m.sea_rock = _save(_color_mat(Color(0.36, 0.36, 0.33)), "uw_rock")
+	m.coral = _save(_color_mat(Color(0.85, 0.45, 0.40)), "uw_coral")
+	m.starfish = _save(_color_mat(Color(0.9, 0.45, 0.15)), "uw_starfish")
+	m.sand = _save(_color_mat(Color(0.86, 0.80, 0.64)), "uw_sand")
+	var fish := ShaderMaterial.new()
+	fish.shader = load("res://shaders/fish.gdshader")
+	m.fish = _save(fish, "uw_fish")
+	# town details, antennas, bridges
+	for spec in [["tank", Color(0.10, 0.10, 0.11)], ["rebar", Color(0.42, 0.25, 0.15)], ["roof_slab", Color(0.70, 0.68, 0.64)],
+			["door_metal", Color(0.30, 0.38, 0.42)], ["stone_cap", Color(0.62, 0.60, 0.56)], ["dish", Color(0.92, 0.92, 0.90)],
+			["cable", Color(0.18, 0.18, 0.2)], ["bridge_steel", Color(0.78, 0.28, 0.16)]]:
+		m[spec[0]] = _save(_color_mat(spec[1]), "town_" + spec[0])
+	m.wall_block = _save(_tex_mat(TEX + "Light/texture_13.png", Color(0.86, 0.84, 0.80), 1.0, false), "town_wall_block")
+	m.stone_wall = _save(_tex_mat(TEX + "Dark/texture_13.png", Color(0.85, 0.78, 0.70), 1.0, false), "town_stone_wall")
+	# development islands
+	for spec in [["dev_green", Color(0.35, 0.72, 0.35)], ["dev_orange", Color(0.95, 0.58, 0.15)],
+			["dev_red", Color(0.82, 0.18, 0.15)], ["dev_blue", Color(0.2, 0.45, 0.85)], ["dev_grey", Color(0.55, 0.56, 0.58)],
+			["dev_panel", Color(0.13, 0.14, 0.16)], ["dev_plinth", Color(0.85, 0.84, 0.80)], ["dev_figure", Color(0.25, 0.55, 0.85)],
+			["dev_pad", Color(0.15, 0.3, 0.4)]]:
+		m[spec[0]] = _save(_color_mat(spec[1]), spec[0])
+	var grid := ShaderMaterial.new()
+	grid.shader = load("res://shaders/grid_floor.gdshader")
+	m.dev_grid = _save(grid, "dev_grid")
+	var ghost := _color_mat(Color(0.3, 0.7, 1.0, 0.35))
+	ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.dev_ghost = _save(ghost, "dev_ghost")
+	var aq := _color_mat(Color(0.55, 0.8, 0.95, 0.25))
+	aq.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	aq.roughness = 0.05
+	aq.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.aquarium_glass = _save(aq, "dev_aquarium_glass")
 	return m
+
+
+func _sway_mat(a: Color, b: Color, strength: float, tip: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/sway.gdshader")
+	mat.set_shader_parameter("albedo", a)
+	mat.set_shader_parameter("albedo_alt", b)
+	mat.set_shader_parameter("strength", strength)
+	mat.set_shader_parameter("tip_height", tip)
+	mat.set_shader_parameter("speed", 0.8)
+	return mat
 
 
 func _tex_mat(path: String, tint: Color, scale: float, world_triplanar: bool) -> StandardMaterial3D:
@@ -278,4 +345,6 @@ func _spawn_point(map: MapData) -> Vector4:
 func _set_owner(node: Node, owner: Node) -> void:
 	for child in node.get_children():
 		child.owner = owner
-		_set_owner(child, owner)
+		# instanced scenes (zoo characters) are saved as references, not copied node by node
+		if child.scene_file_path == "":
+			_set_owner(child, owner)

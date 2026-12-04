@@ -54,7 +54,12 @@ void fragment() {
 	float beach = coast * (1.0 - smoothstep(2.2, 4.5, y));
 	col = mix(col, beach_color * (0.9 + 0.12 * n_mid) * (0.96 + 0.08 * n_fine), beach);
 	col = mix(col, wet_sand_color * (0.92 + 0.12 * n_mid), coast * (1.0 - smoothstep(0.05, 0.45, y)));
-	col = mix(col, sea_bed_color * (0.8 + 0.3 * n_large), coast * smoothstep(-0.4, -2.5, y));
+	// sea bed: pale sand with ripple marks, darker weedy patches in deeper water
+	float ripple = sin(dot(world_pos.xz, vec2(0.9, 0.45)) * 2.6 + n_mid * 5.0) * 0.5 + 0.5;
+	vec3 bed = mix(beach_color * 0.92, sea_bed_color, smoothstep(-1.0, -7.0, y) * 0.7);
+	bed *= (0.85 + 0.15 * ripple) * (0.85 + 0.3 * n_large);
+	bed = mix(bed, sea_bed_color * vec3(0.7, 0.85, 0.65), smoothstep(0.55, 0.75, n_large) * smoothstep(-2.0, -5.0, y) * 0.6);
+	col = mix(col, bed, coast * smoothstep(-0.4, -2.5, y));
 
 	float slope = 1.0 - clamp(world_normal.y, 0.0, 1.0);
 	float rocky = texture(rock_mask, muv).r;

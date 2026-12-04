@@ -9,6 +9,63 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+### Added
+- Player moves: crouch (C / Ctrl, toggle), roll (Q, or crouch while running; also on hard
+  landings at speed), spinning vault over walls up to 1.4 m, climbing onto ledges up to
+  1.4 m, ledge grab in the air with shimmy, climbing up and kicking off, ladders, swimming on
+  the surface and diving with 30 s of air (breath bar, blue underwater fog and tint).
+  `scripts/player/arm_reach.gd` raises the arms for hanging and ladders.
+- Swaying algae, sea grass, rocks with weed, small corals, starfish and about 90 schools of
+  fish around the coasts (`scripts/world/underwater_builder.gd`). The fish swim on the GPU
+  (`shaders/fish.gdshader`, `shaders/sway.gdshader`). The sea bed has sand ripples and weedy
+  patches.
+- Alley walls: 327 gaps under 4.5 m between houses are closed where they open onto a street,
+  so the player can't get behind a row of houses. The walls are 3.7 m high, too high to vault
+  or grab, and some have a metal door (`tools/town.py`, `scripts/world/wall_builder.gd`).
+- Varied house heights, closer to the real Espargos: 256 one-storey, 377 two-storey, 123
+  three-storey and 30 four-storey houses, taller towards the centre. Storey heights and
+  parapets vary; 83 houses have a recessed top floor. There are 466 roof details: water tanks,
+  stair huts and rebar of unfinished floors.
+- 40 ladders up to the roofs of low houses.
+- Antenna farm on top of Monte Curral (`scripts/world/antenna_builder.gd`): lattice towers,
+  monopoles with sector panels and microwave dishes, a 42 m guyed mast, ground dishes,
+  an equipment shelter, and yagi, dish and whip antennas on the roofs up there.
+- A low stone wall along the downhill side of the track up Monte Curral.
+- Three islets south of town (`tools/islands.py`), joined to the ring road by a 254 m
+  suspension bridge (Ponte Suspensa) and to each other by footbridges
+  (`scripts/world/bridge_builder.gd`). They hold development spaces that are generated from the
+  game, after "gyms, zoos and museums" (`scripts/world/devspaces/`):
+  - **Gym**: 25 measured, colour-coded test cases (jump gaps, ledges, vaults, slopes, crouch
+    tunnels, ladders, shimmy wall, sea depth posts). The numbers come from the Player script.
+  - **Zoo**: every vegetation variant, all 46 animations, all 111 materials, houses of 1 to 5
+    storeys, walls, boats, props and antennas, an aquarium and lighting booths.
+  - **Museum**: boards generated from the code's documentation and CHANGELOG.md, and live
+    exhibits (player body rules, boat bobbing, GPU fish, alley-wall rule, culling).
+  - Teleport pads between the islands and town.
+- More vegetation variety: Prosopis and tamarisk trees beside the acacias, three crown tints,
+  Calotropis, succulent clumps (also on beaches), euphorbias, dead bushes, a greener grass,
+  dark basalt rocks and rock clusters.
+- Culling: occlusion culling is on, with an occluder per chunk of houses. Short visibility
+  ranges on small things. Flat terrain chunks are two triangles. Zoo characters animate only
+  when the camera is near.
+- `tests/test_gym.gd` (automated run through the gym, plus roll, swim and dive) and
+  `tests/capture_v05.gd`.
+- Minimap shows the islets, bridges and alley walls.
+
+### Changed
+- Faster running: jog 5.6 m/s (was 4.5), sprint 9 m/s (was 7.5), walk 2 m/s. Snappier
+  acceleration. Above the clips' own speed, the run animation plays faster so the feet don't
+  slide. The jump is a bit higher (1.2 m).
+- The sea is two-sided (seen from below when diving) and a little more transparent.
+- The heightmap is 585 × 754 (it grew south for the islets).
+- `tests/test_coast.gd` checks that walking into the sea ends in swimming.
+
+### Removed
+- The invisible wall a few metres into the water: the player swims now. The map edge still
+  stops them.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

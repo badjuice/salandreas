@@ -1,16 +1,47 @@
 extends Node3D
-## Game entry point: puts the player on the spawn marker baked into the world and runs the HUD.
+## Game entry point: puts the player on the spawn marker baked into the world and runs the HUD
+## (help line, debug line, breath bar) and the underwater look (blue fog and tint when the
+## camera is below the sea surface).
+
+const UNDERWATER_FOG := Color(0.06, 0.32, 0.42)
+const UNDERWATER_FOG_DENSITY := 0.07
 
 @onready var world: Node3D = $World
 @onready var player: Player = $Player
 @onready var help: Label = $HUD/Help
 @onready var debug_label: Label = $HUD/Debug
+@onready var env: Environment = $WorldEnvironment.environment
+
+var sea_level := 0.0
+var _underwater := false
+var _fog := {}
+var _tint: ColorRect
+var _breath: ProgressBar
 
 
 func _ready() -> void:
+	sea_level = float(world.get_meta("sea_level", 0.0))
+	player.water_level = sea_level
 	var spawn := world.get_node_or_null("PlayerSpawn") as Marker3D
 	if spawn:
 		player.teleport(spawn.global_position + Vector3.UP * 0.2, spawn.global_rotation.y)
+	_fog = {"color": env.fog_light_color, "density": env.fog_density, "sky": env.fog_sky_affect}
+	_tint = ColorRect.new()
+	_tint.color = Color(0.05, 0.35, 0.45, 0.28)
+	_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tint.visible = false
+	$HUD.add_child(_tint)
+	$HUD.move_child(_tint, 0)
+	_breath = ProgressBar.new()
+	_breath.max_value = player.max_oxygen
+	_breath.show_percentage = false
+	_breath.custom_minimum_size = Vector2(220, 12)
+	_breath.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_breath.position = Vector2(-110, -60)
+	_breath.modulate = Color(0.6, 0.9, 1.0)
+	_breath.visible = false
+	$HUD.add_child(_breath)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -20,7 +51,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(_delta: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	var under := cam != null and cam.global_position.y < sea_level - 0.05
+	if under != _underwater:
+		_underwater = under
+		_tint.visible = under
+		env.fog_light_color = UNDERWATER_FOG if under else _fog.color
+		env.fog_density = UNDERWATER_FOG_DENSITY if under else _fog.density
+		env.fog_sky_affect = 1.0 if under else _fog.sky
+	_breath.visible = player.oxygen < player.max_oxygen - 0.05
+	_breath.value = player.oxygen
 	if debug_label.visible:
 		var p := player.global_position
-		debug_label.text = "v%s   %d fps   pos %.0f, %.1f, %.0f   speed %.1f m/s" % [
-			ProjectSettings.get_setting("application/config/version", "?"), Engine.get_frames_per_second(), p.x, p.y, p.z, player.horizontal_speed()]
+		debug_label.text = "v%s   %d fps   pos %.0f, %.1f, %.0f   speed %.1f m/s   %s" % [
+			ProjectSettings.get_setting("application/config/version", "?"), Engine.get_frames_per_second(), p.x, p.y, p.z, player.horizontal_speed(), Player.State.keys()[player.state]]

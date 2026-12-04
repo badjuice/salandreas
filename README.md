@@ -13,7 +13,12 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Mouse | Look around |
 | Shift (hold) | Sprint |
 | Alt (hold) | Walk |
-| Space | Jump (hold for a full jump, tap for a hop) |
+| Space | Jump (hold for a full jump, tap for a hop). At a low wall: spinning vault (thin walls) or climb onto it (thick ones) |
+| C / Ctrl | Crouch (toggle). While running: roll |
+| Q | Roll |
+| Jump at a wall | Grab the ledge. A/D shimmy, W or Space climb up, S or C let go, S+Space kick off |
+| Walk into a ladder | Climb it (W/S), Space jumps off |
+| In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air |
 | Esc | Free / recapture the mouse |
 | F1 | Hide / show help and debug line |
 
@@ -78,15 +83,52 @@ builders change; the results are saved in the project.
 | Buildings | `scripts/world/building_builder.gd` |
 | Trees + wild vegetation | `scripts/world/vegetation_builder.gd`, `scripts/world/instanced_chunk.gd` |
 | Landmarks, signs, stadium, pitches, minimap blips | `scripts/world/landmark_builder.gd` |
-| Sea (wavy water, invisible wall a few metres into the water) | `scripts/world/sea_builder.gd`, `shaders/sea.gdshader` |
+| Sea (wavy water, two-sided so it shows from below) | `scripts/world/sea_builder.gd`, `shaders/sea.gdshader` |
+| Sea bed life: algae, sea grass, rocks, starfish, fish schools | `scripts/world/underwater_builder.gd`, `shaders/fish.gdshader`, `shaders/sway.gdshader` |
+| Alley walls, summit road wall, roof ladders | `scripts/world/wall_builder.gd` |
+| Antenna farm on Monte Curral | `scripts/world/antenna_builder.gd` |
+| Suspension bridge + footbridges | `scripts/world/bridge_builder.gd` |
+| Gym, zoo, museum islands | `scripts/world/devspaces/` |
 | Fishing port: quay, jetties, boats, boat yard, breakwaters | `scripts/world/port_builder.gd`, `scripts/world/boat_bob.gd` |
 | Street / district names for the HUD | `scripts/world/location_info.gd`, `scripts/ui/location_hud.gd` |
 | Minimap geometry (render layer 20) | `scripts/world/minimap_geometry.gd` |
 
+### Town details, islands (converter)
+
+- `tools/town.py`: storeys for every house (mostly one or two, some three to four in the
+  centre), recessed top floors, parapets, roof clutter (water tanks, stair huts, rebar of
+  unfinished floors); walls that close the gaps narrower than 4.5 m between houses where they
+  open onto a street; the wall along the downhill side of the track up Monte Curral.
+- `tools/islands.py` (runs last): grows the heightmap 344 m south and shapes three islets with
+  flat plateaus and beaches, plus `islands.json` (outlines, plateaus, bridge ends).
+
+## Gym, zoo and museum
+
+The islets south of town follow
+[Gyms, zoos and museums](https://rystorm.com/blog/gyms-zoos-museums-your-documentation-should-be-in-game):
+documentation that lives in the game. All three are generated at bake time from the game itself,
+so they stay up to date. Teleport pads link the islands and town.
+
+- **Gym** (`gym_builder.gd`): a test case for each movement mechanic, measured and colour
+  coded from the Player script's numbers (green easy, orange hard, red impossible). It has jump
+  gaps, ledge heights, vault walls, slopes, crouch tunnels, ladders, a shimmy wall and depth
+  posts in the sea. Every case leaves a marker, and `tests/test_gym.gd` runs the player through
+  all of them.
+- **Zoo** (`zoo_builder.gd`): every vegetation variant, one character per animation clip, every
+  material, houses of 1 to 5 storeys, walls, boats, port props and antennas. It also has an
+  aquarium and three lighting booths.
+- **Museum** (`museum_builder.gd`): its boards are the code's own documentation (converter
+  docstrings, builder header comments, the sea shader's wave table, CHANGELOG.md). Next to them
+  are live exhibits: the player's body rules, a bobbing boat, a fish school, the alley-wall
+  rule and culling.
+
 ## Player, camera, minimap
 
-- `scripts/player/player.gd`: movement, jumping, animation state machine (built in code from the
-  Quaternius animation library), `WeaponHolder` on the right hand. Speeds and jump feel are
+- `scripts/player/player.gd`: movement, jumping, crouch, roll, spinning vault, ledge hang and
+  shimmy, climbing up, ladders, swimming and diving (a small state machine), and the animation
+  state machine (built in code from the Quaternius animation library). The library has no
+  climbing clips, so `scripts/player/arm_reach.gd` (a SkeletonModifier3D) raises the arms for
+  ledges and ladders. `WeaponHolder` on the right hand. Speeds and jump feel are
   exported, so you can tune them in the inspector on `scenes/player/player.tscn`.
   `input_enabled` / `use_device_input` let vehicles, cutscenes or AI take over later.
 - `scripts/player/camera_rig.gd`: SpringArm orbit camera, with a wider field of view when sprinting.
@@ -103,12 +145,15 @@ The character asset also has `Pistol_*`, `Punch_*` and `Driving` animations for 
 godot --headless --script res://tests/test_player.gd      # movement/jump/curb checks, exit code 0 = pass
 godot --headless --script res://tests/test_coast.gd       # beaches, jetties, quay edge, place names
 godot --headless --script res://tests/test_mountain.gd    # Monte Curral can't be walked straight up from most sides
+godot --headless --script res://tests/test_gym.gd         # runs the player through every gym case + roll, swim, dive
+godot --script res://tests/capture_v05.gd -- /some/dir    # screenshots of the bridge, islands, antennas, walls, underwater
 godot --script res://tests/capture.gd -- /some/dir        # screenshots from several viewpoints
 godot --script res://tests/capture_landmarks.gd -- /some/dir   # screenshots of the landmarks
 godot --script res://tests/bench.gd                       # frame-time cost per feature
 ```
-On Wayland, add `--display-driver x11` to the last two. Wayland throttles windows that aren't
-in focus to 1 fps.
+On Wayland, add `--display-driver x11 --disable-vsync` to the screenshot and bench scripts. The
+compositor throttles windows that aren't in focus to 1 fps, and with vsync off Godot doesn't
+wait for it.
 
 ## Sky
 
@@ -125,3 +170,13 @@ The project uses the **Mobile** renderer, which is fastest on integrated GPUs. I
 40 fps at 1600×900 on an Intel UHD 630. On a dedicated GPU you can switch to Forward+ in
 *Project Settings → Rendering → Renderer* and turn SSAO back on in `scenes/main.tscn`.
 The terrain doesn't cast shadows; that was the single biggest saving.
+
+Culling:
+- **Frustum culling**: everything is split into 64 to 96 m chunks, so the renderer skips what is
+  off screen.
+- **Distance culling** (visibility ranges): signs fade at 90 m, roof clutter at 220 m, plants
+  under water at 70 m, fish at 55 m, gym/zoo/museum labels at 70 m, and so on.
+- **Occlusion culling**: on (`rendering/occlusion_culling/use_occlusion_culling`). Each chunk of
+  houses has an `ArrayOccluder3D` made from its walls.
+- Flat terrain chunks (open sea bed, island plateaus) are two triangles.
+- The zoo's animated characters only animate while the camera is near.

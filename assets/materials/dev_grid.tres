@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://shaders/grid_floor.gdshader" id="1_p1wme"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_p1wme")
+shader_parameter/base_color = null
+shader_parameter/line_color = null
+shader_parameter/major_color = null

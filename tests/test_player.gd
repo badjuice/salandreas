@@ -28,7 +28,7 @@ func _run() -> void:
 	player.move_input = Vector2(0, 1)
 	await _frames(120)
 	var jog_dist := _flat(player.global_position - start)
-	_check(jog_dist > 6.5 and jog_dist < 9.5, "jog 2 s covers ~8.5 m (got %.2f)" % jog_dist)
+	_check(jog_dist > player.jog_speed * 1.7 and jog_dist < player.jog_speed * 2.1, "jog 2 s covers ~%.1f m (got %.2f)" % [player.jog_speed * 2.0, jog_dist])
 	_check(absf(player.horizontal_speed() - player.jog_speed) < 0.6,
 		"jog speed ~%.1f (got %.2f)" % [player.jog_speed, player.horizontal_speed()])
 

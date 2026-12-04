@@ -4,7 +4,7 @@ extends Node
 ## The HUD asks it where the player is (GTA-style location text).
 
 ## Local names only count within a radius: hill tops (Monte Curral) and the harbour.
-const LOCAL_RADIUS := {"peak": 160.0, "volcano": 160.0, "harbour": 90.0}
+const LOCAL_RADIUS := {"peak": 160.0, "volcano": 160.0, "harbour": 90.0, "islet": 110.0, "bridge": 120.0}
 
 @export var default_zone := "Espargos"
 @export var place_names: PackedStringArray

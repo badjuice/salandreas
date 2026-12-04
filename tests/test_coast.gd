@@ -1,7 +1,7 @@
 extends SceneTree
-## Headless checks for the coast: the player can't wade into deep water, the port jetties are
-## walkable (and their railings hold), the quay edge stops the player, and the HUD knows the
-## ring road and the port.
+## Headless checks for the coast: walking into the sea from the beaches ends up swimming,
+## the port jetties are walkable (and their railings hold), the quay edge stops the player,
+## and the HUD knows the ring road and the port.
 ##   godot --headless --script res://tests/test_coast.gd
 ## Exits with code 0 when all checks pass, 1 otherwise.
 
@@ -38,8 +38,8 @@ func _run() -> void:
 		await _walk(q.normal, 8.0, true)
 		var at := Vector2(player.global_position.x, player.global_position.z)
 		var depth := map.sea_level - map.height_at(at.x, at.y)
-		_check(depth < 1.3 and player.global_position.y > map.sea_level - 1.3,
-			"beach %s: can't wade into deep water (water depth where stopped %.2f m)" % [side, depth])
+		_check(player.state == Player.State.SWIM and player.global_position.y > map.sea_level - player.float_depth - 0.3,
+			"beach %s: wades in and swims at the surface (water %.1f m deep, state %s)" % [side, depth, Player.State.keys()[player.state]])
 		_check(at.distance_to(p) > 3.0, "beach %s: can walk down to the water (%.1f m)" % [side, at.distance_to(p)])
 
 	# 2. jetties: walk out to the end, then sideways into the railing

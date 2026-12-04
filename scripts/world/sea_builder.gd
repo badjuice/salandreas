@@ -1,9 +1,8 @@
 class_name SeaBuilder
 extends RefCounted
 ## The sea around the island: a finely subdivided water surface around the map (vertex waves)
-## with a flat skirt out to the horizon, and an invisible wall a few metres into the water so
-## the player can't wade into deep water (at the port it runs along the quay edge, with gaps
-## for the jetties).
+## with a flat skirt out to the horizon. The surface is two-sided so it can be seen from below
+## when diving. (_wade_wall, the old invisible wall in the water, is kept for reference.)
 
 const GRID_STEP := 5.0          # water vertex spacing near the island (m)
 const GRID_MARGIN := 60.0       # fine grid reaches this far beyond the heightmap
@@ -24,8 +23,7 @@ static func build(map: MapData, mat: Material, pier_gaps: Array = []) -> Node3D:
 	# the vertex shader displaces the surface a little: grow the culling box to match
 	mi.extra_cull_margin = 2.0
 	root.add_child(mi)
-	if not map.coast_loop.is_empty():
-		root.add_child(_wade_wall(map, pier_gaps))
+	# no wall in the water any more: the player swims and dives (the map edge stops them)
 	return root
 
 

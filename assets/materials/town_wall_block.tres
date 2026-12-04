@@ -1,0 +1,9 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/prototype/Light/texture_13.png" id="1_g57ti"]
+
+[resource]
+albedo_color = Color(0.86, 0.84, 0.8, 1)
+albedo_texture = ExtResource("1_g57ti")
+roughness = 0.9
+texture_filter = 5

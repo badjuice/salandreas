@@ -1,8 +1,13 @@
 class_name Player
 extends CharacterBody3D
 ## Third-person on-foot controller, GTA style: move relative to the camera, the character
-## turns to face where it's going. Jog by default, hold Shift to sprint, hold Alt to walk,
-## Space to jump (with coyote time, input buffering and variable height).
+## turns to face where it's going.
+##   Shift sprint · Alt walk · Space jump (coyote time, buffering, variable height)
+##   C / Ctrl crouch (toggle) — while running it's a roll; Q rolls too
+##   Space at a low wall: spinning vault over it (thin walls) or climb onto it (thick ones)
+##   jump at a wall: grab the ledge, A/D shimmy, W/Space climb up, S/C let go
+##   walk into a ladder: climb it with W/S, Space jumps off
+##   deep water: swim on the surface; C dives, then the camera steers, Space rises, C sinks
 ##
 ## Future hooks: `input_enabled` (vehicles/cutscenes take over), `weapon_holder`
 ## (a BoneAttachment3D on the right hand), and `move_input`/`sprint_input`/... which tests or
@@ -10,24 +15,61 @@ extends CharacterBody3D
 
 signal jumped
 signal landed(fall_speed: float)
+signal state_changed(state: int)
+
+enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE }
 
 @export_group("Speeds")
-@export var walk_speed := 1.8
-@export var jog_speed := 4.5
-@export var sprint_speed := 7.5
-@export var ground_accel := 28.0
-@export var ground_decel := 22.0
-@export var air_accel := 5.0
-@export var turn_speed := 12.0
+@export var walk_speed := 2.0
+@export var jog_speed := 5.6
+@export var sprint_speed := 9.0
+@export var crouch_speed := 2.4
+@export var ground_accel := 40.0
+@export var ground_decel := 30.0
+@export var air_accel := 6.0
+@export var turn_speed := 14.0
 
 @export_group("Jump")
-@export var jump_height := 1.1
+@export var jump_height := 1.2
 @export var rise_gravity_scale := 1.8
 @export var fall_gravity_scale := 2.6
 @export var jump_cut := 0.5             # vertical speed kept when jump is released early
 @export var coyote_time := 0.12
 @export var jump_buffer_time := 0.15
 @export var max_fall_speed := 45.0
+
+@export_group("Body")
+@export var stand_height := 1.8
+@export var crouch_height := 1.1
+@export var radius := 0.32
+
+@export_group("Roll and vault")
+@export var roll_speed := 7.5
+@export var roll_time := 0.7
+@export var vault_min := 0.45           # obstacle heights (above the feet) that can be vaulted
+@export var vault_max := 1.4
+@export var vault_max_thickness := 1.1  # thicker obstacles are climbed onto instead
+@export var vault_time := 0.6
+@export var landing_roll_air_time := 0.9   # land after this long in the air while moving: roll
+
+@export_group("Ledges and ladders")
+@export var grab_min := 1.25            # ledge height above the feet that can be grabbed in the air
+@export var grab_max := 2.35
+@export var hang_drop := 2.0            # feet this far below the ledge while hanging
+@export var shimmy_speed := 1.3
+@export var climb_up_time := 0.65
+@export var ladder_speed := 2.2
+
+@export_group("Water")
+@export var water_level := 0.0
+@export var has_water := true
+@export var swim_depth := 1.25          # water this deep at the feet: swim
+@export var float_depth := 1.38         # feet this far under the surface while swimming
+@export var swim_speed := 2.8
+@export var swim_sprint_speed := 4.4
+@export var dive_speed := 2.6
+@export var dive_sprint_speed := 4.0
+@export var max_oxygen := 30.0          # seconds under water
 
 @export_group("Animation")
 @export var jump_start_offset := 0.35   # skip the long crouch at the start of Jump_Start
@@ -41,7 +83,12 @@ var move_input := Vector2.ZERO      # x = right, y = forward
 var sprint_input := false
 var walk_input := false
 var jump_input := false
+var crouch_input := false           # held state; crouch toggles on press
+var roll_input := false
 
+var state := State.GROUND
+var crouching := false
+var oxygen := 30.0
 var land_can_exit := false          # read by the AnimationTree's advance expression
 var weapon_holder: BoneAttachment3D
 
@@ -49,12 +96,23 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 
 var _coyote := 0.0
 var _jump_buffer := 0.0
 var _jump_held := false
+var _crouch_held := false
+var _roll_held := false
 var _rising_from_jump := false
 var _air_time := 0.0
 var _land_time := 0.0
 var _was_on_floor := true
 var _anim_tree: AnimationTree
 var _playback: AnimationNodeStateMachinePlayback
+var _shape: CapsuleShape3D
+var _shape_node: CollisionShape3D
+var _arms: ArmReach
+var _t := 0.0                       # time in the current timed state
+var _move := {}                     # parameters of the current move (roll, vault, climb...)
+var _grab_cooldown := 0.0
+var _ladder: Node3D
+var _ladder_cooldown := 0.0
+var _spin_yaw := 0.0
 
 @onready var model: Node3D = $Model
 @onready var camera_rig: CameraRig = $CameraRig
@@ -64,8 +122,14 @@ func _ready() -> void:
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
 	floor_constant_speed = true
+	_shape_node = $CollisionShape3D
+	_shape = (_shape_node.shape as CapsuleShape3D).duplicate()
+	_shape_node.shape = _shape
+	_set_body_height(stand_height)
+	oxygen = max_oxygen
 	_setup_animation()
 	_setup_weapon_holder()
+	_setup_arms()
 
 
 func _physics_process(delta: float) -> void:
@@ -74,9 +138,51 @@ func _physics_process(delta: float) -> void:
 	if not input_enabled:
 		move_input = Vector2.ZERO
 		jump_input = false
+		crouch_input = false
+		roll_input = false
+	var jump_pressed := jump_input and not _jump_held
+	var crouch_pressed := crouch_input and not _crouch_held
+	var roll_pressed := roll_input and not _roll_held
+	_jump_held = jump_input
+	_crouch_held = crouch_input
+	_roll_held = roll_input
+	_grab_cooldown -= delta
+	_ladder_cooldown -= delta
+	_t += delta
 
-	var on_floor := is_on_floor()
-	# --- horizontal movement, relative to the camera ---------------------------
+	match state:
+		State.GROUND, State.AIR:
+			_locomotion(delta, jump_pressed, crouch_pressed, roll_pressed)
+		State.ROLL:
+			_roll(delta)
+		State.VAULT:
+			_vault(delta)
+		State.HANG:
+			_hang(delta, jump_pressed, crouch_pressed)
+		State.CLIMB_UP:
+			_climb_up(delta)
+		State.LADDER:
+			_ladder_climb(delta, jump_pressed)
+		State.SWIM, State.DIVE:
+			_swim(delta, jump_pressed, crouch_pressed)
+	_update_oxygen(delta)
+	_update_animation(delta)
+	if camera_rig:
+		camera_rig.sprinting = sprint_input and horizontal_speed() > jog_speed + 0.5 and state == State.GROUND
+
+
+func _read_device_input() -> void:
+	move_input = Input.get_vector("move_left", "move_right", "move_back", "move_forward")
+	sprint_input = Input.is_action_pressed("sprint")
+	walk_input = Input.is_action_pressed("walk")
+	jump_input = Input.is_action_pressed("jump")
+	crouch_input = Input.is_action_pressed("crouch")
+	roll_input = Input.is_action_pressed("roll")
+
+
+# --------------------------------------------------------------- locomotion --
+
+func _wish_dir() -> Vector3:
 	var basis := camera_rig.yaw_basis() if camera_rig else global_basis
 	var fwd := -basis.z
 	fwd.y = 0.0
@@ -87,8 +193,39 @@ func _physics_process(delta: float) -> void:
 	var wish := right * move_input.x + fwd * move_input.y
 	if wish.length() > 1.0:
 		wish = wish.normalized()
+	return wish
+
+
+func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pressed: bool) -> void:
+	var on_floor := is_on_floor()
+	var wish := _wish_dir()
+	var hspeed := horizontal_speed()
+
+	# crouch toggle / roll (crouch while running is a roll)
+	if on_floor and (roll_pressed or (crouch_pressed and hspeed > jog_speed * 0.8 and not crouching)):
+		_start_roll(wish if wish.length() > 0.1 else _facing())
+		return
+	if crouch_pressed and on_floor:
+		if crouching:
+			if _can_stand():
+				crouching = false
+				_set_body_height(stand_height)
+		else:
+			crouching = true
+			_set_body_height(crouch_height)
+
+	# ladders: walk into one
+	if _ladder_cooldown <= 0.0 and wish.length() > 0.3:
+		var lad := _ladder_in_reach(wish)
+		if lad:
+			_start_ladder(lad)
+			return
+
+	# --- horizontal movement, relative to the camera ---------------------------
 	var target_speed := jog_speed
-	if walk_input:
+	if crouching:
+		target_speed = crouch_speed
+	elif walk_input:
 		target_speed = walk_speed
 	elif sprint_input:
 		target_speed = sprint_speed
@@ -102,24 +239,48 @@ func _physics_process(delta: float) -> void:
 	velocity.x = hv.x
 	velocity.z = hv.y
 
-	# --- jumping ----------------------------------------------------------------
+	# --- jumping, vaulting, climbing onto things ---------------------------------
 	_coyote = coyote_time if on_floor else _coyote - delta
-	if jump_input and not _jump_held:
+	if jump_pressed:
 		_jump_buffer = jump_buffer_time
 	else:
 		_jump_buffer -= delta
 	if _rising_from_jump and not jump_input and velocity.y > 0.0:
 		velocity.y *= jump_cut    # released early: short hop
 		_rising_from_jump = false
-	_jump_held = jump_input
+	if _jump_buffer > 0.0 and on_floor and not crouching:
+		# a low obstacle ahead: vault over it or climb onto it instead of jumping
+		var dir := wish if wish.length() > 0.3 else _facing()
+		# running: look further ahead, the vault starts a little before the wall
+		var ledge := probe_ledge(dir, vault_min, vault_max, Vector3.INF, minf(hspeed * 0.13, 1.2))
+		if not ledge.is_empty():
+			_jump_buffer = 0.0
+			if not ledge.thick and ledge.has("land"):
+				_start_vault(ledge)
+				return
+			if ledge.room:
+				_start_climb_up(ledge)
+				return
 	if _jump_buffer > 0.0 and _coyote > 0.0:
-		velocity.y = sqrt(2.0 * _gravity * rise_gravity_scale * jump_height)
-		_jump_buffer = 0.0
-		_coyote = 0.0
-		on_floor = false
-		_rising_from_jump = true
-		_travel("jump_start")
-		jumped.emit()
+		if crouching and _can_stand():
+			crouching = false
+			_set_body_height(stand_height)
+		if not crouching:
+			velocity.y = sqrt(2.0 * _gravity * rise_gravity_scale * jump_height)
+			_jump_buffer = 0.0
+			_coyote = 0.0
+			on_floor = false
+			_rising_from_jump = true
+			_travel("jump_start")
+			jumped.emit()
+
+	# --- ledge grab in the air ---------------------------------------------------
+	if not on_floor and velocity.y < 2.5 and _grab_cooldown <= 0.0 and not crouch_input:
+		var dir := wish if wish.length() > 0.3 else _facing()
+		var ledge := probe_ledge(dir, grab_min, grab_max)
+		if not ledge.is_empty():
+			_start_hang(ledge)
+			return
 
 	# --- gravity (stronger when falling or when jump is released: variable height) ---
 	if not on_floor:
@@ -128,38 +289,39 @@ func _physics_process(delta: float) -> void:
 		_air_time += delta
 
 	var fall_speed := -velocity.y
+	var air_time := _air_time
 	move_and_slide()
 	on_floor = is_on_floor()
 
 	if on_floor and not _was_on_floor:
+		if air_time > landing_roll_air_time and horizontal_speed() > jog_speed * 0.6:
+			_was_on_floor = true
+			_air_time = 0.0
+			landed.emit(fall_speed)
+			_start_roll(Vector3(velocity.x, 0, velocity.z).normalized())
+			return
 		_on_landed(fall_speed)
 	if on_floor:
 		_air_time = 0.0
 	if velocity.y <= 0.0:
 		_rising_from_jump = false
 	_was_on_floor = on_floor
+	_set_state(State.GROUND if on_floor else State.AIR)
 
 	# --- facing -------------------------------------------------------------------
 	var flat := Vector2(velocity.x, velocity.z)
 	if flat.length() > 0.3 and wish.length() > 0.1:
-		var target_yaw := atan2(-wish.x, -wish.z)
-		model.rotation.y = lerp_angle(model.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
+		_face_towards(wish, delta)
 
-	_update_animation(delta, on_floor)
-	if camera_rig:
-		camera_rig.sprinting = sprint_input and flat.length() > jog_speed + 0.5
-
-
-func _read_device_input() -> void:
-	move_input = Input.get_vector("move_left", "move_right", "move_back", "move_forward")
-	sprint_input = Input.is_action_pressed("sprint")
-	walk_input = Input.is_action_pressed("walk")
-	jump_input = Input.is_action_pressed("jump")
+	if _in_water(swim_depth):
+		_start_swim()
 
 
 func _on_landed(fall_speed: float) -> void:
 	landed.emit(fall_speed)
-	if _air_time > hard_landing_time:
+	if crouching:
+		_travel("crouch")
+	elif _air_time > hard_landing_time:
 		_land_time = 0.0
 		land_can_exit = false
 		_travel("land")
@@ -167,11 +329,365 @@ func _on_landed(fall_speed: float) -> void:
 		_travel("move")
 
 
+# --------------------------------------------------------------------- roll --
+
+func _start_roll(dir: Vector3) -> void:
+	dir.y = 0.0
+	dir = dir.normalized() if dir.length() > 0.01 else _facing()
+	_move = {"dir": dir}
+	model.rotation.y = atan2(-dir.x, -dir.z)
+	_set_body_height(crouch_height)
+	_set_state(State.ROLL)
+	_travel("roll")
+
+
+func _roll(delta: float) -> void:
+	var dir: Vector3 = _move.dir
+	var k := 1.0 - smoothstep(0.6, 1.0, _t / roll_time)
+	velocity.x = dir.x * roll_speed * maxf(k, 0.35)
+	velocity.z = dir.z * roll_speed * maxf(k, 0.35)
+	if not is_on_floor():
+		velocity.y = maxf(velocity.y - _gravity * fall_gravity_scale * delta, -max_fall_speed)
+	move_and_slide()
+	if _t >= roll_time:
+		# stay crouched if there's no room to stand (rolled under something)
+		crouching = not _can_stand()
+		_set_body_height(crouch_height if crouching else stand_height)
+		_set_state(State.GROUND if is_on_floor() else State.AIR)
+		_travel("crouch" if crouching else "move")
+
+
+# -------------------------------------------------------------------- vault --
+
+func _start_vault(ledge: Dictionary) -> void:
+	var n: Vector3 = ledge.normal
+	var top: Vector3 = ledge.point - n * (ledge.thickness * 0.5)
+	top.y = ledge.y + 0.35
+	_move = {"from": global_position, "top": top, "to": ledge.land, "yaw": atan2(n.x, n.z)}
+	velocity = Vector3.ZERO
+	_spin_yaw = atan2(n.x, n.z)
+	_set_state(State.VAULT)
+	_travel("air")
+
+
+func _vault(_delta: float) -> void:
+	var t := clampf(_t / vault_time, 0.0, 1.0)
+	var a: Vector3 = _move.from
+	var b: Vector3 = _move.top
+	var c: Vector3 = _move.to
+	# quadratic bezier over the wall; the top control point is raised so the curve clears it
+	var ctrl := b * 2.0 - (a + c) * 0.5
+	var p := a.lerp(ctrl, t).lerp(ctrl.lerp(c, t), t)
+	global_position = p
+	# the spin: a full turn around the vertical axis while going over
+	var e := t * t * (3.0 - 2.0 * t)
+	model.rotation.y = _spin_yaw + TAU * e
+	if t >= 1.0:
+		model.rotation.y = _spin_yaw
+		var dir: Vector3 = (c - a)
+		dir.y = 0.0
+		dir = dir.normalized()
+		velocity = dir * jog_speed * 0.8
+		_set_state(State.AIR)
+		_air_time = 0.0
+		_travel("move")
+
+
+# ------------------------------------------------------------ ledges / hang --
+
+## Look for a ledge in front (horizontal `dir`): a wall within reach whose top is between
+## lo and hi metres above the feet. Returns {} or {point (on the wall, at ledge height),
+## normal (out of the wall), y (ledge top), thick, thickness, land (for vaults), room (space
+## to stand on top)}.
+func probe_ledge(dir: Vector3, lo: float, hi: float, from := Vector3.INF, extra_reach := 0.0) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var base := global_position if from == Vector3.INF else from
+	dir.y = 0.0
+	if dir.length() < 0.01:
+		return {}
+	dir = dir.normalized()
+	var reach := radius + 0.65 + extra_reach
+	var wall := {}
+	for h: float in [lo * 0.5 + 0.15, minf(lo + 0.1, hi), (lo + hi) * 0.5]:
+		var r := _ray(space, base + Vector3(0, h, 0), base + Vector3(0, h, 0) + dir * reach)
+		if not r.is_empty() and absf(r.normal.y) < 0.35:
+			wall = r
+			break
+	if wall.is_empty():
+		return {}
+	var n: Vector3 = wall.normal
+	n.y = 0.0
+	n = n.normalized()
+	# top of the wall: cast down just behind the wall face
+	var inside: Vector3 = wall.position - n * 0.18
+	var top := _ray(space, Vector3(inside.x, base.y + hi + 0.4, inside.z), Vector3(inside.x, base.y + lo - 0.05, inside.z))
+	if top.is_empty() or top.normal.y < 0.7:
+		return {}
+	var ly: float = top.position.y
+	if ly - base.y < lo or ly - base.y > hi:
+		return {}
+	# nothing right above the ledge (hands and head need room)
+	if not _ray(space, Vector3(inside.x, ly + 0.05, inside.z), Vector3(inside.x, ly + 1.0, inside.z)).is_empty():
+		return {}
+	# how thick is it? look for the far side
+	var thickness := 3.0
+	for d: float in [0.3, 0.5, 0.7, 0.9, 1.1, 1.4]:
+		var q: Vector3 = wall.position - n * d
+		var s := _ray(space, Vector3(q.x, ly + 0.3, q.z), Vector3(q.x, ly - 0.25, q.z))
+		if s.is_empty():
+			thickness = d
+			break
+	var out := {"point": Vector3(wall.position.x, ly, wall.position.z), "normal": n, "y": ly,
+		"thickness": thickness, "thick": thickness > vault_max_thickness}
+	if not out.thick:
+		# landing spot on the far side
+		var lp: Vector3 = wall.position - n * (thickness + radius + 0.5)
+		var land := _ray(space, Vector3(lp.x, ly + 0.3, lp.z), Vector3(lp.x, base.y - 4.0, lp.z))
+		if not land.is_empty() and land.normal.y > 0.7 and _fits(land.position, stand_height):
+			out.land = land.position
+	var stand: Vector3 = Vector3(wall.position.x, ly, wall.position.z) - n * (radius + 0.25)
+	out.room = _fits(stand, crouch_height)
+	out.stand = stand
+	return out
+
+
+func _start_hang(ledge: Dictionary) -> void:
+	_move = {"normal": ledge.normal, "y": ledge.y, "point": ledge.point}
+	velocity = Vector3.ZERO
+	_place_hanging()
+	_set_state(State.HANG)
+	_travel("hang")
+
+
+func _place_hanging() -> void:
+	var n: Vector3 = _move.normal
+	var p: Vector3 = _move.point + n * (radius + 0.06)
+	p.y = _move.y - hang_drop
+	global_position = p
+	model.rotation.y = atan2(n.x, n.z)
+
+
+func _hang(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
+	velocity = Vector3.ZERO
+	var n: Vector3 = _move.normal
+	var forward_in := move_input.y
+	if jump_pressed and move_input.y < -0.5:
+		# kick off the wall backwards
+		velocity = n * 4.0 + Vector3.UP * 4.5
+		_grab_cooldown = 0.5
+		_set_state(State.AIR)
+		_travel("air")
+		return
+	if jump_pressed or forward_in > 0.5:
+		var ledge := probe_ledge(-n, hang_drop - 0.3, hang_drop + 0.3)
+		if not ledge.is_empty() and ledge.room:
+			_start_climb_up(ledge)
+			return
+	if crouch_pressed or forward_in < -0.5:
+		_grab_cooldown = 0.45
+		global_position += n * 0.15
+		_set_state(State.AIR)
+		_travel("air")
+		return
+	# shimmy along the ledge (camera-relative left/right projected on the wall)
+	var tangent := Vector3.UP.cross(n).normalized()    # to the character's right when facing the wall
+	var side := move_input.x
+	if absf(side) > 0.2:
+		var cand: Vector3 = _move.point + tangent * signf(side) * shimmy_speed * delta * absf(side)
+		var probe_from := cand + n * (radius + 0.06)
+		probe_from.y = _move.y - hang_drop
+		var ledge := probe_ledge(-n, hang_drop - 0.4, hang_drop + 0.4, probe_from)
+		if not ledge.is_empty() and ledge.normal.dot(n) > 0.8:
+			_move.point = ledge.point
+			_move.y = ledge.y
+			_move.normal = ledge.normal
+			_place_hanging()
+	_move.shimmy = side
+
+
+func _start_climb_up(ledge: Dictionary) -> void:
+	_move = {"from": global_position, "normal": ledge.normal, "y": ledge.y, "stand": ledge.stand}
+	velocity = Vector3.ZERO
+	model.rotation.y = atan2(ledge.normal.x, ledge.normal.z)
+	_set_state(State.CLIMB_UP)
+	_travel("climb")
+
+
+func _climb_up(_delta: float) -> void:
+	var t := clampf(_t / climb_up_time, 0.0, 1.0)
+	var a: Vector3 = _move.from
+	var top: Vector3 = Vector3(a.x, _move.y + 0.05, a.z)
+	var stand: Vector3 = _move.stand + Vector3(0, 0.05, 0)
+	if t < 0.6:
+		var k := t / 0.6
+		global_position = a.lerp(top, k * k * (3.0 - 2.0 * k))
+	else:
+		var k := (t - 0.6) / 0.4
+		global_position = top.lerp(stand, k)
+	if t >= 1.0:
+		crouching = not _fits(global_position, stand_height)
+		_set_body_height(crouch_height if crouching else stand_height)
+		velocity = Vector3.ZERO
+		_set_state(State.GROUND)
+		_travel("crouch" if crouching else "move")
+
+
+# ------------------------------------------------------------------ ladders --
+
+## A ladder is any node in the "ladder" group with metadata bottom/top (Vector3, the foot and
+## top of the rungs) and normal (Vector3, pointing away from the wall).
+func _ladder_in_reach(wish: Vector3) -> Node3D:
+	for lad in get_tree().get_nodes_in_group("ladder"):
+		var b: Vector3 = lad.get_meta("bottom")
+		var t: Vector3 = lad.get_meta("top")
+		var n: Vector3 = lad.get_meta("normal")
+		var p := global_position
+		if p.y < b.y - 0.6 or p.y > t.y - 0.5:
+			continue
+		var d := Vector2(p.x - b.x, p.z - b.z)
+		if d.length() > 0.9 or wish.dot(-n) < 0.5:
+			continue
+		return lad as Node3D
+	return null
+
+
+func _start_ladder(lad: Node3D) -> void:
+	_ladder = lad
+	velocity = Vector3.ZERO
+	crouching = false
+	_set_body_height(stand_height)
+	var n: Vector3 = lad.get_meta("normal")
+	model.rotation.y = atan2(n.x, n.z)
+	_set_state(State.LADDER)
+	_travel("ladder")
+
+
+func _ladder_climb(delta: float, jump_pressed: bool) -> void:
+	var b: Vector3 = _ladder.get_meta("bottom")
+	var top: Vector3 = _ladder.get_meta("top")
+	var n: Vector3 = _ladder.get_meta("normal")
+	var p := global_position
+	if jump_pressed:
+		velocity = n * 3.5 + Vector3.UP * 3.0
+		_ladder_cooldown = 0.6
+		_set_state(State.AIR)
+		_travel("air")
+		return
+	var climb := move_input.y * ladder_speed
+	p.y += climb * delta
+	var snap := Vector3(b.x, 0, b.z) + n * (radius + 0.12)
+	p.x = snap.x
+	p.z = snap.z
+	_move.climb = climb
+	if p.y <= b.y and climb < 0.0:
+		p.y = b.y
+		global_position = p
+		_ladder_cooldown = 0.6
+		_set_state(State.GROUND)
+		_travel("move")
+		return
+	if p.y >= top.y - hang_drop + 0.2 and climb > 0.0:
+		var stand: Vector3 = top - n * (radius + 0.35)
+		global_position = p
+		_start_climb_up({"normal": n, "y": top.y, "stand": stand})
+		return
+	global_position = p
+
+
+# -------------------------------------------------------------------- water --
+
+func _in_water(depth: float) -> bool:
+	return has_water and water_level - global_position.y > depth
+
+
+func _start_swim() -> void:
+	crouching = false
+	_set_body_height(stand_height)
+	_rising_from_jump = false
+	velocity.y = maxf(velocity.y, -3.0)
+	_set_state(State.SWIM)
+	_travel("swim")
+
+
+func _swim(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
+	var wish := _wish_dir()
+	var diving := state == State.DIVE
+	var surface_y := water_level - float_depth
+	if not diving:
+		# climb out onto a quay / jetty edge
+		if (jump_pressed or move_input.y > 0.5) and wish.length() > 0.3:
+			var ledge := probe_ledge(wish, 0.5, float_depth + 2.4)
+			if not ledge.is_empty() and ledge.room and ledge.y > water_level - 0.2:
+				_start_climb_up(ledge)
+				return
+		if crouch_pressed and water_level - _floor_height() > 2.0:
+			_set_state(State.DIVE)
+			_travel("swim")
+			velocity.y = -2.5
+			return
+		var speed := swim_sprint_speed if sprint_input else swim_speed
+		var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(wish.x, wish.z) * speed, 6.0 * delta)
+		velocity.x = hv.x
+		velocity.z = hv.y
+		# buoyancy: spring to the floating height, damped
+		velocity.y += ((surface_y - global_position.y) * 12.0 - velocity.y * 5.0) * delta
+	else:
+		var cam_basis := camera_rig.camera.global_basis if camera_rig else global_basis
+		var dir := cam_basis * Vector3(move_input.x, 0, -move_input.y)
+		if dir.length() > 1.0:
+			dir = dir.normalized()
+		if jump_input:
+			dir.y += 1.0
+		if crouch_input:
+			dir.y -= 1.0
+		if oxygen <= 0.0:
+			dir = Vector3.UP     # out of breath: straight up
+		var speed := dive_sprint_speed if sprint_input else dive_speed
+		velocity = velocity.move_toward(dir.normalized() * speed if dir.length() > 0.05 else Vector3.ZERO, 5.0 * delta)
+		if global_position.y > surface_y - 0.05 and velocity.y >= -0.1:
+			_set_state(State.SWIM)
+	move_and_slide()
+	if diving:
+		global_position.y = minf(global_position.y, surface_y)
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	if flat.length() > 0.3:
+		_face_towards(flat.normalized(), delta)
+	# pitch the body when diving
+	var pitch := 0.0
+	if diving and velocity.length() > 0.3:
+		pitch = clampf(atan2(velocity.y, Vector2(velocity.x, velocity.z).length()), -1.2, 1.2) * 0.8
+	model.rotation.x = lerp_angle(model.rotation.x, pitch, 1.0 - exp(-6.0 * delta))
+	# back on our feet in shallow water
+	if not diving and not _in_water(swim_depth - 0.15) and is_on_floor():
+		model.rotation.x = 0.0
+		_set_state(State.GROUND)
+		_travel("move")
+
+
+func _floor_height() -> float:
+	var r := _ray(get_world_3d().direct_space_state, global_position + Vector3.UP * 0.5, global_position + Vector3.DOWN * 30.0)
+	return r.position.y if not r.is_empty() else global_position.y - 30.0
+
+
+func _update_oxygen(delta: float) -> void:
+	if state == State.DIVE:
+		oxygen = maxf(0.0, oxygen - delta)
+	else:
+		oxygen = minf(max_oxygen, oxygen + delta * 4.0)
+	if state != State.DIVE and state != State.SWIM:
+		model.rotation.x = 0.0
+
+
+# ------------------------------------------------------------------ helpers --
+
 ## Teleport (spawn, respawn, later: exiting vehicles).
 func teleport(pos: Vector3, yaw := 0.0) -> void:
 	global_position = pos
 	velocity = Vector3.ZERO
-	model.rotation.y = yaw
+	model.rotation = Vector3(0, yaw, 0)
+	crouching = false
+	_set_body_height(stand_height)
+	_set_state(State.AIR)
 	if camera_rig:
 		camera_rig.snap_behind(yaw)
 	reset_physics_interpolation()
@@ -179,6 +695,57 @@ func teleport(pos: Vector3, yaw := 0.0) -> void:
 
 func horizontal_speed() -> float:
 	return Vector2(velocity.x, velocity.z).length()
+
+
+func is_crouching() -> bool:
+	return crouching or state == State.ROLL
+
+
+func _facing() -> Vector3:
+	return -model.global_basis.z.slide(Vector3.UP).normalized()
+
+
+func _face_towards(dir: Vector3, delta: float) -> void:
+	var target_yaw := atan2(-dir.x, -dir.z)
+	model.rotation.y = lerp_angle(model.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
+
+
+func _set_state(s: State) -> void:
+	if s == state:
+		return
+	state = s
+	_t = 0.0
+	state_changed.emit(s)
+
+
+func _set_body_height(h: float) -> void:
+	if _shape == null:
+		return
+	_shape.height = h
+	_shape.radius = radius
+	_shape_node.position.y = h * 0.5
+
+
+## True if a standing capsule fits here.
+func _can_stand() -> bool:
+	return _fits(global_position, stand_height)
+
+
+func _fits(feet: Vector3, h: float) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = radius - 0.02
+	cap.height = h - 0.1
+	q.shape = cap
+	q.transform = Transform3D(Basis(), feet + Vector3(0, h * 0.5 + 0.06, 0))
+	q.collision_mask = collision_mask
+	q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+func _ray(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(a, b, collision_mask, [get_rid()])
+	return space.intersect_ray(q)
 
 
 # ------------------------------------------------------------------ animation --
@@ -192,12 +759,27 @@ func _setup_animation() -> void:
 	var bs := AnimationNodeBlendSpace1D.new()
 	bs.sync = true
 	bs.min_space = 0.0
-	bs.max_space = sprint_speed
-	for p in [["Idle", 0.0], ["Walk", walk_speed], ["Jog_Fwd", jog_speed], ["Sprint", sprint_speed]]:
+	bs.max_space = 7.5
+	# blend points at the speeds the clips were made for; faster than that, the time scale
+	# goes up (see _update_animation) so the feet don't slide
+	for p in [["Idle", 0.0], ["Walk", 1.8], ["Jog_Fwd", 4.5], ["Sprint", 7.5]]:
 		var a := AnimationNodeAnimation.new()
 		a.animation = p[0]
 		bs.add_blend_point(a, p[1], -1, StringName(p[0]))
-	sm.add_node("move", bs, Vector2(300, 100))
+	sm.add_node("move", _scaled(bs), Vector2(300, 100))
+	var cb := AnimationNodeBlendSpace1D.new()
+	cb.sync = true
+	cb.min_space = 0.0
+	cb.max_space = crouch_speed
+	cb.add_blend_point(_anim_node("Crouch_Idle"), 0.0, -1, &"Crouch_Idle")
+	cb.add_blend_point(_anim_node("Crouch_Fwd"), crouch_speed, -1, &"Crouch_Fwd")
+	sm.add_node("crouch", cb, Vector2(300, 300))
+	var sw := AnimationNodeBlendSpace1D.new()
+	sw.min_space = 0.0
+	sw.max_space = swim_speed
+	sw.add_blend_point(_anim_node("Swim_Idle"), 0.0, -1, &"Swim_Idle")
+	sw.add_blend_point(_anim_node("Swim_Fwd"), swim_speed, -1, &"Swim_Fwd")
+	sm.add_node("swim", sw, Vector2(100, 300))
 	var js := _anim_node("Jump_Start")
 	js.use_custom_timeline = true
 	js.start_offset = jump_start_offset
@@ -206,11 +788,15 @@ func _setup_animation() -> void:
 	sm.add_node("jump_start", _scaled(js), Vector2(500, 0))
 	sm.add_node("air", _anim_node("Jump"), Vector2(700, 100))
 	sm.add_node("land", _scaled(_anim_node("Jump_Land")), Vector2(500, 200))
+	sm.add_node("roll", _scaled(_anim_node("Roll")), Vector2(700, 300))
+	sm.add_node("hang", _anim_node("Jump"), Vector2(900, 100))
+	sm.add_node("climb", _scaled(_anim_node("Crouch_Fwd")), Vector2(900, 300))
+	sm.add_node("ladder", _scaled(_anim_node("Walk")), Vector2(900, 500))
 
 	_connect(sm, "Start", "move", 0.0, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
-	for from in ["move", "land", "air"]:
+	for from in ["move", "land", "air", "crouch"]:
 		_connect(sm, from, "jump_start", 0.1)
-	for from in ["move", "land"]:
+	for from in ["move", "land", "crouch"]:
 		_connect(sm, from, "air", 0.25)
 	_connect(sm, "jump_start", "air", 0.2, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO,
 		AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END)
@@ -219,6 +805,12 @@ func _setup_animation() -> void:
 		_connect(sm, from, "move", 0.2)
 	var land_exit := _connect(sm, "land", "move", 0.3, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
 	land_exit.advance_expression = "land_can_exit"
+	# the new states connect to everything
+	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder"]
+	for a in all:
+		for b in all:
+			if a != b and not sm.has_transition(a, b):
+				_connect(sm, a, b, 0.15)
 
 	_anim_tree = AnimationTree.new()
 	_anim_tree.name = "AnimationTree"
@@ -228,6 +820,9 @@ func _setup_animation() -> void:
 	_anim_tree.tree_root = sm
 	_anim_tree.set("parameters/jump_start/speed/scale", jump_start_speed)
 	_anim_tree.set("parameters/land/speed/scale", land_speed)
+	var roll_len := ap.get_animation("Roll").length if ap.has_animation("Roll") else roll_time
+	_anim_tree.set("parameters/roll/speed/scale", roll_len / roll_time)
+	_anim_tree.set("parameters/climb/speed/scale", 1.6)
 	_anim_tree.active = true
 	_playback = _anim_tree.get("parameters/playback")
 
@@ -258,21 +853,51 @@ func _connect(sm: AnimationNodeStateMachine, from: String, to: String, xfade: fl
 	return t
 
 
-func _travel(state: String) -> void:
+func _travel(s: String) -> void:
 	if _playback:
-		_playback.travel(state)
+		_playback.travel(s)
 
 
-func _update_animation(delta: float, on_floor: bool) -> void:
+func _update_animation(delta: float) -> void:
 	if _anim_tree == null:
 		return
-	_anim_tree.set("parameters/move/blend_position", horizontal_speed())
+	var hs := horizontal_speed()
+	_anim_tree.set("parameters/move/anim/blend_position", minf(hs, 7.5))
+	_anim_tree.set("parameters/move/speed/scale", maxf(1.0, hs / 7.5))
+	_anim_tree.set("parameters/crouch/blend_position", minf(hs, crouch_speed))
+	_anim_tree.set("parameters/swim/blend_position", minf(velocity.length(), swim_speed))
 	var current := _playback.get_current_node()
-	if not on_floor and current == "move" and _air_time > 0.25:
-		_travel("air")
+	match state:
+		State.GROUND:
+			if crouching and current != "crouch":
+				_travel("crouch")
+			elif not crouching and current == "crouch":
+				_travel("move")
+		State.AIR:
+			if current in ["move", "crouch"] and _air_time > 0.25:
+				_travel("air")
+		State.LADDER:
+			_anim_tree.set("parameters/ladder/speed/scale", absf(_move.get("climb", 0.0)) / ladder_speed * 1.4)
 	if current == "land":
 		_land_time += delta
 		land_can_exit = _land_time > 0.45 or move_input.length() > 0.1
+	# arms up for ledges and ladders
+	if _arms:
+		var want := 1.0 if state in [State.HANG, State.LADDER] else (0.8 * (1.0 - clampf(_t / climb_up_time, 0, 1)) if state == State.CLIMB_UP else 0.0)
+		_arms.amount = move_toward(_arms.amount, want, delta * 6.0)
+		_arms.alternate = state == State.LADDER
+		if state == State.LADDER:
+			_arms.phase += _move.get("climb", 0.0) * delta * 3.0
+		_arms.target_world = (Vector3.UP * 1.0 + _facing() * 0.25).normalized()
+
+
+func _setup_arms() -> void:
+	var skel: Skeleton3D = model.find_child("Skeleton3D", true, false)
+	if skel == null:
+		return
+	_arms = ArmReach.new()
+	_arms.name = "ArmReach"
+	skel.add_child(_arms)
 
 
 func _setup_weapon_holder() -> void:

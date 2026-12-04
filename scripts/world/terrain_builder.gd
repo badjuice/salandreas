@@ -24,6 +24,15 @@ static func build(map: MapData, material: Material) -> Node3D:
 
 
 static func _chunk_mesh(map: MapData, c0: int, r0: int, c1: int, r1: int) -> ArrayMesh:
+	# flat chunks (open sea bed, island plateaus) need only two triangles
+	var lo := INF
+	var hi := -INF
+	for r in range(r0, r1 + 1):
+		for c in range(c0, c1 + 1):
+			lo = minf(lo, map.h(c, r))
+			hi = maxf(hi, map.h(c, r))
+	if hi - lo < 0.001:
+		return _flat_mesh(map, c0, r0, c1, r1, lo)
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -52,6 +61,23 @@ static func _chunk_mesh(map: MapData, c0: int, r0: int, c1: int, r1: int) -> Arr
 	arr[Mesh.ARRAY_NORMAL] = normals
 	arr[Mesh.ARRAY_TEX_UV] = uvs
 	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
+
+
+static func _flat_mesh(map: MapData, c0: int, r0: int, c1: int, r1: int, y: float) -> ArrayMesh:
+	var a := Vector3(map.origin.x + c0 * map.step, y, map.origin.y + r0 * map.step)
+	var b := Vector3(map.origin.x + c1 * map.step, y, map.origin.y + r1 * map.step)
+	var verts := PackedVector3Array([a, Vector3(b.x, y, a.z), b, Vector3(a.x, y, b.z)])
+	var uvs := PackedVector2Array([Vector2(a.x, a.z), Vector2(b.x, a.z), Vector2(b.x, b.z), Vector2(a.x, b.z)])
+	var normals := PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return mesh

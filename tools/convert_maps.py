@@ -532,6 +532,19 @@ def main():
         gh = h_grid(hm, ox, oz, g[:, 0], g[:, 1])
         b["base"], b["top_ground"] = round(float(gh.min()), 3), round(float(gh.max()), 3)
 
+    # --- town details: house heights, alley walls, the wall along the summit road ----------
+    import town
+    town.storeys(buildings, {}, log)
+    hg = lambda x, z: float(h_grid(hm, ox, oz, x, z))
+    walls = town.alley_walls(buildings, roads, hg, log) + town.summit_wall(roads, peak, hg, log)
+
+    # --- the development islands (gym, zoo, museum) and their bridges; grows the heightmap --
+    import islands as islands_mod
+    hm, coast_mask, rock_mask, islands = islands_mod.apply(hm, (ox, oz), GRID_STEP, coast, coast_mask,
+                                                           rock_mask, landmarks, log)
+    rows, cols = hm.shape
+    size_z = (rows - 1) * GRID_STEP
+
     # --- write ---------------------------------------------------------------
     (out / "heightmap.bin").write_bytes(hm.astype("<f4").tobytes())
     meta = {"cols": cols, "rows": rows, "step": GRID_STEP, "origin": [ox, oz],
@@ -544,6 +557,8 @@ def main():
     (out / "green_areas.json").write_text(json.dumps(green))
     (out / "landmarks.json").write_text(json.dumps(landmarks, ensure_ascii=False))
     (out / "coast.json").write_text(json.dumps(coast, ensure_ascii=False))
+    (out / "walls.json").write_text(json.dumps(walls))
+    (out / "islands.json").write_text(json.dumps(islands, ensure_ascii=False))
     write_mask(out / "coast_mask.png", coast_mask)
     write_mask(out / "rock_mask.png", rock_mask)
     write_green_mask(out / "green_mask.png", meta, green)

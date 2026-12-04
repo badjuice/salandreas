@@ -28,6 +28,11 @@ const COLORS := {
 	"fire_station": Color(0.85, 0.22, 0.15),
 	"church": Color(0.80, 0.70, 0.45),
 	"school": Color(0.85, 0.72, 0.30),
+	"bridge": Color(0.70, 0.30, 0.20),
+	"wall": Color(0.30, 0.28, 0.26),
+	"gym": Color(0.55, 0.75, 0.55),
+	"zoo": Color(0.85, 0.75, 0.50),
+	"museum": Color(0.70, 0.62, 0.80),
 }
 
 
@@ -61,6 +66,17 @@ static func build(map: MapData) -> Node3D:
 				var p0: Vector2 = map.port.quay_mid + map.port.tangent * ju
 				_flat_line(mb, mats.jetty, PackedVector2Array([p0, p0 + map.port.normal * PortBuilder.JETTY_LEN]),
 					PortBuilder.DECK_W * 1.5, 0.09)
+	# development islets: sand rim, plateau tinted by what's on it, bridges on top
+	for isl in map.islands:
+		_flat_poly(mb, mats.beach, isl.outline, 0.03)
+		var plateau := PackedVector2Array()
+		for k in 48:
+			var t := TAU * k / 48.0
+			plateau.append(isl.center + Vector2(cos(t) * isl.radii.x, sin(t) * isl.radii.y) * isl.plateau_rel)
+		_flat_poly(mb, mats[isl.kind] if mats.has(isl.kind) else mats.ground, plateau, 0.06)
+	for br in map.bridges:
+		_flat_line(mb, mats.bridge, PackedVector2Array([Vector2(br.a.x, br.a.z), Vector2(br.b.x, br.b.z)]),
+			br.width + 1.0, 0.35)
 	for poly in map.green_areas:
 		_flat_poly(mb, mats.green, poly, 0.1)
 	for a in map.areas:
@@ -77,6 +93,8 @@ static func build(map: MapData) -> Node3D:
 		_flat_line(mb, mats.path if road["class"] == "path" else mats.road, line, w, 0.3)
 	for b in map.buildings:
 		_flat_poly(mb, mats[b.kind] if mats.has(b.kind) else mats.building, b.footprint, 0.4)
+	for w in map.alley_walls:
+		_flat_line(mb, mats.wall, PackedVector2Array([w.a, w.b]), 0.8, 0.42)
 	var mi := MeshInstance3D.new()
 	mi.name = "Flat"
 	mi.mesh = mb.commit()

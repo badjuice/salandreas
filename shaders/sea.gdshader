@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_always, cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_always, cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 // Sea surface: a few travelling sine waves (vertex displacement close to the island, normals
 // everywhere), shallow-water colour and transparency from the terrain heights (no depth buffer
@@ -85,5 +85,12 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = mix(0.06, 0.5, foam);
 	SPECULAR = 0.6;
-	ALPHA = clamp(mix(0.45, 1.0, smoothstep(0.0, 6.0, depth)) + foam * 0.5, 0.0, 1.0);
+	ALPHA = clamp(mix(0.45, 0.93, smoothstep(0.0, 8.0, depth)) + foam * 0.5, 0.0, 1.0);
+	if (!FRONT_FACING) {
+		// seen from below (diving): a bright, rippling ceiling
+		NORMAL = -NORMAL;
+		ALBEDO = mix(deep_color, shallow_color, 0.6) * 0.9;
+		ROUGHNESS = 0.2;
+		ALPHA = 0.8;
+	}
 }
