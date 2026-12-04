@@ -105,11 +105,11 @@ func _draw_blips() -> void:
 		var far := s.length() > rim
 		if far:
 			s = s.normalized() * rim
-		_draw_icon(c + s, String(b.get_meta("blip", "")), 0.8 if far else 1.0)
+		draw_icon(_blip_layer, c + s, String(b.get_meta("blip", "")), 0.8 if far else 1.0)
 
 
-func _draw_icon(at: Vector2, kind: String, k: float) -> void:
-	var ci := _blip_layer
+## Blip icon (police star, hospital cross, fire, anchor, ball), also used by the big map.
+static func draw_icon(ci: CanvasItem, at: Vector2, kind: String, k: float) -> void:
 	var r := 9.0 * k
 	var fill: Color
 	match kind:

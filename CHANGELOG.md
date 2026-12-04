@@ -9,6 +9,27 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
+### Added
+- Big map on M (`scripts/ui/big_map.gd`), like the San Andreas pause map. It shows the whole
+  island north-up with the same radar colours, the player arrow, the blips, district and
+  islet names, a scale bar and a north marker. Zoom with the mouse wheel or +/-, pan by
+  dragging or with WASD/arrows, C centres on the player, M or Esc closes it. The game pauses
+  while it is open.
+- `tests/capture_v07.gd`: screenshots of the big map and the island text.
+
+### Changed
+- Text on the gym, zoo and museum islets is extruded 3D lettering (`DevKit.text3d`, a
+  TextMesh) with depth, shading and shadows, instead of flat labels. White labels became dark
+  letters, which read better on the light floor and the coloured blocks. Long board text is
+  still printed flat on the boards.
+
+### Fixed
+- Board text ran into the posts in front of the boards and looked cut off. The body text is
+  now measured with the real font and shrunk until it fits between the posts, and long titles
+  shrink too.
+
 ## [0.6.0] - 2026-12-04
 
 ### Added

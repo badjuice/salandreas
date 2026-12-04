@@ -7,22 +7,67 @@ const LABEL_RANGE := 70.0
 
 
 static func label(parent: Node, pos: Vector3, text: String, font_size := 64, pixel := 0.008,
-		yaw := 0.0, billboard := false, color := Color.WHITE, width := 0.0) -> Label3D:
+		yaw := 0.0, billboard := false, color := Color.WHITE, width := 0.0) -> GeometryInstance3D:
+	if width > 0.0:
+		return _flat_label(parent, pos, text, font_size, pixel, yaw, color, width)
+	return text3d(parent, pos, text, font_size, pixel, yaw, billboard, color)
+
+
+## Extruded 3D letters (TextMesh): same size as a Label3D with this font size and pixel size,
+## with depth, shading and a shadow. Billboard ones turn to face the camera around Y.
+static var _text_mats := {}
+
+static func text3d(parent: Node, pos: Vector3, text: String, font_size := 64, pixel := 0.008,
+		yaw := 0.0, billboard := false, color := Color.WHITE) -> MeshInstance3D:
+	var tm := TextMesh.new()
+	tm.text = text
+	tm.font_size = font_size
+	tm.pixel_size = pixel
+	tm.depth = font_size * pixel * 0.2           # letters 1/5 as deep as they are tall
+	tm.curve_step = 2.0                          # coarser outlines: fewer triangles
+	tm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# white flat labels relied on a black outline; solid letters read better dark on the
+	# light floors and coloured blocks
+	if color == Color.WHITE:
+		color = Color(0.12, 0.12, 0.14)
+	var key := "%s|%s" % [color.to_html(), billboard]
+	if not _text_mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.roughness = 0.45
+		m.metallic = 0.1
+		if billboard:
+			m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+			m.billboard_keep_scale = true
+		_text_mats[key] = m
+	tm.material = _text_mats[key]
+	var mi := MeshInstance3D.new()
+	mi.name = "Text3D"
+	mi.mesh = tm
+	mi.position = pos
+	mi.rotation.y = yaw
+	mi.visibility_range_end = LABEL_RANGE
+	mi.visibility_range_end_margin = 5.0
+	parent.add_child(mi)
+	return mi
+
+
+## Flat text that wraps at `width` metres (long text printed on boards).
+static func _flat_label(parent: Node, pos: Vector3, text: String, font_size: int, pixel: float,
+		yaw: float, color: Color, width: float) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = font_size
 	l.pixel_size = pixel
-	l.outline_size = maxi(4, font_size / 8)
+	l.outline_size = 3
 	l.outline_modulate = Color(0, 0, 0, 0.85)
 	l.modulate = color
 	l.position = pos
 	l.rotation.y = yaw
-	l.double_sided = true
-	if width > 0.0:
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.width = width / pixel
-	if billboard:
-		l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	l.double_sided = false
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.width = width / pixel
 	l.visibility_range_end = LABEL_RANGE
 	l.visibility_range_end_margin = 5.0
 	parent.add_child(l)
@@ -46,19 +91,27 @@ static func plaque(mb: MeshBuilder, parent: Node, mats: Dictionary, ground: Vect
 	var c := Vector3(ground.x, ground.y + 0.9, ground.z)
 	LandmarkBuilder._box(mb, mats.dev_panel, c, Vector3(width, height, 0.06), right, true)
 	var front := Vector3(face.x, 0, face.y) * 0.04
-	# title at the top, body text below it, both sized to fit the panel
-	label(parent, c + front + Vector3(0, height - 0.22, 0), title, 48, 0.006, yaw, false, Color(1.0, 0.85, 0.35))
-	var px := 0.0042
-	var lines_room := (height - 0.5) / (24 * 1.25 * px)
-	var chars_per_line := (width - 0.3) / (24 * 0.52 * px)
-	if body.length() > lines_room * chars_per_line * 0.9:
-		px *= sqrt(body.length() / (lines_room * chars_per_line * 0.9))
+	# raised 3D title at the top; the body is printed on the board below it, sized with the
+	# real font so the wrapped text fits inside the panel
+	var font := ThemeDB.fallback_font
+	var title_px := 0.006
+	var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x * title_px
+	if tw > width - 0.7:
+		title_px *= (width - 0.7) / tw
+	text3d(parent, c + front + Vector3(0, height - 0.22, 0), title, 48, title_px, yaw, false, Color(1.0, 0.85, 0.35))
+	var room_w := width - 0.7         # clear of the two posts, which stand in front of the board
+	var room_h := height - 0.6
+	var px := 0.0045
+	while px > 0.0015:
+		var sz := font.get_multiline_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, room_w / px, 24)
+		if sz.y * px <= room_h and sz.x * px <= room_w + 0.01:
+			break
+		px *= 0.93
 	# a left-aligned Label3D starts at its position: move it to the panel's left edge
-	var left := Basis(Vector3.UP, yaw).x * -(width - 0.3) * 0.5
-	var l := label(parent, c + front + left + Vector3(0, height - 0.45, 0), body, 24, px, yaw, false, Color(0.95, 0.95, 0.95), width - 0.3)
+	var left := Basis(Vector3.UP, yaw).x * -room_w * 0.5
+	var l := _flat_label(parent, c + front + left + Vector3(0, height - 0.45, 0), body, 24, px, yaw, Color(0.95, 0.95, 0.95), room_w)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	l.outline_size = 3
 
 
 static func plinth(mb: MeshBuilder, mats: Dictionary, ground: Vector3, size: Vector2, h := 0.3) -> Vector3:

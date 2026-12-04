@@ -46,6 +46,10 @@ func _ready() -> void:
 	dev.name = "DevMenu"
 	dev.setup(self)
 	add_child(dev)
+	var big := BigMap.new()
+	big.name = "BigMap"
+	big.setup(self)
+	add_child(big)
 
 
 func _unhandled_input(event: InputEvent) -> void:

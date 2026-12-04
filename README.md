@@ -20,6 +20,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Walk into a ladder | Climb it (W/S), Space jumps off |
 | In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air |
 | Esc | Free / recapture the mouse |
+| M | Big map (wheel zoom, drag or WASD pan, C centre on player, M/Esc close) |
 | Tab | Dev menu: graphics, layers, player tuning, cheats (teleports, noclip), stats |
 | F1 | Hide / show help and debug line |
 
@@ -154,6 +155,9 @@ best graphics settings for a machine and to see what costs what:
   The map turns with the camera, like in GTA. Police, hospital, fire station and stadium show
   as blips, pinned to the rim when they're out of range.
 - Bottom-right: street and district name when they change (GTA-style).
+- `scripts/ui/big_map.gd`: the full-screen map on M. A second orthographic camera over the
+  same layer-20 geometry, north-up, with blips, place names and a scale bar. It pauses the
+  game while open.
 
 The character asset also has `Pistol_*`, `Punch_*` and `Driving` animations for later.
 
@@ -164,6 +168,7 @@ godot --headless --script res://tests/test_player.gd      # movement/jump/curb c
 godot --headless --script res://tests/test_coast.gd       # beaches, jetties, quay edge, place names
 godot --headless --script res://tests/test_mountain.gd    # Monte Curral can't be walked straight up from most sides
 godot --headless --script res://tests/test_gym.gd         # runs the player through every gym case + roll, swim, dive
+godot --script res://tests/capture_v07.gd -- /some/dir    # big map, 3D island text, museum boards
 godot --script res://tests/capture_v05.gd -- /some/dir    # screenshots of the bridge, islands, antennas, walls, underwater
 godot --script res://tests/capture.gd -- /some/dir        # screenshots from several viewpoints
 godot --script res://tests/capture_landmarks.gd -- /some/dir   # screenshots of the landmarks
