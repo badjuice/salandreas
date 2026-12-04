@@ -7,32 +7,30 @@ extends RefCounted
 const LAYER := 1 << 19          # render layer 20
 const BASE_Y := 400.0           # high above the world so it never shows up in physics or views
 
+# GTA San Andreas radar palette: muted olive-grey land, pale grey roads, blue-grey water,
+# darker blocks for buildings, dull greens for parks. Landmarks aren't coloured on the radar;
+# they get blips instead.
 const COLORS := {
-	"ground": Color(0.80, 0.74, 0.62),
-	"sea": Color(0.27, 0.55, 0.78),
-	"beach": Color(0.95, 0.88, 0.68),
-	"quay": Color(0.78, 0.78, 0.76),
-	"jetty": Color(0.55, 0.40, 0.26),
-	"green": Color(0.58, 0.70, 0.45),
-	"sidewalk": Color(0.93, 0.93, 0.93),
-	"road": Color(0.42, 0.42, 0.44),
-	"path": Color(0.66, 0.58, 0.46),
-	"building": Color(0.55, 0.47, 0.40),
-	"plaza": Color(0.88, 0.85, 0.78),
-	"stadium": Color(0.76, 0.55, 0.45),
-	"pitch": Color(0.40, 0.66, 0.36),
-	"pool": Color(0.30, 0.62, 0.90),
-	# landmark buildings
-	"police": Color(0.22, 0.38, 0.80),
-	"hospital": Color(0.96, 0.96, 0.96),
-	"fire_station": Color(0.85, 0.22, 0.15),
-	"church": Color(0.80, 0.70, 0.45),
-	"school": Color(0.85, 0.72, 0.30),
-	"bridge": Color(0.70, 0.30, 0.20),
-	"wall": Color(0.30, 0.28, 0.26),
-	"gym": Color(0.55, 0.75, 0.55),
-	"zoo": Color(0.85, 0.75, 0.50),
-	"museum": Color(0.70, 0.62, 0.80),
+	"ground": Color(0.47, 0.48, 0.38),
+	"sea": Color(0.33, 0.45, 0.58),
+	"beach": Color(0.69, 0.64, 0.48),
+	"quay": Color(0.58, 0.58, 0.55),
+	"jetty": Color(0.48, 0.42, 0.32),
+	"green": Color(0.33, 0.44, 0.27),
+	"sidewalk": Color(0.62, 0.62, 0.58),
+	"road": Color(0.80, 0.80, 0.77),
+	"path": Color(0.63, 0.61, 0.52),
+	"building": Color(0.36, 0.37, 0.31),
+	"plaza": Color(0.58, 0.58, 0.52),
+	"stadium": Color(0.52, 0.50, 0.43),
+	"pitch": Color(0.34, 0.49, 0.29),
+	"pool": Color(0.40, 0.56, 0.70),
+	"rock": Color(0.45, 0.40, 0.33),
+	"bridge": Color(0.80, 0.80, 0.77),
+	"wall": Color(0.20, 0.20, 0.18),
+	"gym": Color(0.53, 0.53, 0.47),
+	"zoo": Color(0.53, 0.53, 0.47),
+	"museum": Color(0.53, 0.53, 0.47),
 }
 
 
@@ -115,6 +113,15 @@ static func _flat_quad(mb: MeshBuilder, mat: Material, a: Vector2, b: Vector2, d
 
 static func _flat_poly(mb: MeshBuilder, mat: Material, poly: PackedVector2Array, dy: float) -> void:
 	var tri := Geometry2D.triangulate_polygon(poly)
+	if tri.is_empty() and poly.size() >= 3:
+		# self-intersecting outline (the coast crosses itself at a few cliffs): union it with
+		# itself to get clean outlines, then fill the outer ones
+		for part in Geometry2D.merge_polygons(poly, poly):
+			var t2 := Geometry2D.triangulate_polygon(part)
+			if not t2.is_empty() and not Geometry2D.is_polygon_clockwise(part):
+				for k in range(0, t2.size(), 3):
+					mb.add_tri(mat, _v(part[t2[k]], dy), _v(part[t2[k + 1]], dy), _v(part[t2[k + 2]], dy), Vector3.UP)
+		return
 	for k in range(0, tri.size(), 3):
 		mb.add_tri(mat, _v(poly[tri[k]], dy), _v(poly[tri[k + 1]], dy), _v(poly[tri[k + 2]], dy), Vector3.UP)
 

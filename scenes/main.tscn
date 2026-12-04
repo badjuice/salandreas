@@ -94,7 +94,7 @@ offset_bottom = 58.0
 theme_override_colors/font_color = Color(1, 1, 1, 0.9)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
-text = "WASD move · Shift sprint · Alt walk · Space jump / vault / climb · C crouch (run: roll) · Q roll · Mouse look · Esc free mouse · F1 hide\nLedges: jump at them, A/D shimmy, W up, S drop · Water: C dive, Space up · Islands south of town: gym, zoo, museum"
+text = "WASD move · Shift sprint · Alt walk · Space jump / vault / climb · C crouch (run: roll) · Q roll · Mouse look · Esc free mouse · F1 hide · Tab dev menu\nLedges: jump at them, A/D shimmy, W up, S drop · Water: C dive, Space up · Islands south of town: gym, zoo, museum"
 
 [node name="Debug" type="Label" parent="HUD"]
 offset_left = 16.0

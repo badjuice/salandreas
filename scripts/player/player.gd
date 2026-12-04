@@ -21,8 +21,8 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE }
 
 @export_group("Speeds")
 @export var walk_speed := 2.0
-@export var jog_speed := 5.6
-@export var sprint_speed := 9.0
+@export var jog_speed := 7.0
+@export var sprint_speed := 11.5
 @export var crouch_speed := 2.4
 @export var ground_accel := 40.0
 @export var ground_decel := 30.0
@@ -56,7 +56,8 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE }
 @export var grab_min := 1.25            # ledge height above the feet that can be grabbed in the air
 @export var grab_max := 2.35
 @export var hang_drop := 2.0            # feet this far below the ledge while hanging
-@export var shimmy_speed := 1.3
+@export var shimmy_speed := 1.0       # average speed along the ledge
+@export var shimmy_step := 0.5         # metres per hand-over-hand step
 @export var climb_up_time := 0.65
 @export var ladder_speed := 2.2
 
@@ -91,6 +92,8 @@ var crouching := false
 var oxygen := 30.0
 var land_can_exit := false          # read by the AnimationTree's advance expression
 var weapon_holder: BoneAttachment3D
+var noclip := false                 # dev menu: fly through everything (Space up, C down, Shift fast)
+var noclip_speed := 20.0
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 var _coyote := 0.0
@@ -149,6 +152,9 @@ func _physics_process(delta: float) -> void:
 	_grab_cooldown -= delta
 	_ladder_cooldown -= delta
 	_t += delta
+	if noclip:
+		_fly(delta)
+		return
 
 	match state:
 		State.GROUND, State.AIR:
@@ -169,6 +175,30 @@ func _physics_process(delta: float) -> void:
 	_update_animation(delta)
 	if camera_rig:
 		camera_rig.sprinting = sprint_input and horizontal_speed() > jog_speed + 0.5 and state == State.GROUND
+
+
+func _fly(delta: float) -> void:
+	var b := camera_rig.camera.global_basis if camera_rig else global_basis
+	var wish := b.x * move_input.x - b.z * move_input.y
+	wish.y += (1.0 if jump_input else 0.0) - (1.0 if crouch_input else 0.0)
+	velocity = wish.limit_length(1.0) * noclip_speed * (3.0 if sprint_input else 1.0)
+	global_position += velocity * delta
+	var flat := Vector3(wish.x, 0, wish.z)
+	if flat.length() > 0.1:
+		_face_towards(flat.normalized(), delta)
+	if camera_rig:
+		camera_rig.sprinting = false
+
+
+## Dev menu: switch noclip on/off (collision off while flying).
+func set_noclip(on: bool) -> void:
+	noclip = on
+	if _shape_node:
+		_shape_node.disabled = on
+	velocity = Vector3.ZERO
+	if on:
+		_set_state(State.AIR)
+		_travel("air")
 
 
 func _read_device_input() -> void:
@@ -489,11 +519,33 @@ func _hang(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
 		_set_state(State.AIR)
 		_travel("air")
 		return
-	# shimmy along the ledge (camera-relative left/right projected on the wall)
+	# shimmy along the ledge, hand over hand: one cycle = lead hand reaches out (first third),
+	# body follows (middle third, the only part that moves), trailing hand catches up (last
+	# third). The cycle runs while A/D is held and always finishes the step it started.
 	var tangent := Vector3.UP.cross(n).normalized()    # to the character's right when facing the wall
-	var side := move_input.x
-	if absf(side) > 0.2:
-		var cand: Vector3 = _move.point + tangent * signf(side) * shimmy_speed * delta * absf(side)
+	var phase: float = _move.get("phase", 0.0)
+	var dir: float = _move.get("dir", 0.0)
+	if phase <= 0.0:
+		dir = signf(move_input.x) if absf(move_input.x) > 0.2 else 0.0
+	var step := 0.0
+	if dir != 0.0:
+		var rate := shimmy_speed / shimmy_step
+		var p0 := phase
+		phase += rate * delta
+		# body motion: the middle third of the cycle covers the whole step
+		var moved := clampf((minf(phase, 1.0) - 1.0 / 3.0) * 3.0, 0.0, 1.0) - clampf((p0 - 1.0 / 3.0) * 3.0, 0.0, 1.0)
+		step = moved * shimmy_step
+		if phase >= 1.0:
+			phase = 0.0
+			if absf(move_input.x) > 0.2 and signf(move_input.x) == dir:
+				phase = 0.001      # keep going without a pause
+			else:
+				dir = 0.0
+	_move.phase = phase
+	_move.dir = dir
+	var side := dir
+	if step > 0.0:
+		var cand: Vector3 = _move.point + tangent * dir * step
 		var probe_from := cand + n * (radius + 0.06)
 		probe_from.y = _move.y - hang_drop
 		var ledge := probe_ledge(-n, hang_drop - 0.4, hang_drop + 0.4, probe_from)
@@ -502,7 +554,15 @@ func _hang(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
 			_move.y = ledge.y
 			_move.normal = ledge.normal
 			_place_hanging()
+		else:            # end of the ledge: stop the step
+			_move.phase = 0.0
+			_move.dir = 0.0
 	_move.shimmy = side
+	# pull up a little while the body moves, sway towards the lead hand
+	var ph: float = _move.phase
+	var lift := sin(clampf((ph - 1.0 / 3.0) * 3.0, 0.0, 1.0) * PI) * 0.06 if ph > 0.0 else 0.0
+	model.position.y = lift
+	model.rotation.z = -_move.dir * sin(ph * PI) * 0.08
 
 
 func _start_climb_up(ledge: Dictionary) -> void:
@@ -711,6 +771,9 @@ func _face_towards(dir: Vector3, delta: float) -> void:
 
 
 func _set_state(s: State) -> void:
+	if s != State.HANG and model:
+		model.position.y = 0.0
+		model.rotation.z = 0.0
 	if s == state:
 		return
 	state = s
@@ -862,8 +925,11 @@ func _update_animation(delta: float) -> void:
 	if _anim_tree == null:
 		return
 	var hs := horizontal_speed()
-	_anim_tree.set("parameters/move/anim/blend_position", minf(hs, 7.5))
-	_anim_tree.set("parameters/move/speed/scale", maxf(1.0, hs / 7.5))
+	# map walk/jog/sprint speeds onto the clips' own speeds (1.8 / 4.5 / 7.5 m/s), and play
+	# the clip faster by the same ratio so the feet don't slide
+	var pos := _gait_blend(hs)
+	_anim_tree.set("parameters/move/anim/blend_position", pos)
+	_anim_tree.set("parameters/move/speed/scale", clampf(hs / pos, 1.0, 1.8) if pos > 0.6 else 1.0)
 	_anim_tree.set("parameters/crouch/blend_position", minf(hs, crouch_speed))
 	_anim_tree.set("parameters/swim/blend_position", minf(velocity.length(), swim_speed))
 	var current := _playback.get_current_node()
@@ -881,14 +947,26 @@ func _update_animation(delta: float) -> void:
 	if current == "land":
 		_land_time += delta
 		land_can_exit = _land_time > 0.45 or move_input.length() > 0.1
-	# arms up for ledges and ladders
+	# arms up for ledges and ladders; hand-over-hand while shimmying
 	if _arms:
+		_arms.shimmy_dir = _move.get("dir", 0.0) if state == State.HANG else 0.0
+		_arms.shimmy_phase = _move.get("phase", 0.0) if state == State.HANG else 0.0
+		_arms.legs = state == State.HANG
 		var want := 1.0 if state in [State.HANG, State.LADDER] else (0.8 * (1.0 - clampf(_t / climb_up_time, 0, 1)) if state == State.CLIMB_UP else 0.0)
 		_arms.amount = move_toward(_arms.amount, want, delta * 6.0)
 		_arms.alternate = state == State.LADDER
 		if state == State.LADDER:
 			_arms.phase += _move.get("climb", 0.0) * delta * 3.0
 		_arms.target_world = (Vector3.UP * 1.0 + _facing() * 0.25).normalized()
+
+
+func _gait_blend(hs: float) -> float:
+	var speeds := [0.0, walk_speed, jog_speed, sprint_speed]
+	var clips := [0.0, 1.8, 4.5, 7.5]
+	for i in 3:
+		if hs <= speeds[i + 1]:
+			return lerpf(clips[i], clips[i + 1], (hs - speeds[i]) / maxf(0.01, speeds[i + 1] - speeds[i]))
+	return 7.5
 
 
 func _setup_arms() -> void:

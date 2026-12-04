@@ -2,8 +2,8 @@ shader_type canvas_item;
 
 // Round minimap: clips the viewport texture to a circle and draws a border ring.
 
-uniform float border_width = 0.035;
-uniform vec4 border_color : source_color = vec4(0.08, 0.08, 0.08, 0.92);
+uniform float border_width = 0.055;
+uniform vec4 border_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 
 void fragment() {
 	float r = length(UV - vec2(0.5)) * 2.0;

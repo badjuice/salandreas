@@ -9,6 +9,47 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-04
+
+### Added
+- Dev menu on Tab (`scripts/ui/dev_menu.gd`), hidden by default:
+  - **Graphics**: sun light, shadows, shadow distance, splits and map size, sun and ambient
+    energy, glow, fog and fog density, render distance, a detail-distance multiplier for every
+    visibility range, mesh LOD bias, render scale with bilinear or FSR 1 upscaling, MSAA,
+    FXAA, anisotropic filtering, occlusion culling, vsync, an fps cap, and debug draw modes
+    (unshaded, lighting only, overdraw, wireframe). Saved to `user://dev_menu.cfg`.
+  - **Layers**: show or hide each part of the world, roof details, labels, the player, the
+    HUD and minimap rendering, to see what each costs.
+  - **Player**: speeds, acceleration, jump height, gravity, shimmy and swim speed, field of
+    view, mouse sensitivity.
+  - **Cheats**: teleport to town, the gym, zoo and museum islets, the summit, the port, the
+    bridge or under water; noclip flying; infinite air; time scale.
+  - **Stats**: fps, frame, process and physics time, draw calls, objects, triangles, video
+    memory, with an optional on-screen overlay.
+- The ledge shimmy is animated hand over hand: the lead hand lets go and reaches out, the
+  body follows, then the trailing hand catches up. The legs dangle and sway, and the body
+  pulls up and leans with each step. Movement goes in steps instead of sliding.
+- `tests/bench.gd` prints draw calls, objects and triangles, and measures render scale,
+  shadow splits, sea, sea life, glow and fog on their own.
+- `tests/capture_v06.gd`: screenshots of the shimmy, the minimap and the dev menu.
+
+### Changed
+- Faster running: jog 7 m/s (was 5.6), sprint 11.5 m/s (was 9). Walk, jog and sprint each map
+  onto their own animation clip, played faster to match, so the jog no longer turns into a
+  sprint animation. The sprint jump clears 7.8 m and the jog jump 4.7 m; the gym is
+  re-measured.
+- Minimap in the style of the GTA San Andreas radar: olive-grey land, pale grey roads,
+  blue-grey water, dark blocks for buildings, dull green parks, a thick black rim and a white
+  player arrow with a black outline. Landmarks are no longer coloured; their blips mark them.
+- Textures are imported with mipmaps and VRAM compression. They were uncompressed and had no
+  mipmaps, so distant walls and roads read full 1024² textures. Frame time at 1600×900 on an
+  Intel UHD 630: 30.9 → about 23 ms (33 → 44 fps). Buildings went from 7.5 to 1.9 ms.
+
+### Fixed
+- The town had no land on the minimap. The coast outline crosses itself at a few cliffs, so
+  it couldn't be triangulated; it is cleaned up first now (it only showed once the background
+  became the sea colour).
+
 ## [0.5.1] - 2026-12-04
 
 ### Fixed

@@ -42,6 +42,10 @@ func _ready() -> void:
 	_breath.modulate = Color(0.6, 0.9, 1.0)
 	_breath.visible = false
 	$HUD.add_child(_breath)
+	var dev := DevMenu.new()
+	dev.name = "DevMenu"
+	dev.setup(self)
+	add_child(dev)
 
 
 func _unhandled_input(event: InputEvent) -> void:

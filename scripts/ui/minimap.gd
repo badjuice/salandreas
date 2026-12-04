@@ -35,9 +35,18 @@ func _ready() -> void:
 	cam.far = 100.0     # sees only the minimap layer band; keeps the world out of its frustum
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.80, 0.74, 0.62)
+	env.background_color = MinimapGeometry.COLORS.sea
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	cam.environment = env
+	# black outline behind the player arrow, like the radar arrow in San Andreas
+	var outline := Polygon2D.new()
+	outline.color = Color.BLACK
+	var pts := PackedVector2Array()
+	for v in arrow.polygon:
+		pts.append(v * 1.35 + Vector2(0, -0.5))
+	outline.polygon = pts
+	outline.show_behind_parent = true
+	arrow.add_child(outline)
 	resized.connect(_layout)
 	_layout()
 	_blip_layer = Control.new()

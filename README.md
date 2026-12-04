@@ -20,6 +20,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Walk into a ladder | Climb it (W/S), Space jumps off |
 | In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air |
 | Esc | Free / recapture the mouse |
+| Tab | Dev menu: graphics, layers, player tuning, cheats (teleports, noclip), stats |
 | F1 | Hide / show help and debug line |
 
 `E` (interact) and `F` (vehicle_enter) are already in the input map for later.
@@ -122,6 +123,22 @@ so they stay up to date. Teleport pads link the islands and town.
   are live exhibits: the player's body rules, a bobbing boat, a fish school, the alley-wall
   rule and culling.
 
+## Dev menu (Tab)
+
+`scripts/ui/dev_menu.gd`, built in code and added by `scripts/main.gd`. Use it to find the
+best graphics settings for a machine and to see what costs what:
+
+- **Graphics**: lighting and shadows, fog, render and detail distance, render scale and
+  upscaler, anti-aliasing, occlusion culling, vsync and fps cap, debug draw modes. Saved to
+  `user://dev_menu.cfg` (not loaded in headless runs, so tests see the defaults). *Reset*
+  deletes it.
+- **Layers**: hide any part of the world and watch the Stats tab.
+- **Player**: movement and camera numbers, live (not saved; copy good values into
+  `player.gd`).
+- **Cheats**: teleports to the islets and other places, noclip (WASD, Space up, C down,
+  Shift faster), infinite air, time scale.
+- **Stats**: fps, frame time, draw calls, triangles, memory. Can stay on screen as an overlay.
+
 ## Player, camera, minimap
 
 - `scripts/player/player.gd`: movement, jumping, crouch, roll, spinning vault, ledge hang and
@@ -132,7 +149,8 @@ so they stay up to date. Teleport pads link the islands and town.
   exported, so you can tune them in the inspector on `scenes/player/player.tscn`.
   `input_enabled` / `use_device_input` let vehicles, cutscenes or AI take over later.
 - `scripts/player/camera_rig.gd`: SpringArm orbit camera, with a wider field of view when sprinting.
-- `scripts/ui/minimap.gd`: an orthographic camera in a SubViewport renders only layer 20.
+- `scripts/ui/minimap.gd`: an orthographic camera in a SubViewport renders only layer 20,
+  coloured like the GTA San Andreas radar (`MinimapGeometry.COLORS`).
   The map turns with the camera, like in GTA. Police, hospital, fire station and stadium show
   as blips, pinned to the rim when they're out of range.
 - Bottom-right: street and district name when they change (GTA-style).
@@ -170,6 +188,16 @@ The project uses the **Mobile** renderer, which is fastest on integrated GPUs. I
 40 fps at 1600×900 on an Intel UHD 630. On a dedicated GPU you can switch to Forward+ in
 *Project Settings → Rendering → Renderer* and turn SSAO back on in `scenes/main.tscn`.
 The terrain doesn't cast shadows; that was the single biggest saving.
+
+Textures must be imported with mipmaps and VRAM compression (`compress/mode=2`,
+`mipmaps/generate=true` in the `.import` files). Without them, distant surfaces read full-size
+textures, which cost 7.5 ms of buildings alone on the UHD 630. After changing `.import`
+settings by hand, delete the matching files in `.godot/imported/` and run
+`godot --headless --import`; Godot doesn't notice settings changes on its own.
+
+`tests/bench.gd` shows where the time goes. At 1600×900 the frame is limited by pixel shading,
+not geometry: render scale 75% with FSR saves about 6 ms, while hiding the sea or the sea life
+saves almost nothing.
 
 Culling:
 - **Frustum culling**: everything is split into 64 to 96 m chunks, so the renderer skips what is
