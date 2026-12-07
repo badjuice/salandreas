@@ -241,3 +241,34 @@ static func _model(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData
 			mb.add_tri(mats.dev_plinth, Vector3(mfp[tri[t]].x, y1, mfp[tri[t]].y), Vector3(mfp[tri[t + 1]].x, y1, mfp[tri[t + 1]].y),
 				Vector3(mfp[tri[t + 2]].x, y1, mfp[tri[t + 2]].y), Vector3.UP)
 	DevKit.label(labels, Vector3(g.x, top + 0.45, g.z + w.y * 0.5 + 0.75), "ESPARGOS  1:60", 64, 0.008)
+	_vehicle_pins(mb, labels, mats, map, to_model, Vector3(g.x + w.x * 0.5 + 0.6, top, g.z - w.y * 0.5 + 0.8))
+
+
+## Where the vehicles are parked (VehicleSpawns): a pin in the model's colour per spot, a
+## little block turned the way the vehicle faces, and a legend beside the model.
+const PIN_MATS := {"nakato_aluguer": "dev_white", "nakato_hilo": "dev_red", "duna_cruiser": "dev_green",
+	"nakato_dynamo": "dev_blue", "brutus_monstro": "dev_orange", "ventania_450": "dev_yellow"}
+const PIN_COLORS := {"dev_white": Color(0.95, 0.95, 0.95), "dev_red": Color(0.95, 0.3, 0.25), "dev_green": Color(0.4, 0.85, 0.4),
+	"dev_blue": Color(0.35, 0.6, 1.0), "dev_orange": Color(1.0, 0.65, 0.2), "dev_yellow": Color(1.0, 0.9, 0.25)}
+
+
+static func _vehicle_pins(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData, to_model: Callable, legend: Vector3) -> void:
+	var spawns: Array = map.get_meta("vehicle_spawns", [])
+	if spawns.is_empty():
+		return
+	for v in spawns:
+		var p: Vector3 = v.pos
+		var at: Vector3 = to_model.call(p.x, p.z, p.y)
+		var mat: Material = mats.get(PIN_MATS.get(v.id, "dev_red"), mats.dev_red)
+		var yaw: float = v.yaw
+		var fwd := Vector2(-sin(yaw), -cos(yaw))
+		var right := Vector2(fwd.y, -fwd.x)
+		LandmarkBuilder._box(mb, mat, at, Vector3(0.14, 0.06, 0.3), Vector2(right.x, right.y), false)
+		LandmarkBuilder._box(mb, mats.dev_panel, at + Vector3(0, 0.06, 0), Vector3(0.025, 0.7, 0.025), Vector2.RIGHT, false)
+		LandmarkBuilder._box(mb, mat, at + Vector3(0, 0.76, 0), Vector3(0.16, 0.16, 0.16), Vector2.RIGHT, false)
+	DevKit.label(labels, legend + Vector3(0, 1.9, 0), "VEHICLES", 64, 0.009, PI * 0.5)
+	var row := 0
+	for id: String in VehicleCatalog.IDS:
+		var key: String = PIN_MATS[id]
+		DevKit.label(labels, legend + Vector3(0, 1.5 - row * 0.28, 0), "■ " + VehicleCatalog.title(id), 48, 0.0065, PI * 0.5, false, PIN_COLORS[key])
+		row += 1

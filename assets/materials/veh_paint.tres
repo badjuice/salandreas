@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "veh_paint"
+metallic = 0.25
+roughness = 0.35
+clearcoat_enabled = true
+clearcoat = 0.6

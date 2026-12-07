@@ -23,12 +23,14 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Left mouse (in stance) | Punch: jab and cross in turn |
 | F (in stance) | Kick |
 | Space (in stance) | Dodge |
+| F | Get in / out of a vehicle (at speed: jump out) |
+| In a vehicle | W accelerate, S brake / reverse, A/D steer, Space handbrake, H horn |
 | Esc | Free / recapture the mouse |
 | M | Big map (wheel zoom, drag or WASD pan, C centre on player, M/Esc close) |
 | Tab | Dev menu: graphics, layers, player tuning, cheats (teleports, noclip), stats |
 | F1 | Hide / show the controls (left) and stats (right) |
 
-`E` (interact), `F` (enter vehicle), `H` (horn) are in the input map for the vehicles.
+`E` (interact) is in the input map for later.
 
 ### HUD
 
@@ -134,6 +136,29 @@ builders change; the results are saved in the project.
   Estádio*), plazas and pitches get names too. Output: `districts.png/json`, names in
   `roads.json`. It can run on its own after the converter.
 
+## Vehicles
+
+Two of each, parked at fixed spots (`scripts/vehicles/vehicle_spawns.gd`, seeded at bake
+time; the museum's scale model has them as pins):
+
+| Vehicle | Like a | Off-road |
+|---|---|---|
+| Nakato Dynamo | Toyota Dyna flatbed | poor |
+| Nakato Aluguer | Toyota HiAce minibus (the aluguer taxi) | poor |
+| Nakato Hilo | Toyota Hilux double cab | good |
+| Duna Cruiser | Land Cruiser 70 wagon | best car |
+| Brutus Monstro | monster quad | very good |
+| Ventania 450 EXC | KTM 450 EXC enduro | best |
+
+- `scripts/vehicles/vehicle_catalog.gd`: names, sizes, handling numbers, colours.
+- `scripts/vehicles/vehicle_model.gd` builds the models; `godot --headless --script
+  res://tools/bake_vehicles.gd` writes `scenes/vehicles/*.scn` and `assets/materials/veh_*`.
+- `scripts/vehicles/vehicle.gd`: raycast-wheel physics (suspension, friction-circle tyres,
+  road vs. sand grip from `LocationInfo.paved()`), engine death in water, lights, sound
+  (`vehicle_sound.gd`, procedural).
+- The player's side (walk to the door, open, sit, shut, drive, get out, bail out) is in
+  `scripts/player/player.gd`; while seated the player is parented to the vehicle's `Seat`.
+
 ## Gym, zoo and museum
 
 The islets south of town follow
@@ -197,7 +222,7 @@ best graphics settings for a machine and to see what costs what:
   no kick clip) and a dodge roll. Hits shove loose physics bodies and call `take_hit()` on
   anything that has it (for enemies later).
 
-The character asset also has `Pistol_*`, `Punch_*` and `Driving` animations for later.
+The character asset also has `Pistol_*` animations for later.
 
 ## Tests
 
@@ -209,8 +234,10 @@ godot --headless --script res://tests/test_gym.gd         # runs the player thro
 godot --headless --script res://tests/test_signs.gd       # the sign clearance check catches planted clashes
 godot --headless --script res://tests/test_districts.gd   # neighbourhoods cover the town, similar sizes, every road named
 godot --headless --script res://tests/test_stadium.gd     # walk in through the players' entrance and tunnel; wall out of reach
+godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, every model drives, bail out, off-road, drowning
 godot --script res://tests/capture_v10.gd -- /some/dir    # HUD, stance/punch/kick, diving, big map, WASTED, islets, sea bed
 godot --script res://tests/capture_stadium.gd -- /some/dir   # stadium: stand, tunnel, entrance, locker rooms, booth
+godot --script res://tests/capture_v11.gd -- /some/dir    # every vehicle and badge, enter sequence, driving, bail, sunk car, museum pins
 godot --script res://tests/capture_v07.gd -- /some/dir    # big map, 3D island text
 godot --script res://tests/capture_v08.gd -- /some/dir    # museum scale model, island captions
 godot --script res://tests/capture_v09.gd -- /some/dir    # fog and render distance, before/after, timed

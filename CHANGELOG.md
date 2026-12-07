@@ -9,6 +9,56 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-07
+
+### Added
+- Vehicles (GTA-style, fictional names for what you see on Sal), two of each parked around
+  town at fixed spots (random but seeded) with fixed colours:
+  - **Nakato Dynamo**: Toyota Dyna-like cab-over flatbed truck, slow and heavy, bogs down off-road
+  - **Nakato Aluguer**: HiAce-like minibus, Sal's shared taxi, with a sliding side door and
+    luggage on the roof rack; one is always parked near where you start
+  - **Nakato Hilo**: Hilux-like double-cab pickup, good off-road
+  - **Duna Cruiser**: Land Cruiser 70-like wagon with snorkel, roof rack and spare wheel,
+    the best car off-road
+  - **Brutus Monstro**: monster quad, no doors, agile on sand and rock
+  - **Ventania 450 EXC**: KTM-like orange enduro bike, fastest off-road, leans into turns
+- Models are procedural (`scripts/vehicles/vehicle_model.gd`, baked by
+  `tools/bake_vehicles.gd` to `scenes/vehicles/*.scn`): extruded side profiles with real wheel
+  arches, glass you can see the driver through, pillars, grille, lights, bumpers, mirrors on
+  the doors, interior with seats, dashboard and steering wheel, and the model name in dark
+  chrome on the lower rear (on the side panels of the bike and quad), GTA-style.
+- Driving (`scripts/vehicles/vehicle.gd`): raycast wheels with spring and damper suspension
+  and anti-roll, tyre grip limited by load (friction circle), engine force fading to the top
+  speed, brakes, reverse, handbrake slides (Space), steering that narrows with speed, a little
+  air control, downforce. Off the paved roads every model has its own grip and drag, so the
+  Hilo, Duna Cruiser, quad and bike keep going on sand where the Aluguer and Dynamo crawl.
+  Wheels steer, spin and follow the suspension; brake and reversing lights; procedural engine
+  sound with gears, and a horn (H).
+- Getting in (F near a vehicle), GTA sequence: walk to the driver's door, open it, get in
+  (sitting clip, hips pinned to the seat), shut it, the vehicle's name shows in the corner.
+  F again: stop, open, get out, shut. Bikes and quads: a quick mount and dismount. Blocked
+  door side: out the other side or over the roof.
+- Jumping out of a moving vehicle (faster than 18 km/h): the door flies open, you tumble
+  along the ground and lose health (4 per m/s above 6 m/s: about 40 at 58 km/h); the empty
+  vehicle rolls on.
+- Water: once water covers the engine it dies for good (lights out, no throttle); the vehicle
+  floats a moment and sinks. Inside a sunk vehicle the O2 bar drains, then health. Getting
+  out under water: you swim.
+- Chase camera per model (further back and higher for the truck), swings back behind the
+  direction of travel when you leave the mouse alone, wider field of view with speed;
+  km/h in the stats.
+- Moved or drowned vehicles go back to their spot when the player is far from both (GTA).
+  Parked vehicles far from the player sleep (no physics cost).
+- Museum: the spawn spots as coloured pins on the 1:60 model of Espargos, with a legend.
+- Dev menu Cheats: spawn any vehicle in front of you.
+- `tests/test_vehicles.gd` (spawns, the whole enter/exit sequence, driving every model,
+  bailing out, off-road speeds, drowning in a car) and `tests/capture_v11.gd`.
+
+### Changed
+- `LocationInfo` also bakes a paved-ground mask (roads, sidewalks, plazas, pitches) used for
+  the vehicles' grip.
+- The player collides with vehicles and can climb onto them.
+
 ## [0.10.0] - 2026-12-07
 
 ### Added

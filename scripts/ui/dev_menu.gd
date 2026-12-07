@@ -361,6 +361,14 @@ func _cheats_tab(t: VBoxContainer) -> void:
 	_button(row, "Hurt 20", func() -> void: st.damage(20.0))
 	_button(row, "Kill", func() -> void: st.set_health(0.0))
 	_check(t, "God mode (no damage)", false, func(on: bool) -> void: st.god_mode = on)
+	_header(t, "Vehicles")
+	var vg := GridContainer.new()
+	vg.columns = 2
+	t.add_child(vg)
+	for id: String in VehicleCatalog.IDS:
+		var vid := id
+		var b := _button(vg, "Spawn " + VehicleCatalog.title(id), func() -> void: main.call("spawn_vehicle_near_player", vid))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
 func _stats_tab(t: VBoxContainer) -> void:

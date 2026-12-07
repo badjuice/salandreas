@@ -18,6 +18,11 @@ const MINIMAP_LAYER := 1 << 19
 @export var sprint_fov := 78.0
 
 var sprinting := false
+## Chase camera while driving (GTA): further back and higher per model, swings back behind the
+## direction of travel when the mouse is left alone, wider field of view with speed.
+var vehicle: Vehicle
+var _foot := {}
+var _idle := 0.0
 ## WASTED camera (GTA SA): rises above the body and sways side to side, looking down.
 var death_cam := false
 var _death_t := 0.0
@@ -46,6 +51,7 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not death_cam:
 		rotate_by(event.relative * mouse_sensitivity)
+		_idle = 0.0
 	elif event.is_action_pressed("toggle_mouse"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
 			else Input.MOUSE_MODE_CAPTURED
@@ -69,7 +75,20 @@ func _process(delta: float) -> void:
 		arm.spring_length = lerpf(arm.spring_length, distance + 7.0 * k, 1.0 - exp(-2.0 * rd))
 		pitch_node.rotation.x = lerp_angle(pitch_node.rotation.x, deg_to_rad(-62.0), 1.0 - exp(-1.5 * rd))
 		yaw_node.rotation.y = _death_yaw + sin(_death_t * 1.1) * 0.45 * k
+	if not death_cam:
+		arm.spring_length = lerpf(arm.spring_length, distance, 1.0 - exp(-4.0 * delta))
 	var fov_goal := sprint_fov if sprinting else base_fov
+	if vehicle and is_instance_valid(vehicle):
+		_idle += delta
+		var vel := vehicle.linear_velocity
+		var spd := Vector2(vel.x, vel.z).length()
+		if _idle > 1.0 and spd > 2.0:
+			var dir := vel if vehicle.forward_speed() > -0.5 else -vehicle.global_basis.z
+			var want := atan2(-dir.x, -dir.z)
+			var k := 1.0 - exp(-clampf(spd / 10.0, 0.3, 1.0) * 2.2 * delta)
+			yaw_node.rotation.y = lerp_angle(yaw_node.rotation.y, want, k)
+			pitch_node.rotation.x = lerp_angle(pitch_node.rotation.x, deg_to_rad(-12.0), k)
+		fov_goal = base_fov + clampf(spd / 35.0, 0.0, 1.0) * 14.0
 	camera.fov = lerpf(camera.fov, fov_goal, 1.0 - exp(-4.0 * delta))
 
 
@@ -86,6 +105,20 @@ func snap_behind(target_yaw: float) -> void:
 	yaw_node.rotation.y = target_yaw
 	pitch_node.rotation.x = deg_to_rad(default_pitch_deg)
 	global_position = target.global_position + Vector3.UP * height
+
+
+func set_vehicle(v: Vehicle) -> void:
+	if _foot.is_empty():
+		_foot = {"distance": distance, "height": height}
+	vehicle = v
+	_idle = 2.0
+	if v:
+		var cam: Array = v.spec.get("cam", [6.0, 2.0])
+		distance = cam[0]
+		height = float(cam[1]) - v.to_local(v.seat().global_position).y
+	else:
+		distance = _foot.distance
+		height = _foot.height
 
 
 func set_death_cam(on: bool) -> void:

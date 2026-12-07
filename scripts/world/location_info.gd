@@ -26,6 +26,9 @@ const LOCAL_RADIUS := {"peak": 160.0, "volcano": 160.0, "harbour": 90.0, "islet"
 @export var seg_b: PackedVector2Array
 @export var seg_street: PackedInt32Array
 @export var seg_reach: PackedFloat32Array
+## 1 where the ground is paved (roads, sidewalks, plazas, the port): vehicles grip better
+## there than on sand and rock. Same grid as the district mask.
+@export var paved_mask: PackedByteArray
 
 
 static func build(map: MapData) -> LocationInfo:
@@ -64,7 +67,66 @@ static func build(map: MapData) -> LocationInfo:
 			info.seg_b.append(Vector2(pts[i + 1].x, pts[i + 1].z))
 			info.seg_street.append(ids[road.name])
 			info.seg_reach.append(road.width * 0.5 + road.sidewalk_width + 2.0)
+	info.paved_mask = _paved(map)
 	return info
+
+
+static func _paved(map: MapData) -> PackedByteArray:
+	var mask := PackedByteArray()
+	mask.resize(map.cols * map.rows)
+	var mark := func(p: Vector2) -> void:
+		var c := int(round((p.x - map.origin.x) / map.step))
+		var r := int(round((p.y - map.origin.y) / map.step))
+		if c >= 0 and r >= 0 and c < map.cols and r < map.rows:
+			mask[r * map.cols + c] = 1
+	for road in map.roads:
+		if road["class"] == "path":
+			continue
+		var half: float = road.width * 0.5 + (road.sidewalk_width if road.sidewalk else 0.0) + 0.5
+		var pts: PackedVector3Array = road.points
+		for i in pts.size() - 1:
+			var a := Vector2(pts[i].x, pts[i].z)
+			var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+			var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2.ONE * half
+			var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2.ONE * half
+			var x := snappedf(lo.x, map.step)
+			while x <= hi.x:
+				var z := snappedf(lo.y, map.step)
+				while z <= hi.y:
+					var q := Vector2(x, z)
+					if Geometry2D.get_closest_point_to_segment(q, a, b).distance_to(q) <= half:
+						mark.call(q)
+					z += map.step
+				x += map.step
+	for ar in map.areas:
+		if ar.kind not in ["plaza", "stadium", "pitch"]:
+			continue
+		var poly: PackedVector2Array = ar.polygon
+		var lo := Vector2(INF, INF)
+		var hi := -lo
+		for p in poly:
+			lo = lo.min(p)
+			hi = hi.max(p)
+		var x := snappedf(lo.x, map.step)
+		while x <= hi.x:
+			var z := snappedf(lo.y, map.step)
+			while z <= hi.y:
+				if Geometry2D.is_point_in_polygon(Vector2(x, z), poly):
+					mark.call(Vector2(x, z))
+				z += map.step
+			x += map.step
+	return mask
+
+
+## True on roads, sidewalks, plazas (vehicle grip).
+func paved(p: Vector2) -> bool:
+	if paved_mask.is_empty():
+		return true
+	var c := int(round((p.x - mask_origin.x) / mask_step))
+	var r := int(round((p.y - mask_origin.y) / mask_step))
+	if c < 0 or r < 0 or c >= mask_cols or r >= mask_rows:
+		return false
+	return paved_mask[r * mask_cols + c] == 1
 
 
 ## Neighbourhood name (local names such as the summit or an islet win close to them).

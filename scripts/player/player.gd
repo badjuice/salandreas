@@ -90,6 +90,11 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export var melee_reach := 1.0
 @export var melee_push := 6.0           # impulse on loose physics objects (N·s)
 
+@export_group("Vehicles")
+@export var enter_reach := 4.0          # F finds a vehicle whose door is this close
+@export var bail_speed := 5.0           # getting out faster than this (m/s): jump out and tumble
+@export var bail_damage_per_ms := 4.0   # health per m/s above 6 m/s when bailing out
+
 @export_group("Animation")
 @export var jump_start_offset := 0.35   # skip the long crouch at the start of Jump_Start
 @export var jump_start_speed := 1.8
@@ -117,6 +122,10 @@ var stats: PlayerStats
 var head_underwater := false        # set by the swim code, or by a vehicle sunk with us inside
 var locked_on := false              # in the fighting stance
 signal melee_hit(target: Object, damage: float, kind: String)
+signal vehicle_entered(v: Vehicle)
+signal vehicle_exited(v: Vehicle)
+var vehicle: Vehicle                # the one we're getting into, driving or getting out of
+var horn_input := false
 var noclip := false                 # dev menu: fly through everything (Space up, C down, Shift fast)
 var noclip_speed := 20.0
 
@@ -146,6 +155,9 @@ var _grab_cooldown := 0.0
 var _ladder: Node3D
 var _ladder_cooldown := 0.0
 var _spin_yaw := 0.0
+var _home: Node                     # our parent outside vehicles
+var _skel: Skeleton3D
+var _hips := -1
 
 @onready var model: Node3D = $Model
 @onready var camera_rig: CameraRig = $CameraRig
@@ -168,6 +180,9 @@ func _ready() -> void:
 	_setup_weapon_holder()
 	_setup_arms()
 	_setup_kick()
+	_skel = model.find_child("Skeleton3D", true, false)
+	if _skel:
+		_hips = _skel.find_bone("DEF-hips")
 
 
 func _physics_process(delta: float) -> void:
@@ -203,6 +218,8 @@ func _physics_process(delta: float) -> void:
 		State.GROUND, State.AIR:
 			if _fight_stance(delta, jump_pressed, use_pressed):
 				pass
+			elif use_pressed and state == State.GROUND and _try_enter_vehicle():
+				pass
 			else:
 				_locomotion(delta, jump_pressed, crouch_pressed, roll_pressed)
 		State.PUNCH:
@@ -221,6 +238,14 @@ func _physics_process(delta: float) -> void:
 			_ladder_climb(delta, jump_pressed)
 		State.SWIM, State.DIVE:
 			_swim(delta, jump_pressed, crouch_pressed)
+		State.ENTER_VEHICLE:
+			_enter_vehicle(delta)
+		State.DRIVE:
+			_drive(delta, use_pressed)
+		State.EXIT_VEHICLE:
+			_exit_vehicle(delta)
+		State.BAIL:
+			_bail(delta)
 		State.DEAD:
 			_dead(delta)
 	_update_oxygen(delta)
@@ -264,6 +289,7 @@ func _read_device_input() -> void:
 	lock_input = captured and Input.is_action_pressed("lock_on")
 	attack_input = captured and Input.is_action_pressed("attack")
 	use_input = Input.is_action_pressed("vehicle_enter")
+	horn_input = Input.is_action_pressed("horn")
 
 
 # --------------------------------------------------------------- locomotion --
@@ -805,7 +831,7 @@ func _update_oxygen(delta: float) -> void:
 			stats.damage(drown_damage * delta, "drown")
 	else:
 		oxygen = minf(max_oxygen, oxygen + delta * 4.0)
-	if state not in [State.DIVE, State.SWIM, State.DEAD, State.BAIL]:
+	if state not in [State.DIVE, State.SWIM, State.DEAD, State.BAIL, State.ENTER_VEHICLE, State.DRIVE, State.EXIT_VEHICLE]:
 		model.rotation.x = 0.0
 
 
@@ -936,9 +962,351 @@ func _setup_kick() -> void:
 	skel.add_child(_kick)
 
 
+# ----------------------------------------------------------------- vehicles --
+# GTA sequence: F near a vehicle walks to the driver's door, opens it, gets in, shuts it.
+# F again: stop, open, get out, shut. Too fast to stop: jump out and tumble (bail), the
+# empty vehicle rolls on. Bikes and quads have no doors: a quicker mount and dismount.
+# While seated the player is parented to the vehicle's Seat (moves with it, interpolated),
+# collision off, and the model's hips are pinned to the seat on top of the Driving clip.
+
+func _try_enter_vehicle() -> bool:
+	var best: Vehicle = null
+	var best_d := enter_reach
+	for n in get_tree().get_nodes_in_group("vehicles"):
+		var v := n as Vehicle
+		if v == null or v.driver != null or v.global_basis.y.y < 0.3:
+			continue
+		var d := global_position.distance_to(v.door_spot().origin)
+		var hs: Vector3 = v.get_meta("half_size", Vector3(1, 1, 2.5))
+		d = minf(d, maxf(0.0, global_position.distance_to(v.global_position) - hs.z * 0.6))
+		if d < best_d:
+			best_d = d
+			best = v
+	if best == null:
+		return false
+	vehicle = best
+	locked_on = false
+	crouching = false
+	_set_body_height(stand_height)
+	_move = {"phase": "walk", "t": 0.0}
+	_set_state(State.ENTER_VEHICLE)
+	return true
+
+
+func _enter_vehicle(delta: float) -> void:
+	if vehicle == null or not is_instance_valid(vehicle):
+		_abort_vehicle()
+		return
+	_move.t += delta
+	var t: float = _move.t
+	match String(_move.phase):
+		"walk":
+			var spot := vehicle.door_spot()
+			var to := spot.origin - global_position
+			to.y = 0.0
+			if to.length() < 0.25 or t > 3.0:
+				global_position = Vector3(spot.origin.x, global_position.y, spot.origin.z)
+				velocity = Vector3.ZERO
+				model.rotation.y = spot.basis.get_euler().y
+				if vehicle.has_doors():
+					_move.phase = "open"
+					_move.t = 0.0
+					_travel("interact")
+				else:
+					_begin_seat_move(true)
+				return
+			var sp := minf(jog_speed * 0.75, to.length() * 5.0 + 1.0)
+			velocity.x = to.normalized().x * sp
+			velocity.z = to.normalized().z * sp
+			velocity.y = 0.0 if is_on_floor() else velocity.y - _gravity * delta
+			_face_towards(to.normalized(), delta)
+			_travel("move")
+			move_and_slide()
+		"open":
+			vehicle.set_door(smoothstep(0.18, 0.55, t))
+			if t >= 0.6:
+				_begin_seat_move(true)
+		"in":
+			var dur: float = _move.dur
+			var e := smoothstep(0.0, 1.0, t / dur)
+			_seat_pose(e, _move.from_pos, _move.from_yaw, 0.0, 0.3 if vehicle.has_doors() else 0.45)
+			if t >= dur:
+				_seat_pose(1.0, Vector3.ZERO, 0.0, 0.0, 0.0)
+				if vehicle.has_doors():
+					_move.phase = "close"
+					_move.t = 0.0
+					_travel("drive")
+				else:
+					_start_driving()
+		"close":
+			_seat_pose(1.0, Vector3.ZERO, 0.0, 0.0, 0.0)
+			vehicle.set_door(1.0 - smoothstep(0.05, 0.4, t))
+			if t >= 0.45:
+				_start_driving()
+
+
+## Reparent into the seat and start moving from where we stand to sitting.
+func _begin_seat_move(getting_in: bool) -> void:
+	_home = get_parent() if _home == null or getting_in else _home
+	_shape_node.disabled = true
+	velocity = Vector3.ZERO
+	var yaw := model.global_rotation.y
+	reparent(vehicle.seat(), true)
+	reset_physics_interpolation()
+	# the model keeps its world yaw; the root takes the seat's orientation
+	rotation = Vector3.ZERO
+	model.rotation = Vector3(0, wrapf(yaw - vehicle.seat().global_rotation.y, -PI, PI), 0)
+	_move = {"phase": "in", "t": 0.0, "from_pos": position, "from_yaw": model.rotation.y,
+		"dur": 0.9 if vehicle.has_doors() else 0.6}
+	_travel("sit_in")
+	if _anim_tree:
+		_anim_tree.set("parameters/sit_in/speed/scale", 1.29 / (_move.dur as float) * 0.95)
+
+
+## Seat-local pose: root lerps from `from` to the seat with a little hop (arc), the model
+## turns to face forward and the hips are pinned more and more to the seat (e = 0..1).
+func _seat_pose(e: float, from: Vector3, from_yaw: float, to_yaw: float, arc: float) -> void:
+	position = from.lerp(Vector3.ZERO, e) + Vector3.UP * sin(e * PI) * arc
+	rotation = Vector3.ZERO
+	model.rotation = Vector3(0, lerp_angle(from_yaw, to_yaw, smoothstep(0.0, 0.7, e)), 0)
+	model.position = _hip_align() * e
+
+
+## Model offset that puts the hips exactly on the player's origin (the seat).
+func _hip_align() -> Vector3:
+	if _skel == null or _hips < 0:
+		return Vector3(0, -0.95, 0)
+	var hips_world := _skel.global_transform * _skel.get_bone_global_pose(_hips).origin
+	var hips_local := global_transform.affine_inverse() * hips_world
+	return model.position - hips_local
+
+
+func _start_driving() -> void:
+	_set_state(State.DRIVE)
+	vehicle.set_door(0.0)
+	vehicle.set_driver(self)
+	_travel("drive")
+	if camera_rig:
+		camera_rig.set_vehicle(vehicle)
+	vehicle_entered.emit(vehicle)
+
+
+func _drive(_delta: float, use_pressed: bool) -> void:
+	if vehicle == null or not is_instance_valid(vehicle):
+		_abort_vehicle()
+		return
+	position = Vector3.ZERO
+	rotation = Vector3.ZERO
+	model.rotation = Vector3.ZERO
+	model.position = _hip_align()
+	velocity = vehicle.linear_velocity
+	head_underwater = vehicle.head_underwater()
+	vehicle.throttle = move_input.y
+	vehicle.steer_input = move_input.x
+	vehicle.handbrake = jump_input
+	vehicle.horn = horn_input
+	if use_pressed:
+		if vehicle.speed() > bail_speed:
+			_bail_out()
+		else:
+			vehicle.throttle = 0.0
+			vehicle.handbrake = true
+			_move = {"phase": "stop", "t": 0.0}
+			_set_state(State.EXIT_VEHICLE)
+
+
+func _exit_vehicle(delta: float) -> void:
+	if vehicle == null or not is_instance_valid(vehicle):
+		_abort_vehicle()
+		return
+	_move.t += delta
+	var t: float = _move.t
+	match String(_move.phase):
+		"stop":
+			model.position = _hip_align()
+			vehicle.throttle = 0.0
+			vehicle.steer_input = 0.0
+			vehicle.handbrake = true
+			head_underwater = vehicle.head_underwater()
+			if vehicle.speed() < 1.0 or t > 2.5:
+				_move = {"phase": "open" if vehicle.has_doors() else "out", "t": 0.0}
+				if not vehicle.has_doors():
+					_prepare_out()
+		"open":
+			model.position = _hip_align()
+			vehicle.set_door(smoothstep(0.0, 0.4, t))
+			if t >= 0.4:
+				_move = {"phase": "out", "t": 0.0}
+				_prepare_out()
+		"out":
+			var dur: float = _move.dur
+			var e := smoothstep(0.0, 1.0, t / dur)
+			var to: Vector3 = _move.to
+			position = Vector3.ZERO.lerp(to, e) + Vector3.UP * sin(e * PI) * 0.25
+			rotation = Vector3.ZERO
+			model.rotation = Vector3(0, lerp_angle(0.0, _move.to_yaw, smoothstep(0.3, 1.0, e)), 0)
+			model.position = _hip_align() * (1.0 - e)
+			if t >= dur:
+				_leave_seat()
+				if _in_water(swim_depth):
+					_finish_exit()          # sunk: swim out, leave the door open
+					_start_swim()
+				elif vehicle.has_doors():
+					_move = {"phase": "close", "t": 0.0}
+					_travel("interact")
+				else:
+					_finish_exit()
+		"close":
+			vehicle.set_door(1.0 - smoothstep(0.1, 0.5, t))
+			velocity.x = 0.0
+			velocity.z = 0.0
+			velocity.y = 0.0 if is_on_floor() else velocity.y - _gravity * delta
+			move_and_slide()
+			if t >= 0.55:
+				vehicle.set_door(0.0)
+				_finish_exit()
+
+
+## Where to stand after getting out (seat-local): the door spot, or the other side / the
+## roof if that is blocked (parked against a wall).
+func _prepare_out() -> void:
+	var seat := vehicle.seat()
+	var spot := vehicle.door_spot().origin + Vector3.UP * 0.05
+	var other := vehicle.to_global(vehicle.to_local(spot) * Vector3(-1, 1, 1))
+	var choice := spot
+	if not _fits(spot, stand_height):
+		if _fits(other, stand_height):
+			choice = other
+		else:
+			choice = seat.global_position + vehicle.global_basis.y * 1.6
+	var to := seat.to_local(choice)
+	_move = {"phase": "out", "t": 0.0, "to": to, "to_yaw": PI * 0.5 if to.x < 0.0 else -PI * 0.5,
+		"dur": 0.75 if vehicle.has_doors() else 0.5}
+	vehicle.throttle = 0.0
+	vehicle.handbrake = true
+	vehicle.set_driver(null)
+	vehicle.handbrake = true
+	if camera_rig:
+		camera_rig.set_vehicle(null)
+	_travel("sit_out")
+	if _anim_tree:
+		_anim_tree.set("parameters/sit_out/speed/scale", 1.0 / (_move.dur as float))
+
+
+## Back to our home parent at the current world spot, standing, collision on.
+func _leave_seat() -> void:
+	var yaw := model.global_rotation.y
+	var at := global_position
+	reparent(_home if _home and is_instance_valid(_home) else get_tree().current_scene, true)
+	global_transform = Transform3D(Basis(), at)
+	model.rotation = Vector3(0, yaw, 0)
+	model.position = Vector3.ZERO
+	reset_physics_interpolation()
+	_shape_node.disabled = false
+	head_underwater = false
+	velocity = Vector3.ZERO
+
+
+func _finish_exit() -> void:
+	var v := vehicle
+	vehicle = null
+	_set_state(State.GROUND if is_on_floor() else State.AIR)
+	_travel("move")
+	vehicle_exited.emit(v)
+
+
+## Jump out of a moving vehicle (GTA): thrown clear on the door side, tumble, get hurt.
+func _bail_out() -> void:
+	var v := vehicle
+	var spd := v.speed()
+	var vel := v.linear_velocity
+	var side := -v.global_basis.x
+	var at := v.door_spot().origin + Vector3.UP * 0.4
+	v.set_driver(null)
+	v.handbrake = false
+	v.set_door(1.0)
+	if camera_rig:
+		camera_rig.set_vehicle(null)
+	_leave_seat()
+	global_position = at
+	reset_physics_interpolation()
+	velocity = vel * 0.85 + side * 3.0 + Vector3.UP * 2.5
+	var dir := Vector3(velocity.x, 0, velocity.z).normalized()
+	model.rotation.y = atan2(-dir.x, -dir.z)
+	vehicle = null
+	_move = {"dir": dir, "spin": 0.0}
+	_set_body_height(crouch_height)
+	_set_state(State.BAIL)
+	_travel("roll")
+	if _anim_tree:
+		var roll_len: float = _anim_tree.get_meta("roll_len", roll_time)
+		_anim_tree.set("parameters/roll/speed/scale", roll_len / 0.6)
+	vehicle_exited.emit(v)
+	stats.damage(maxf(0.0, spd - 6.0) * bail_damage_per_ms, "fall")
+
+
+## Tumbling along the ground after bailing out, until slow enough to get up.
+func _bail(delta: float) -> void:
+	var on := is_on_floor()
+	velocity.y = maxf(velocity.y - _gravity * fall_gravity_scale * delta, -max_fall_speed)
+	var h := Vector3(velocity.x, 0, velocity.z)
+	if on:
+		h = h.move_toward(Vector3.ZERO, 9.0 * delta)
+		velocity.x = h.x
+		velocity.z = h.z
+	move_and_slide()
+	# keep rolling (restart the roll clip) while sliding fast
+	_move.spin += delta
+	if _move.spin > 0.6 and h.length() > 3.0:
+		_move.spin = 0.0
+		_playback.start("roll")
+	if _in_water(swim_depth):
+		_set_body_height(stand_height)
+		_start_swim()
+		return
+	if on and h.length() < 1.2 and _t > 0.7:
+		crouching = not _can_stand()
+		_set_body_height(crouch_height if crouching else stand_height)
+		_set_state(State.GROUND)
+		_travel("crouch" if crouching else "move")
+
+
+## Out of the vehicle right away (death, teleport, respawn).
+func _leave_vehicle_now(keep_position: bool) -> void:
+	var v := vehicle
+	vehicle = null
+	if v and is_instance_valid(v):
+		if v.driver == self:
+			v.set_driver(null)
+		v.set_door(0.0)
+	if get_parent() is Marker3D:
+		var at := global_position
+		if v and is_instance_valid(v):
+			at = v.door_spot().origin + Vector3.UP * 0.1
+		_leave_seat()
+		if keep_position:
+			global_position = at
+	if camera_rig:
+		camera_rig.set_vehicle(null)
+	model.position = Vector3.ZERO
+	_shape_node.disabled = false
+
+
+func _abort_vehicle() -> void:
+	_leave_vehicle_now(true)
+	_set_state(State.AIR)
+	_travel("move")
+
+
+func in_vehicle() -> bool:
+	return state in [State.DRIVE, State.ENTER_VEHICLE, State.EXIT_VEHICLE] and vehicle != null
+
+
 # -------------------------------------------------------------------- death --
 
 func _on_died() -> void:
+	if vehicle:
+		_leave_vehicle_now(true)
 	_set_state(State.DEAD)
 	_move = {"fall": 0.0}
 	crouching = false
@@ -984,6 +1352,8 @@ func respawn(pos: Vector3, yaw := 0.0) -> void:
 
 ## Teleport (spawn, respawn, later: exiting vehicles).
 func teleport(pos: Vector3, yaw := 0.0) -> void:
+	if vehicle:
+		_leave_vehicle_now(false)
 	global_position = pos
 	velocity = Vector3.ZERO
 	model.rotation = Vector3(0, yaw, 0)
@@ -1101,6 +1471,10 @@ func _setup_animation() -> void:
 	sm.add_node("fight", _fight_tree(ap), Vector2(1100, 300))
 	sm.add_node("jab", _scaled(_anim_node("Punch_Jab")), Vector2(1300, 200))
 	sm.add_node("cross", _scaled(_anim_node("Punch_Cross")), Vector2(1300, 400))
+	sm.add_node("drive", _anim_node("Driving"), Vector2(1500, 100))
+	sm.add_node("sit_in", _scaled(_anim_node("Sitting_Enter")), Vector2(1500, 300))
+	sm.add_node("sit_out", _scaled(_anim_node("Sitting_Exit")), Vector2(1500, 500))
+	sm.add_node("interact", _scaled(_anim_node("Interact")), Vector2(1300, 600))
 
 	_connect(sm, "Start", "move", 0.0, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
 	for from in ["move", "land", "air", "crouch"]:
@@ -1115,7 +1489,8 @@ func _setup_animation() -> void:
 	var land_exit := _connect(sm, "land", "move", 0.3, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
 	land_exit.advance_expression = "land_can_exit"
 	# the new states connect to everything
-	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder", "hit", "fight", "jab", "cross"]
+	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder", "hit", "fight", "jab", "cross",
+		"drive", "sit_in", "sit_out", "interact"]
 	for a in all:
 		for b in all:
 			if a != b and not sm.has_transition(a, b):
@@ -1135,6 +1510,7 @@ func _setup_animation() -> void:
 	_anim_tree.set("parameters/climb/speed/scale", 1.6)
 	_anim_tree.set("parameters/jab/speed/scale", ap.get_animation("Punch_Jab").length / punch_time * 0.75)
 	_anim_tree.set("parameters/cross/speed/scale", ap.get_animation("Punch_Cross").length / punch_time * 0.75)
+	_anim_tree.set("parameters/interact/speed/scale", 2.4)
 	_anim_tree.active = true
 	_playback = _anim_tree.get("parameters/playback")
 
@@ -1231,12 +1607,21 @@ func _update_animation(delta: float) -> void:
 		_arms.shimmy_dir = _move.get("dir", 0.0) if state == State.HANG else 0.0
 		_arms.shimmy_phase = _move.get("phase", 0.0) if state == State.HANG else 0.0
 		_arms.legs = state == State.HANG
+		var on_bars := state == State.DRIVE and vehicle != null and not vehicle.has_doors()
 		var want := 1.0 if state in [State.HANG, State.LADDER] else (0.8 * (1.0 - clampf(_t / climb_up_time, 0, 1)) if state == State.CLIMB_UP else 0.0)
+		if on_bars:
+			want = 0.85
 		_arms.amount = move_toward(_arms.amount, want, delta * 6.0)
 		_arms.alternate = state == State.LADDER
 		if state == State.LADDER:
 			_arms.phase += _move.get("climb", 0.0) * delta * 3.0
 		_arms.target_world = (Vector3.UP * 1.0 + _facing() * 0.25).normalized()
+		if on_bars:
+			var f := -model.global_basis.z
+			_arms.target_world = (f * 0.9 - model.global_basis.y * 0.25).normalized()
+			_arms.spread = 0.35
+		else:
+			_arms.spread = 0.06
 
 
 func _gait_blend(hs: float) -> float:

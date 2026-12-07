@@ -23,6 +23,11 @@ func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(MAT_DIR))
 	var mats := _materials(map)
 
+	# vehicle parking spots (also marked on the museum's scale model)
+	var sp0 := _spawn_point(map)
+	var vspawns := VehicleSpawns.compute(map, Vector3(sp0.x, sp0.y, sp0.z))
+	map.set_meta("vehicle_spawns", vspawns)
+	print("[bake] %d vehicle spawns" % vspawns.size())
 	var root := Node3D.new()
 	root.name = "Espargos"
 	root.add_child(TerrainBuilder.build(map, mats.terrain))
@@ -70,6 +75,18 @@ func _init() -> void:
 	spawn.position = Vector3(sp.x, sp.y, sp.z)
 	spawn.rotation.y = sp.w
 	root.add_child(spawn)
+	var vs := Node3D.new()
+	vs.name = "VehicleSpawns"
+	for i in vspawns.size():
+		var v: Dictionary = vspawns[i]
+		var mk := Marker3D.new()
+		mk.name = "%s_%d" % [v.id, i]
+		mk.position = v.pos
+		mk.rotation.y = v.yaw
+		mk.set_meta("model", v.id)
+		mk.set_meta("color", v.color)
+		vs.add_child(mk)
+	root.add_child(vs)
 
 	_set_owner(root, root)
 	var packed := PackedScene.new()
@@ -229,7 +246,8 @@ func _materials(map: MapData) -> Dictionary:
 			["dev_red", Color(0.82, 0.18, 0.15)], ["dev_blue", Color(0.2, 0.45, 0.85)], ["dev_grey", Color(0.55, 0.56, 0.58)],
 			["dev_panel", Color(0.13, 0.14, 0.16)], ["dev_plinth", Color(0.85, 0.84, 0.80)], ["dev_figure", Color(0.25, 0.55, 0.85)],
 			["dev_pad", Color(0.15, 0.3, 0.4)], ["model_ground", Color(0.80, 0.68, 0.50)],
-			["model_road", Color(0.25, 0.25, 0.27)]]:
+			["model_road", Color(0.25, 0.25, 0.27)], ["dev_yellow", Color(0.95, 0.82, 0.15)],
+			["dev_purple", Color(0.55, 0.3, 0.75)], ["dev_white", Color(0.95, 0.95, 0.95)]]:
 		m[spec[0]] = _save(_color_mat(spec[1]), spec[0])
 	var grid := ShaderMaterial.new()
 	grid.shader = load("res://shaders/grid_floor.gdshader")

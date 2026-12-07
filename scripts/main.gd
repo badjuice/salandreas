@@ -26,6 +26,9 @@ var help: HelpPanel
 var stats_panel: StatsPanel
 var wasted: WastedScreen
 var _map: MapData
+var vehicles: Node3D
+var _spawns: Array[Marker3D] = []
+var _respawn_check := 0.0
 
 
 func _ready() -> void:
@@ -61,6 +64,11 @@ func _ready() -> void:
 	wasted.name = "Wasted"
 	$HUD.add_child(wasted)
 	player.stats.died.connect(_on_player_died)
+	_spawn_vehicles()
+	player.vehicle_entered.connect(func(v: Vehicle) -> void:
+		var loc := get_node_or_null("HUD/Location")
+		if loc:
+			loc.call("show_vehicle", v.title()))
 	var dev := DevMenu.new()
 	dev.name = "DevMenu"
 	dev.setup(self)
@@ -77,7 +85,82 @@ func _unhandled_input(event: InputEvent) -> void:
 		stats_panel.visible = help.visible
 
 
-func _process(_delta: float) -> void:
+# ----------------------------------------------------------------- vehicles --
+
+## The parked vehicles from the world's spawn markers (fixed spots, fixed colours).
+func _spawn_vehicles() -> void:
+	vehicles = Node3D.new()
+	vehicles.name = "Vehicles"
+	add_child(vehicles)
+	Vehicle.info = world.get_node_or_null("LocationInfo") as LocationInfo
+	Vehicle.focus = player
+	var root := world.get_node_or_null("VehicleSpawns")
+	if root == null:
+		return
+	for mk: Marker3D in root.get_children():
+		_spawns.append(mk)
+		_spawn_at(mk)
+
+
+func _spawn_at(mk: Marker3D) -> Vehicle:
+	var id := String(mk.get_meta("model", ""))
+	var path := VehicleCatalog.scene_path(id)
+	if not ResourceLoader.exists(path):
+		return null
+	var v: Vehicle = (load(path) as PackedScene).instantiate()
+	v.paint = mk.get_meta("color", Color.WHITE)
+	v.sea_level = sea_level
+	v.set_meta("spawn", mk)
+	v.add_to_group("vehicles", true)
+	vehicles.add_child(v)
+	v.global_transform = Transform3D(Basis(Vector3.UP, mk.global_rotation.y), mk.global_position + Vector3.UP * 0.05)
+	v.reset_physics_interpolation()
+	return v
+
+
+## Dev menu cheat: a vehicle 6 m in front of the player, facing the same way.
+func spawn_vehicle_near_player(id: String) -> Vehicle:
+	var path := VehicleCatalog.scene_path(id)
+	if not ResourceLoader.exists(path) or player.in_vehicle():
+		return null
+	var yaw := player.model.global_rotation.y
+	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+	var at := player.global_position + fwd * 6.0 + Vector3.UP * 0.6
+	var v: Vehicle = (load(path) as PackedScene).instantiate()
+	var colors: Array = VehicleCatalog.spec(id).colors
+	v.paint = colors[randi() % colors.size()]
+	v.sea_level = sea_level
+	v.add_to_group("vehicles", true)
+	vehicles.add_child(v)
+	v.global_transform = Transform3D(Basis(Vector3.UP, yaw), at)
+	v.reset_physics_interpolation()
+	return v
+
+
+## GTA: a wrecked or moved vehicle goes back to its spot once nobody is looking (player far
+## from both).
+func _respawn_vehicles() -> void:
+	for v in vehicles.get_children():
+		var veh := v as Vehicle
+		if veh == null or veh.driver != null or veh == player.vehicle:
+			continue
+		if not veh.has_meta("spawn"):
+			continue
+		var mk: Marker3D = veh.get_meta("spawn")
+		var moved := veh.global_position.distance_to(mk.global_position) > 3.0
+		if not (moved or veh.engine_dead):
+			continue
+		var far := 170.0
+		if player.global_position.distance_to(veh.global_position) > far and player.global_position.distance_to(mk.global_position) > far:
+			veh.queue_free()
+			_spawn_at(mk)
+
+
+func _process(delta: float) -> void:
+	_respawn_check -= delta
+	if _respawn_check <= 0.0 and vehicles:
+		_respawn_check = 2.0
+		_respawn_vehicles()
 	var cam := get_viewport().get_camera_3d()
 	var under := cam != null and cam.global_position.y < sea_level - 0.05
 	if under != _underwater:

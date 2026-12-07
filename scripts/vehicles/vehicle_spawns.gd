@@ -1,0 +1,158 @@
+class_name VehicleSpawns
+extends RefCounted
+## Where the vehicles are parked: random but fixed (seeded), worked out at bake time and
+## stored as markers in the world scene (VehicleSpawns/*, meta model and color).
+##   cars: two of each, at the kerb on the right-hand side of town streets, lined up with
+##     the road, away from junctions, buildings and walls, at least 40 m apart; the first
+##     one (an aluguer) close to where the player starts (GTA always leaves a car nearby)
+##   quad and bike: two each on dirt off the edge of town, beach tracks and the hills
+## The museum's scale model marks the same spots.
+
+const SEED := 20261207
+const CAR_GAP := 40.0
+const CARS := ["nakato_aluguer", "nakato_hilo", "duna_cruiser", "nakato_dynamo"]
+const OFFROAD := ["brutus_monstro", "ventania_450"]
+
+
+## [{id, pos: Vector3, yaw, color: Color}]
+static func compute(map: MapData, player_spawn := Vector3.INF) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SEED
+	var out := []
+	var kerb := _kerb_candidates(map, rng)
+	# the first car near the player's start
+	if player_spawn != Vector3.INF and not kerb.is_empty():
+		var best := -1
+		var best_d := INF
+		for i in kerb.size():
+			var d: float = (kerb[i].pos as Vector3).distance_to(player_spawn)
+			if d > 9.0 and d < best_d:
+				best_d = d
+				best = i
+		if best >= 0:
+			out.append(_spot(CARS[0], kerb[best], 0))
+			kerb.remove_at(best)
+	var plan := []
+	for id: String in CARS:
+		for k in 2:
+			plan.append(id)
+	if not out.is_empty():
+		plan.erase(CARS[0])
+	for id: String in plan:
+		var tries := 0
+		while tries < 400 and not kerb.is_empty():
+			tries += 1
+			var i := rng.randi_range(0, kerb.size() - 1)
+			var c: Dictionary = kerb[i]
+			if _far_enough(out, c.pos, CAR_GAP):
+				out.append(_spot(id, c, out.size()))
+				kerb.remove_at(i)
+				break
+	var dirt := _dirt_candidates(map, rng)
+	for id: String in OFFROAD:
+		for k in 2:
+			var tries := 0
+			while tries < 400 and not dirt.is_empty():
+				tries += 1
+				var i := rng.randi_range(0, dirt.size() - 1)
+				var c: Dictionary = dirt[i]
+				if _far_enough(out, c.pos, CAR_GAP * 1.5):
+					out.append(_spot(id, c, out.size()))
+					dirt.remove_at(i)
+					break
+	return out
+
+
+static func _spot(id: String, c: Dictionary, n: int) -> Dictionary:
+	var colors: Array = VehicleCatalog.spec(id).colors
+	return {"id": id, "pos": c.pos, "yaw": c.yaw, "color": colors[(n * 7 + 3) % colors.size()]}
+
+
+static func _far_enough(out: Array, p: Vector3, gap: float) -> bool:
+	for o in out:
+		if (o.pos as Vector3).distance_to(p) < gap:
+			return false
+	return true
+
+
+## Points at the right-hand kerb of town streets, every 7 m.
+static func _kerb_candidates(map: MapData, rng: RandomNumberGenerator) -> Array:
+	var out := []
+	for road in map.roads:
+		if road["class"] not in ["minor", "major", "unknown"] or float(road.width) < 5.0:
+			continue
+		var pts: PackedVector3Array = road.points
+		for i in pts.size() - 1:
+			var a := Vector2(pts[i].x, pts[i].z)
+			var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+			var seg := a.distance_to(b)
+			if seg < 9.0:
+				continue
+			var d := (b - a) / seg
+			var right := Vector2(-d.y, d.x)
+			var off: float = float(road.width) * 0.5 - 1.15
+			var t := 4.5 + rng.randf() * 3.0
+			while t < seg - 4.5:
+				var c := a + d * t + right * off
+				t += 7.0
+				if _car_fits(map, c, d, int(road.id)):
+					var y := map.height_at(c.x, c.y)
+					out.append({"pos": Vector3(c.x, y, c.y), "yaw": atan2(-d.x, -d.y)})
+	return out
+
+
+static func _car_fits(map: MapData, c: Vector2, d: Vector2, road_id: int) -> bool:
+	if not map.contains(c, 30.0) or map.on_dev_island(c, 0.25) or map.near_bridge(c, 6.0) or map.in_port(c, 6.0):
+		return false
+	if map.height_at(c.x, c.y) < map.sea_level + 1.5 or map.normal_at(c.x, c.y).y < 0.97:
+		return false
+	if not map.area_at(c).is_empty():
+		return false
+	# no junction: other roads well clear of the car
+	if map.road_clearance(c, false, road_id) < 1.5:
+		return false
+	var side := Vector2(-d.y, d.x)
+	for k in [-2.8, 0.0, 2.8]:
+		for s in [-1.1, 1.1]:
+			var q: Vector2 = c + d * float(k) + side * float(s)
+			if map.inside_building(q, 0.8):
+				return false
+	for w in map.alley_walls:
+		if Geometry2D.get_closest_point_to_segment(c, w.a, w.b).distance_to(c) < 3.5:
+			return false
+	for p in map.points:
+		if (p.pos as Vector2).distance_to(c) < 6.0:
+			return false
+	for t in map.trees:
+		var tp: Vector3 = t.pos
+		if Vector2(tp.x, tp.z).distance_to(c) < 3.2:
+			return false
+	return true
+
+
+## Open ground near (but off) the roads: town edge, beach tracks, the hills.
+static func _dirt_candidates(map: MapData, rng: RandomNumberGenerator) -> Array:
+	var out := []
+	for k in 6000:
+		var c := map.origin + Vector2(rng.randf() * map.size.x, rng.randf() * map.size.y)
+		if not map.contains(c, 40.0) or map.on_dev_island(c, 0.3) or map.near_bridge(c, 10.0) or map.in_port(c, 15.0):
+			continue
+		var y := map.height_at(c.x, c.y)
+		if y < map.sea_level + 1.5 or map.normal_at(c.x, c.y).y < 0.95:
+			continue
+		var rc := map.road_clearance(c)
+		if rc < 4.0 or rc > 35.0 or map.inside_building(c, 4.0) or not map.area_at(c).is_empty():
+			continue
+		var bad := false
+		for w in map.alley_walls:
+			if Geometry2D.get_closest_point_to_segment(c, w.a, w.b).distance_to(c) < 4.0:
+				bad = true
+				break
+		for t in map.trees:
+			var tp: Vector3 = t.pos
+			if not bad and Vector2(tp.x, tp.z).distance_to(c) < 3.5:
+				bad = true
+		if bad:
+			continue
+		out.append({"pos": Vector3(c.x, y, c.y), "yaw": rng.randf() * TAU})
+	return out
