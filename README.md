@@ -16,7 +16,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Space | Jump (hold for a full jump, tap for a hop). At a low wall: spinning vault (thin walls) or climb onto it (thick ones) |
 | C / Ctrl | Crouch (toggle). While running: roll |
 | Q | Roll |
-| Jump at a wall | Grab the ledge. A/D shimmy, W or Space climb up, S or C let go, S+Space kick off |
+| Jump at a wall | Under 2.5 m: climb straight up. Up to about 3.5 m: grab the ledge and hang; A/D shimmy, W or Space climb up, S or C let go, S+Space kick off |
 | Walk into a ladder | Climb it (W/S), Space jumps off |
 | In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air (then health drains) |
 | Right mouse (hold) | Fighting stance with fists: face the camera, strafe |
@@ -36,9 +36,12 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 
 GTA San Andreas layout in the top-right corner (`scripts/ui/game_hud.gd`): the equipped weapon
 (fists for now), health and armour bars, the O2 bar in the water, money in Cape Verdean
-escudos written the local way (`00017438$00`, the cifrão is the decimal separator) and the
-wanted stars. Text is Pricedown when your own copy is in `assets/fonts/` (`Pricedown Bl.otf` as
-Typodermic ships it; the font is not in the repo, see CREDITS.md), otherwise a heavy system font (`scripts/ui/hud_font.gd`). Armour absorbs damage first,
+escudos written the local way (`00017438$00`, the cifrão is the decimal separator; the digits
+roll like an odometer and leading zeros are dimmed) and the wanted stars. In a vehicle a
+speedometer sits next to the minimap. Text is Pricedown when your own copy is in
+`assets/fonts/` (`Pricedown Bl.otf` as Typodermic ships it), else Pixeldown
+(`pixeldown.ttf`), else a heavy system font (`scripts/ui/hud_font.gd`). Neither font is in
+the repo, see CREDITS.md. Armour absorbs damage first,
 except drowning and falls. At zero health: WASTED (the picture drains to grey, the camera
 rises and sways), then you wake up outside the hospital without $100. The dev menu's Cheats
 tab sets money, wanted level, health and armour.
@@ -52,7 +55,11 @@ draw calls, triangles, position, speed, state, neighbourhood.
 The map is built from real map exports in two steps. Only rerun them when the map data or the
 builders change; the results are saved in the project.
 
-1. **Convert** (Python) reads `~/Desktop/sal-maps/*.zip` and writes `data/espargos/`:
+1. **Convert** (Python) reads the topo exports listed in `DEFAULT_TOPOS` (`~/Desktop/sal-maps/`)
+   and writes `data/espargos/`. The export tool stops at about 1 km², so the town comes in
+   several exports: the first is the reference, each further one is aligned to it on the
+   buildings they share, its duplicates are dropped and the heightmaps are joined. Ground no
+   export covers gets rolling relief (made up, so it is never flat). The converter writes
    heightmap, building footprints with heights, road centrelines with width/class/sidewalk flag,
    tree positions, green areas, plus `debug_layout.png` to eyeball the result.
    ```
@@ -174,8 +181,9 @@ so they stay up to date. Teleport pads link the islands and town.
 - **Zoo** (`zoo_builder.gd`): every vegetation variant, one character per animation clip, every
   material, houses of 1 to 5 storeys, walls, boats, port props and antennas. It also has an
   aquarium and three lighting booths.
-- **Museum** (`museum_builder.gd`): a 1:60 scale model of the whole map (terrain, every
-  building, roads, sea), plus live exhibits: the
+- **Museum** (`museum_builder.gd`): a scale model of the whole map (terrain, every
+  building, roads, rippling sea, a rim round the table; 1:60, or smaller once the map outgrows
+  the room), plus live exhibits: the
   player's body, a bobbing boat, a fish tank, the alley-wall rule and culling.
 
 Boards carry a short 3D title and a one-line caption; the exhibits do the explaining. The bake

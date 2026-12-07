@@ -212,6 +212,31 @@ def summit_wall(roads, peak, h_at, log):
     s = 1.0 if side.sum() >= 0 else -1.0
     line = xz + N * off * s
     # stop short of the summit buildings and the road's start
-    pts = [[round(float(x), 3), round(float(z), 3), round(float(h_at(x, z)), 3)] for x, z in line[2:-3]]
-    log(f"summit wall: {len(pts)} points along road {best['id']} ({'left' if s > 0 else 'right'} side)")
-    return [{"type": "summit", "points": pts, "height": SUMMIT_WALL_HEIGHT, "road": best["id"]}]
+    # never on a road: at hairpins the offset line cuts across this road's other leg, and other
+    # roads cross or run close; those points are dropped and the wall is split into pieces there
+    line = line[2:-3]
+    ok = np.ones(len(line), bool)
+    for r in roads:
+        R_ = np.array(r["points"])[:, [0, 2]]
+        if len(R_) < 2:
+            continue
+        # (the wall sits SUMMIT_WALL_OFFSET off its own road, so keep the margin under that)
+        clear = r["width"] / 2 + r.get("sidewalk_width", 0.0) + min(0.6, SUMMIT_WALL_OFFSET * 0.7)
+        a_, b_ = R_[:-1], R_[1:]
+        ab = b_ - a_
+        t = np.clip(((line[:, None, :] - a_[None]) * ab[None]).sum(-1) / np.maximum((ab ** 2).sum(-1), 1e-9)[None], 0, 1)
+        d = np.linalg.norm(line[:, None, :] - (a_[None] + t[..., None] * ab[None]), axis=-1).min(1)
+        ok &= d >= clear
+    walls, run = [], []
+    for q, good in zip(line, ok):
+        if good:
+            run.append([round(float(q[0]), 3), round(float(q[1]), 3), round(float(h_at(*q)), 3)])
+        else:
+            if len(run) >= 3:
+                walls.append(run)
+            run = []
+    if len(run) >= 3:
+        walls.append(run)
+    log(f"summit wall: {sum(len(w) for w in walls)} points in {len(walls)} pieces along road {best['id']} "
+        f"({'left' if s > 0 else 'right'} side), {int((~ok).sum())} points dropped off roads")
+    return [{"type": "summit", "points": w, "height": SUMMIT_WALL_HEIGHT, "road": best["id"]} for w in walls]

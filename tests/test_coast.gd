@@ -1,6 +1,6 @@
 extends SceneTree
 ## Headless checks for the coast: walking into the sea from the beaches ends up swimming,
-## the port jetties are walkable (and their railings hold), the quay edge stops the player,
+## the port jetties are walkable (and their railings hold), running off the quay ends up swimming,
 ## and the HUD knows the ring road and the port.
 ##   godot --headless --script res://tests/test_coast.gd
 ## Exits with code 0 when all checks pass, 1 otherwise.
@@ -58,13 +58,15 @@ func _run() -> void:
 		await _walk(T, 2.0, false)
 		_check(player.global_position.y > H - 0.6, "jetty at %+.0f m: railing keeps the player on the deck" % ju)
 
-	# 3. quay edge between the jetties stops the player
+	# 3. the quay between the jetties has no railing (like GTA): running off it drops the player
+	# into the sea, swimming at the surface
 	var mid_u: float = (PortBuilder.JETTIES[0] + PortBuilder.JETTIES[1]) * 0.5
 	var pq: Vector2 = map.port.quay_mid + T * mid_u - N * 4.0
 	player.teleport(Vector3(pq.x, H + 0.5, pq.y), 0.0)
 	await _frames(20)
 	await _walk(N, 4.0, true)
-	_check(player.global_position.y > H - 0.6, "quay edge stops the player (y=%.2f, quay %.2f)" % [player.global_position.y, H])
+	_check(player.state == Player.State.SWIM and player.global_position.y > map.sea_level - player.float_depth - 0.3,
+		"running off the quay lands in the sea, swimming (y=%.2f, state %s)" % [player.global_position.y, Player.State.keys()[player.state]])
 
 	# 4. location names
 	var info: LocationInfo = main.find_children("LocationInfo", "LocationInfo", true, false)[0]

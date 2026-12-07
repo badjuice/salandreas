@@ -221,6 +221,8 @@ static func _extrude(mb: MeshBuilder, mat: Material, prof: PackedVector2Array, x
 		var b := prof[(i + 1) % n]
 		area += a.x * b.y - b.x * a.y
 	var tris := Geometry2D.triangulate_polygon(prof)
+	if tris.is_empty():
+		push_warning("vehicle profile does not triangulate (self-intersecting?): %s" % prof)
 	var cm := cap_mat if cap_mat else mat
 	for k in range(0, tris.size(), 3):
 		var a := prof[tris[k]]
@@ -531,7 +533,7 @@ static func _hilo(mb: MeshBuilder, mats: Dictionary, spec: Dictionary) -> Dictio
 	var r: float = spec.radius
 	var axles: Array = spec.axles
 	var lo := _arched(-2.66, 2.62, 0.5, axles, r + 0.09, r,
-		[Vector2(2.68, 0.95), Vector2(2.58, 1.08), Vector2(1.05, 1.2), Vector2(-1.32, 1.2), Vector2(-1.36, 0.86), Vector2(-2.66, 0.86)])
+		[Vector2(2.68, 0.95), Vector2(2.58, 1.08), Vector2(1.05, 1.2), Vector2(-1.32, 1.2), Vector2(-1.36, 0.94), Vector2(-2.66, 0.94)])
 	_extrude(mb, mats.paint, lo, -hw, hw)
 	var gh := PackedVector2Array([Vector2(-1.3, 1.2), Vector2(1.05, 1.2), Vector2(0.22, 1.8), Vector2(-1.2, 1.82)])
 	_greenhouse(mb, mats, gh, hw - 0.07, {1: mats.glass, 2: mats.paint, 3: mats.glass}, [-0.17])

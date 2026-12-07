@@ -1,5 +1,11 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://shaders/model_water.gdshader" id="1_joe37"]
 
 [resource]
-albedo_color = Color(0.15, 0.55, 0.78, 1)
-roughness = 0.05
+render_priority = 0
+shader = ExtResource("1_joe37")
+shader_parameter/shallow = null
+shader_parameter/deep = null
+shader_parameter/ripple_scale = null
+shader_parameter/speed = null

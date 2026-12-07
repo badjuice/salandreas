@@ -133,7 +133,7 @@ func _run() -> void:
 	await _frames(3)
 	player.use_input = false
 	_check(player.state == Player.State.KICK, "F in the stance: kick")
-	await _frames(60)
+	await _frames(80)
 	_check(player.state == Player.State.GROUND, "kick finishes")
 	var before := player.global_position
 	player.move_input = Vector2(1, 0)

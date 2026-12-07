@@ -110,7 +110,7 @@ static func build(map: MapData, mats: Dictionary) -> Array:
 				nb += 1
 	# a few boats at anchor off the port
 	for k in 3:
-		var p: Vector2 = at.call(rng.randf_range(-half, half), JETTY_LEN + 10.0 + rng.randf_range(0, 14))
+		var p: Vector2 = at.call(rng.randf_range(-half + 9.0, half - 9.0), JETTY_LEN + 10.0 + rng.randf_range(0, 14))
 		_float_boat(boats, meshes[nb % meshes.size()], p, rng.randf() * TAU, nb)
 		nb += 1
 
@@ -137,9 +137,13 @@ static func build(map: MapData, mats: Dictionary) -> Array:
 	LandmarkBuilder._sign(ctx, door + N * 0.03, H + 4.15, N, "ESTALEIRO", "port", 48, 0.01, 5.0, 90.0)
 	var slip0: Vector2 = at.call(YARD_U + 4.0, 0.0)
 	_slipway(mb, mats, slip0, N, T, H, port.depth)
-	for k in 3:
-		var p: Vector2 = at.call(YARD_U - 8.0 + k * 4.2 + (4.0 if k == 2 else 0.0), -port.apron * 0.38)
-		var yaw := _yaw(N) + rng.randf_range(-0.1, 0.1)
+	# boats hauled out on cradles: lined up along the quay, in front of the shed and clear of the
+	# slipway (they used to stand half inside the shed)
+	var shed_front: float = -float(port.apron) + 6.5 + 4.0
+	var yard_v: float = shed_front * 0.5
+	for k in 2:
+		var p: Vector2 = at.call(YARD_U - 6.5 + k * 6.8, yard_v)
+		var yaw := _yaw(T) + rng.randf_range(-0.05, 0.05)
 		_cradle_boat(root, mb, mats, meshes[(k + 2) % meshes.size()], p, H, yaw)
 	for k in 9:
 		var p: Vector2 = at.call(rng.randf_range(20.0, half - 3.0), rng.randf_range(-port.apron + 4.0, -3.0))
@@ -230,6 +234,9 @@ static func _slipway(mb: MeshBuilder, mats: Dictionary, p0: Vector2, N: Vector2,
 	var n := Vector3(N.x, (H - lo) / L, N.y).normalized()
 	mb.add_quad(mats.quay, Vector3(a.x, H + 0.04, a.y), Vector3(b.x, H + 0.04, b.y),
 		Vector3(b.x + N.x * L, lo, b.y + N.y * L), Vector3(a.x + N.x * L, lo, a.y + N.y * L), n)
+	# walkable: up the ramp out of the water
+	mb.add_collision_quad(Vector3(a.x, H + 0.04, a.y), Vector3(b.x, H + 0.04, b.y),
+		Vector3(b.x + N.x * L, lo, b.y + N.y * L), Vector3(a.x + N.x * L, lo, a.y + N.y * L))
 	for e: Vector2 in [a, b]:
 		var s := (e - p0).normalized()
 		mb.add_quad(mats.quay_wall, Vector3(e.x, H + 0.04, e.y), Vector3(e.x + N.x * L, lo, e.y + N.y * L),
@@ -260,6 +267,7 @@ static func _float_boat(parent: Node3D, mesh: Mesh, p: Vector2, yaw: float, k: i
 	mi.name = "Mesh"
 	mi.mesh = mesh
 	node.add_child(mi)
+	node.add_child(boat_body(true))
 	parent.add_child(node)
 
 
@@ -269,11 +277,40 @@ static func _cradle_boat(root: Node3D, mb: MeshBuilder, mats: Dictionary, mesh: 
 	mi.mesh = mesh
 	mi.position = Vector3(p.x, H + 0.55, p.y)
 	mi.rotation = Vector3(0, yaw, 0.04)
+	mi.add_child(boat_body(false))
 	root.add_child(mi)
 	var fwd := Vector2(-sin(yaw), -cos(yaw))
 	for s: float in [-1.6, 0.0, 1.6]:
 		var c := p + fwd * s
 		LandmarkBuilder._box(mb, mats.pile, Vector3(c.x, H, c.y), Vector3(1.6, 0.55, 0.3), Vector2(fwd.y, -fwd.x), true)
+
+
+## Collision for boat_mesh: floor boards, both sides, transom and a bow block, so the boat can be
+## stood in and climbed into from the water (its gunwale is a ledge). Floating boats get an
+## AnimatableBody3D that follows the bobbing.
+static func boat_body(moving: bool) -> CollisionObject3D:
+	var body: CollisionObject3D = AnimatableBody3D.new() if moving else StaticBody3D.new()
+	body.name = "Collision"
+	if body is AnimatableBody3D:
+		(body as AnimatableBody3D).sync_to_physics = false
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var parts := [
+		[Vector3(0, 0.22, 0.4), Vector3(1.35, 0.2, 4.6), 0.0],         # floor and keel
+		[Vector3(0.86, 0.5, 0.3), Vector3(0.1, 0.72, 4.8), 0.06],       # starboard side
+		[Vector3(-0.86, 0.5, 0.3), Vector3(0.1, 0.72, 4.8), -0.06],     # port side
+		[Vector3(0, 0.5, 2.95), Vector3(1.6, 0.72, 0.1), 0.0],          # transom
+		[Vector3(0, 0.55, -2.4), Vector3(0.9, 0.9, 1.1), 0.0],          # bow
+	]
+	for part: Array in parts:
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = part[1]
+		cs.shape = bx
+		cs.position = part[0]
+		cs.rotation.z = part[2]
+		body.add_child(cs)
+	return body
 
 
 ## Open fishing boat (~6 m): coloured hull with a contrasting gunwale band, white inside,

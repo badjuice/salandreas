@@ -1,20 +1,27 @@
 class_name LocationHud
 extends VBoxContainer
 ## GTA-style text in the bottom-right corner, in Pricedown: the vehicle name when getting in
-## (GTA SA/V), the street name (small) and the neighbourhood (big). Each shows when it
-## changes, then fades out.
+## (GTA SA/V), the street name (small) and the neighbourhood (big). Each line shows only when
+## its own value changes (to something new, held for a moment: no flicker at junctions and
+## borders, nothing when stepping off a street and back), then fades out.
 
 const SHOW_TIME := 4.0
 const FADE_TIME := 1.0
+const SETTLE := 1.0           # a new street / zone must hold this long before it shows
 
 @export var player_path: NodePath
 @export var info_path: NodePath
 
 var player: Node3D
 var info: LocationInfo
-var _street := ""
+var _street := ""            # last shown
 var _zone := ""
-var _timer := 0.0
+var _cand_street := ""       # candidates waiting to settle
+var _cand_zone := ""
+var _street_hold := 0.0
+var _zone_hold := 0.0
+var _street_timer := 0.0
+var _zone_timer := 0.0
 var _poll := 0.0
 var _street_label: Label
 var _zone_label: Label
@@ -49,21 +56,35 @@ func _process(delta: float) -> void:
 		return
 	_poll -= delta
 	if _poll <= 0.0:
+		var dt := 0.3 - _poll
 		_poll = 0.3
 		var p := Vector2(player.global_position.x, player.global_position.z)
 		var street := info.street_at(p)
 		var zone := info.zone_at(p)
-		if zone != _zone or (street != _street and street != ""):
-			_street_label.text = street
-			_zone_label.text = zone
-			_timer = SHOW_TIME
-		_street = street
-		_zone = zone
-	_timer -= delta
+		# street: blanks (between roads, off-road) never count as a change
+		if street != "" and street != _street:
+			_street_hold = _street_hold + dt if street == _cand_street else 0.0
+			_cand_street = street
+			if _street_hold >= SETTLE or _street == "":
+				_street = street
+				_street_label.text = street
+				_street_timer = SHOW_TIME
+		else:
+			_street_hold = 0.0
+		if zone != "" and zone != _zone:
+			_zone_hold = _zone_hold + dt if zone == _cand_zone else 0.0
+			_cand_zone = zone
+			if _zone_hold >= SETTLE or _zone == "":
+				_zone = zone
+				_zone_label.text = zone
+				_zone_timer = SHOW_TIME
+		else:
+			_zone_hold = 0.0
+	_street_timer -= delta
+	_zone_timer -= delta
 	_vehicle_timer -= delta
-	var a := _fade(_timer)
-	_street_label.modulate.a = a
-	_zone_label.modulate.a = a
+	_street_label.modulate.a = _fade(_street_timer)
+	_zone_label.modulate.a = _fade(_zone_timer)
 	_vehicle_label.modulate.a = _fade(_vehicle_timer)
 
 

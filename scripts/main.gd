@@ -60,6 +60,10 @@ func _ready() -> void:
 	stats_panel.name = "Stats"
 	stats_panel.setup(player, world.get_node_or_null("LocationInfo"))
 	$HUD.add_child(stats_panel)
+	var speedo := Speedometer.new()
+	speedo.name = "Speedometer"
+	speedo.setup(player)
+	$HUD.add_child(speedo)
 	wasted = WastedScreen.new()
 	wasted.name = "Wasted"
 	$HUD.add_child(wasted)

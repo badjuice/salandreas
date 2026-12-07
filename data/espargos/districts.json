@@ -1,85 +1,166 @@
 {
  "districts": [
   {
-   "name": "Fontona",
+   "name": "Murdeira",
    "real": true,
    "centroid": [
-    334.3,
-    181.7
+    -601.5,
+    384.4
    ],
-   "area": 96656
+   "area": 109572
   },
   {
-   "name": "Hortelã de Cima",
+   "name": "Pedra de Lume",
    "real": true,
    "centroid": [
-    -254.3,
-    -345.8
+    795.9,
+    157.8
    ],
-   "area": 106480
+   "area": 112676
   },
   {
-   "name": "Bairro Novo II",
+   "name": "Alta Santa Cruz",
    "real": true,
    "centroid": [
-    16.7,
-    -50.0
+    -365.0,
+    -248.5
    ],
-   "area": 82356
-  },
-  {
-   "name": "Preguiça",
-   "real": true,
-   "centroid": [
-    -281.4,
-    123.3
-   ],
-   "area": 92556
+   "area": 105548
   },
   {
    "name": "Monte Curral",
    "real": true,
    "centroid": [
-    -332.0,
-    -115.2
+    -55.0,
+    -252.0
    ],
-   "area": 94064
-  },
-  {
-   "name": "Ponta Preta",
-   "real": true,
-   "centroid": [
-    96.8,
-    324.4
-   ],
-   "area": 79360
+   "area": 105740
   },
   {
    "name": "Chã Matia",
    "real": true,
    "centroid": [
-    189.0,
-    -326.7
+    509.6,
+    -343.8
    ],
-   "area": 101752
+   "area": 100032
   },
   {
-   "name": "Chã de Fraqueza",
+   "name": "Hortelã de Cima",
    "real": true,
    "centroid": [
-    286.7,
-    -75.9
+    179.5,
+    -342.1
    ],
-   "area": 85328
+   "area": 98804
+  },
+  {
+   "name": "Bairro Novo II",
+   "real": true,
+   "centroid": [
+    557.4,
+    -76.6
+   ],
+   "area": 89928
+  },
+  {
+   "name": "Alto Santa Cruz",
+   "real": true,
+   "centroid": [
+    -645.3,
+    -354.6
+   ],
+   "area": 113756
+  },
+  {
+   "name": "Ponta Preta",
+   "real": true,
+   "centroid": [
+    3.3,
+    454.2
+   ],
+   "area": 117448
+  },
+  {
+   "name": "Alto São João",
+   "real": true,
+   "centroid": [
+    357.7,
+    348.4
+   ],
+   "area": 90292
   },
   {
    "name": "Bairro Novo I",
    "real": true,
    "centroid": [
-    -191.8,
-    308.7
+    -3.6,
+    172.6
    ],
-   "area": 100268
+   "area": 79024
+  },
+  {
+   "name": "Bairro Novo I & II",
+   "real": true,
+   "centroid": [
+    -308.5,
+    290.0
+   ],
+   "area": 81140
+  },
+  {
+   "name": "Fontona",
+   "real": true,
+   "centroid": [
+    416.9,
+    157.6
+   ],
+   "area": 82568
+  },
+  {
+   "name": "Terra Boa",
+   "real": true,
+   "centroid": [
+    -712.4,
+    -61.7
+   ],
+   "area": 94704
+  },
+  {
+   "name": "Preguiça",
+   "real": true,
+   "centroid": [
+    -235.1,
+    11.5
+   ],
+   "area": 86248
+  },
+  {
+   "name": "Chã de Fraqueza",
+   "real": true,
+   "centroid": [
+    788.1,
+    -195.6
+   ],
+   "area": 85336
+  },
+  {
+   "name": "Zona Industrial",
+   "real": true,
+   "centroid": [
+    186.3,
+    7.6
+   ],
+   "area": 81636
+  },
+  {
+   "name": "África 70",
+   "real": true,
+   "centroid": [
+    -625.2,
+    143.9
+   ],
+   "area": 79988
   }
  ],
  "spots": [
@@ -87,8 +168,17 @@
    "name": "Estádio Marcelo Leitão",
    "kind": "stadium",
    "pos": [
-    9.94,
-    310.06
+    378.11,
+    224.12
+   ],
+   "radius": 60.0
+  },
+  {
+   "name": "Praça Abílio Duarte",
+   "kind": "plaza",
+   "pos": [
+    -431.4,
+    221.65
    ],
    "radius": 60.0
   },
@@ -96,80 +186,161 @@
    "name": "Campo do Bairro",
    "kind": "pitch",
    "pos": [
-    -2.68,
-    311.0
+    365.49,
+    225.06
    ],
    "radius": 60.0
   },
   {
-   "name": "Largo do Mercado",
+   "name": "Praça 19. Septembro",
    "kind": "plaza",
    "pos": [
-    -75.87,
-    -343.5
+    -322.13,
+    72.56
    ],
-   "radius": 25.8
+   "radius": 27.6
   },
   {
-   "name": "Praça da Morabeza",
+   "name": "Pracinha de Quebrad",
    "kind": "plaza",
    "pos": [
-    -41.1,
-    -331.14
+    -352.13,
+    -222.48
    ],
-   "radius": 21.7
-  },
-  {
-   "name": "Largo da Igreja Velha",
-   "kind": "plaza",
-   "pos": [
-    -89.67,
-    -50.71
-   ],
-   "radius": 14.9
-  },
-  {
-   "name": "Praça dos Pescadores",
-   "kind": "plaza",
-   "pos": [
-    -240.22,
-    39.17
-   ],
-   "radius": 17.7
-  },
-  {
-   "name": "Largo do Coreto",
-   "kind": "plaza",
-   "pos": [
-    -34.28,
-    -118.87
-   ],
-   "radius": 39.7
-  },
-  {
-   "name": "Praça 5 de Julho",
-   "kind": "plaza",
-   "pos": [
-    -127.88,
-    136.94
-   ],
-   "radius": 12.4
+   "radius": 29.4
   },
   {
    "name": "Polidesportivo da Juventude",
    "kind": "pitch",
    "pos": [
-    -285.52,
-    397.66
+    -525.78,
+    161.3
    ],
-   "radius": 39.8
+   "radius": 27.6
+  },
+  {
+   "name": "Largo do Mercado",
+   "kind": "plaza",
+   "pos": [
+    -410.93,
+    128.25
+   ],
+   "radius": 19.5
+  },
+  {
+   "name": "Largo Nho Djunga",
+   "kind": "plaza",
+   "pos": [
+    -398.29,
+    -264.9
+   ],
+   "radius": 42.9
+  },
+  {
+   "name": "Paços do Concelho",
+   "kind": "plaza",
+   "pos": [
+    -311.28,
+    197.47
+   ],
+   "radius": 45.6
+  },
+  {
+   "name": "Polivalente",
+   "kind": "pitch",
+   "pos": [
+    -181.09,
+    240.38
+   ],
+   "radius": 26.5
+  },
+  {
+   "name": "Largo do Mercado",
+   "kind": "plaza",
+   "pos": [
+    -466.37,
+    98.23
+   ],
+   "radius": 17.4
+  },
+  {
+   "name": "Praça da Morabeza",
+   "kind": "plaza",
+   "pos": [
+    -361.43,
+    -29.16
+   ],
+   "radius": 14.3
+  },
+  {
+   "name": "Largo da Igreja Velha",
+   "kind": "plaza",
+   "pos": [
+    -84.76,
+    75.11
+   ],
+   "radius": 21.0
+  },
+  {
+   "name": "Praça dos Pescadores",
+   "kind": "plaza",
+   "pos": [
+    -96.62,
+    86.77
+   ],
+   "radius": 26.6
+  },
+  {
+   "name": "Largo do Coreto",
+   "kind": "plaza",
+   "pos": [
+    -140.57,
+    79.39
+   ],
+   "radius": 31.3
+  },
+  {
+   "name": "Praça 5 de Julho",
+   "kind": "plaza",
+   "pos": [
+    292.0,
+    -429.4
+   ],
+   "radius": 25.8
+  },
+  {
+   "name": "Largo das Salinas",
+   "kind": "plaza",
+   "pos": [
+    326.77,
+    -417.06
+   ],
+   "radius": 21.7
+  },
+  {
+   "name": "Praça do Sol",
+   "kind": "plaza",
+   "pos": [
+    278.33,
+    -136.6
+   ],
+   "radius": 14.9
+  },
+  {
+   "name": "Campo da Areia",
+   "kind": "pitch",
+   "pos": [
+    17.92,
+    319.89
+   ],
+   "radius": 41.0
   },
   {
    "name": "Piscina Municipal",
    "kind": "pool",
    "pos": [
-    -319.66,
-    338.45
+    48.53,
+    252.66
    ],
    "radius": 17.6
   },
@@ -177,8 +348,8 @@
    "name": "Piscina do Hotel Morabeza",
    "kind": "pool",
    "pos": [
-    -315.9,
-    354.12
+    52.29,
+    268.33
    ],
    "radius": 7.7
   }

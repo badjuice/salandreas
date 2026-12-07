@@ -43,6 +43,13 @@ func _ready() -> void:
 	camera.cull_mask &= ~MINIMAP_LAYER
 	if target is CollisionObject3D:
 		arm.add_excluded_object(target.get_rid())
+	# a sphere instead of a thin ray (never slips under the ground at grazing angles), and it
+	# stops at vehicles and props too, not only the world: never under or inside a car
+	var sp := SphereShape3D.new()
+	sp.radius = 0.3
+	arm.shape = sp
+	arm.margin = 0.1
+	arm.collision_mask = 1 | 4 | 8
 	global_position = target.global_position + Vector3.UP * height
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -110,9 +117,12 @@ func snap_behind(target_yaw: float) -> void:
 func set_vehicle(v: Vehicle) -> void:
 	if _foot.is_empty():
 		_foot = {"distance": distance, "height": height}
+	if vehicle and is_instance_valid(vehicle):
+		arm.remove_excluded_object(vehicle.get_rid())
 	vehicle = v
 	_idle = 2.0
 	if v:
+		arm.add_excluded_object(v.get_rid())    # not the car we sit in
 		var cam: Array = v.spec.get("cam", [6.0, 2.0])
 		distance = cam[0]
 		height = float(cam[1]) - v.to_local(v.seat().global_position).y

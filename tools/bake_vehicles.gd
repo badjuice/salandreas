@@ -31,7 +31,7 @@ func _materials() -> Dictionary:
 	m.paint = _std("veh_paint", Color.WHITE, 0.35, 0.25)
 	m.paint.clearcoat_enabled = true
 	m.paint.clearcoat = 0.6
-	m.glass = _std("veh_glass", Color(0.30, 0.38, 0.44, 0.32), 0.05, 0.3)
+	m.glass = _std("veh_glass", Color(0.22, 0.29, 0.34, 0.55), 0.05, 0.3)
 	m.glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.glass.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.tyre = _std("veh_tyre", Color(0.07, 0.07, 0.075), 0.92, 0.0)
@@ -57,6 +57,9 @@ func _materials() -> Dictionary:
 	m.frame = _std("veh_frame", Color(0.95, 0.40, 0.03), 0.4, 0.3)
 	m.fork = _std("veh_fork", Color(0.85, 0.55, 0.12), 0.25, 0.9)
 	m.white = _std("veh_white", Color(0.94, 0.94, 0.94), 0.45, 0.0)
+	# double-sided: no hole where a face ends up pointing inwards (cheap, only 12 vehicles)
+	for k: String in ["paint", "trim", "interior", "deck", "seat", "frame", "white", "chrome", "rim", "tyre"]:
+		(m[k] as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 	# save again now that glass, paint and lights are set up
 	for k in m:
 		ResourceSaver.save(m[k], (m[k] as Resource).resource_path)

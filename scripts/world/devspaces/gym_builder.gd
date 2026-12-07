@@ -46,7 +46,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	var jog_jump := P.jog_speed * air
 	var reach := P.jump_height + P.grab_max
 	var nums := {"jump_h": P.jump_height, "sprint_jump": sprint_jump, "jog_jump": jog_jump, "reach": reach,
-		"vault_min": P.vault_min, "vault_max": P.vault_max, "vault_thick": P.vault_max_thickness,
+		"vault_min": P.vault_min, "vault_max": P.vault_max, "climb_max": P.climb_max, "vault_thick": P.vault_max_thickness,
 		"crouch_h": P.crouch_height, "stand_h": P.stand_height, "slope": 50.0, "swim_depth": P.swim_depth,
 		"grab_min": P.grab_min, "grab_max": P.grab_max, "radius": P.radius}
 	P.free()
@@ -58,6 +58,10 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	var vrow := -half.y + 4.0
 	var u := u0
 	var gaps := [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+	# always end with one gap nobody makes (red), whatever the tuning
+	var too_far := ceilf(sprint_jump + nums.radius + 0.5)
+	if too_far > gaps[-1]:
+		gaps.append(too_far)
 	for i in gaps.size() + 1:
 		var base: Vector3 = at.call(u + 1.0, vrow)
 		LandmarkBuilder._box(mb, mats.dev_grey, base, Vector3(2.0, 1.0, 3.0), Vector2.RIGHT, true)
@@ -82,7 +86,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		var what := ""
 		if h < nums.vault_min:
 			what = "step" if h <= 0.3 else "jump"
-		elif h <= nums.vault_max:
+		elif h <= nums.climb_max:
 			what = "climb"
 		elif h <= reach:
 			col = C_ORANGE
@@ -104,14 +108,14 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	vrow = -half.y + 21.0
 	u = u0
 	for wh: float in [0.5, 0.75, 1.0, 1.25, 1.5, 2.6, 3.7]:
-		var col := C_GREEN if wh <= nums.vault_max else (C_ORANGE if wh <= reach else C_RED)
+		var col := C_GREEN if wh <= nums.climb_max else (C_ORANGE if wh <= reach else C_RED)
 		var base: Vector3 = at.call(u + 1.5, vrow)
 		LandmarkBuilder._box(mb, mats[col], base, Vector3(3.0, wh, 0.3), Vector2.RIGHT, true)
-		var txt := "%.2f m\n%s" % [wh, "vault" if wh <= nums.vault_max else ("grab" if wh <= reach else "alley wall")]
+		var txt := "%.2f m\n%s" % [wh, "vault" if wh <= nums.vault_max else ("climb over" if wh <= nums.climb_max else ("grab" if wh <= reach else "alley wall"))]
 		DevKit.label(labels, base + Vector3(0, wh + 0.5, 0.3), txt, 44, 0.006, 0.0, false)
 		if wh <= 1.5:
 			_case(cases, "vault_%.2f" % wh, base + Vector3(0, 0, 2.5), Vector2(0, -1), "vault",
-				{"height": wh, "beyond_v": base.z - 1.0, "expect": wh <= nums.vault_max})
+				{"height": wh, "beyond_v": base.z - 1.0, "expect": wh <= nums.climb_max})
 		u += 4.0
 	DevKit.plaque(mb, labels, mats, at.call(u + 1.0, vrow), Vector2(0, 1), "VAULT", "Run at it, press Space", 3.0, 1.1)
 

@@ -1,7 +1,7 @@
 class_name MuseumBuilder
 extends RefCounted
 ## The museum islet: things to look at, with one-line captions.
-## A 1:60 scale model of Espargos (terrain, buildings, roads, sea) and live exhibits: the
+## A scale model of Espargos (terrain, buildings, roads, sea) and live exhibits: the
 ## player's body, a bobbing boat, a fish tank, the alley-wall rule and culling.
 
 const MODEL_SCALE := 1.0 / 60.0
@@ -29,11 +29,15 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		return Vector3(c.x + u, y, c.y + v)
 	var north := Vector2(0, -1)
 
-	# --- the town at 1:60 -------------------------------------------------------------------------
-	_model(mb, labels, mats, map, at.call(0.0, -half.y + 14.0))
-
 	# --- live exhibits --------------------------------------------------------------------------
 	var vrow := 8.0
+
+	# --- the town model: as big as fits between the back wall and the exhibit row (1:60 at most;
+	# the map grew past what fits at 1:60 when the second export was merged in) -----------------
+	# (the exhibit plaques need 3 m of clear view in front of them: the table ends ~3.5 m short)
+	var room := Vector2(half.x * 2.0 - 6.0, half.y + vrow - 12.0)
+	var sc := minf(MODEL_SCALE, minf(room.x / map.size.x, room.y / map.size.y))
+	_model(mb, labels, mats, map, at.call(0.0, (-half.y + 2.0 + vrow - 9.0) * 0.5), sc)
 	_body_rules(mb, live, labels, mats, at.call(-half.x + 5.0, vrow), north)
 	_boat(mb, live, labels, mats, at.call(-half.x + 15.0, vrow), north)
 	_fish_column(mb, live, labels, mats, at.call(-half.x + 25.0, vrow), north)
@@ -162,15 +166,18 @@ static func _culling(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictiona
 	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, -4.0), face, "CULLING", "Walk away: posts vanish. The wall hides the balls.", 3.6, 1.2)
 
 
-## The whole map at 1:60 on a table: terrain (8 m grid, flat shaded), every building as a
+## The whole map on a table (1:60, or smaller if the room is too small): terrain (8 m grid, flat shaded), every building as a
 ## white block, roads as dark strips and the sea as a flat sheet. g: floor point under the
 ## table's centre.
-static func _model(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData, g: Vector3) -> void:
-	var s := MODEL_SCALE
+static func _model(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData, g: Vector3, s := MODEL_SCALE) -> void:
 	var mid := map.origin + map.size * 0.5
 	var w := map.size * s
 	var top := g.y + 0.8
 	LandmarkBuilder._box(mb, mats.dev_grey, g, Vector3(w.x + 1.0, 0.8, w.y + 1.0), Vector2.RIGHT, true)
+	# a low rim all round the table, so the sea has a shore to lap against and nobody walks in
+	for e: Array in [[Vector3(0, 0, -(w.y + 0.8) * 0.5), Vector3(w.x + 1.0, 0.25, 0.2)], [Vector3(0, 0, (w.y + 0.8) * 0.5), Vector3(w.x + 1.0, 0.25, 0.2)],
+			[Vector3(-(w.x + 0.8) * 0.5, 0, 0), Vector3(0.2, 0.25, w.y + 0.6)], [Vector3((w.x + 0.8) * 0.5, 0, 0), Vector3(0.2, 0.25, w.y + 0.6)]]:
+		LandmarkBuilder._box(mb, mats.dev_grey, g + e[0] + Vector3(0, 0.8, 0), e[1], Vector2.RIGHT, true)
 	var lo := map.sea_level - 8.0
 	var to_model := func(x: float, z: float, h: float) -> Vector3:
 		return Vector3(g.x + (x - mid.x) * s, top + 0.02 + (maxf(h, lo) - lo) * s * MODEL_VEX, g.z + (z - mid.y) * s)
@@ -240,7 +247,7 @@ static func _model(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData
 		for t in range(0, tri.size(), 3):
 			mb.add_tri(mats.dev_plinth, Vector3(mfp[tri[t]].x, y1, mfp[tri[t]].y), Vector3(mfp[tri[t + 1]].x, y1, mfp[tri[t + 1]].y),
 				Vector3(mfp[tri[t + 2]].x, y1, mfp[tri[t + 2]].y), Vector3.UP)
-	DevKit.label(labels, Vector3(g.x, top + 0.45, g.z + w.y * 0.5 + 0.75), "ESPARGOS  1:60", 64, 0.008)
+	DevKit.label(labels, Vector3(g.x, top + 0.45, g.z + w.y * 0.5 + 0.75), "ESPARGOS  1:%d" % roundi(1.0 / s), 64, 0.008)
 	_vehicle_pins(mb, labels, mats, map, to_model, Vector3(g.x + w.x * 0.5 + 0.6, top, g.z - w.y * 0.5 + 0.8))
 
 

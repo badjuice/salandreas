@@ -5,7 +5,8 @@ extends Control
 ##   weapon icon (left) and its name
 ##   health (red) and armour (white-grey) bars, O2 (light blue) only in water / a sinking car
 ##   money in green Pricedown, Cape Verdean escudos written the local way: 00017438$00
-##   (the cifrão is the decimal separator; cents are always 00), counting to the real value
+##   (the cifrão is the decimal separator; cents are always 00), on odometer reels that roll to
+##   the new value, the leading zeros dimmed (MoneyCounter)
 ##   wanted stars: gold when wanted, dim outlines at zero, flashing for 3 s after a change
 ## Bars flash white when hit; health blinks under 25 %.
 
@@ -25,10 +26,9 @@ const WEAPON_ICONS := {"fists": "res://assets/ui/weapon_fists.svg"}
 const WEAPON_NAMES := {"fists": "Fists"}
 
 var player: Player
-var _money_label: Label
+var _money: MoneyCounter
 var _weapon_label: Label
 var _icons := {}
-var _shown_money := 0.0
 var _flash := {"health": 0.0, "armor": 0.0}
 var _star_flash := 0.0
 var _t := 0.0
@@ -51,11 +51,11 @@ func _ready() -> void:
 	offset_top = 14.0
 	offset_bottom = 14.0 + 150.0
 	pivot_offset = Vector2(WIDTH, 0)
-	_money_label = HudFont.label(31, MONEY, 6)
-	_money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_money_label.position = Vector2(BAR_X - 30.0, 34.0)
-	_money_label.size = Vector2(WIDTH - BAR_X + 30.0, 36)
-	add_child(_money_label)
+	_money = MoneyCounter.new()
+	_money.color = MONEY
+	_money.position = Vector2(BAR_X - 30.0, 34.0)
+	_money.size = Vector2(WIDTH - BAR_X + 30.0, 38)
+	add_child(_money)
 	_weapon_label = HudFont.label(13, Color(0.95, 0.95, 0.95), 3)
 	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_weapon_label.position = Vector2(0, ICON + 1.0)
@@ -65,7 +65,7 @@ func _ready() -> void:
 		if ResourceLoader.exists(WEAPON_ICONS[id]):
 			_icons[id] = load(WEAPON_ICONS[id])
 	if player:
-		_shown_money = player.stats.money
+		_money.set_now(player.stats.money)
 		player.stats.health_changed.connect(func(_v: float, d: float) -> void:
 			if d < 0.0: _flash.health = 0.35)
 		player.stats.armor_changed.connect(func(_v: float) -> void: _flash.armor = 0.35)
@@ -77,10 +77,7 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	scale = Vector2.ONE * clampf(get_viewport_rect().size.y / DESIGN_HEIGHT, 0.6, 2.0)
-	var target := float(player.stats.money)
-	var step := maxf(absf(target - _shown_money) * 4.0, 300.0) * delta
-	_shown_money = move_toward(_shown_money, target, step)
-	_money_label.text = escudos(int(round(_shown_money)))
+	_money.target = player.stats.money
 	_weapon_label.text = WEAPON_NAMES.get(player.stats.weapon, player.stats.weapon.capitalize())
 	for k in _flash:
 		_flash[k] = maxf(0.0, _flash[k] - delta)

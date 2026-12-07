@@ -22,15 +22,20 @@ SEA_LEVEL = 0.0
 ROAD_NAME = "Avenida Marginal"
 ROAD_WIDTH = 10.0
 SHOULDER = 1.5
-LOOP_INSET = 40.0              # ring road centre, metres inside the square edge (average)
-LOOP_WOBBLE = ((9.0, 3), (5.0, 7), (3.0, 12))   # (amplitude m, waves per loop)
-SUPERELLIPSE_N = 7.0           # corner roundness of the loop (higher = squarer)
+LOOP_INSET = 32.0              # ring road centre, metres inside the square edge (average): the
+                               # wobble pushes headlands out over made-up ground and bays inland
+# (amplitude m, waves per loop): big bays and headlands down to small kinks, so the coast never
+# reads as a straight line (the user wants irregular, natural shapes)
+LOOP_WOBBLE = ((60.0, 2), (42.0, 3), (28.0, 5), (16.0, 8), (9.0, 13), (5.0, 21), (2.5, 34))
+SUPERELLIPSE_N = 4.0           # corner roundness of the loop (higher = squarer)
 LOOP_STEP = 4.0                # ring road vertex spacing (m)
 SMOOTH_WINDOW = 120.0          # ring road height smoothing along the loop (m)
 MAX_GRADE = 0.09               # ring road max slope
 ROAD_MIN_HEIGHT = SEA_LEVEL + 1.9
 BEACH_TOP = SEA_LEVEL + 1.4    # where the sand starts (top of the beach)
-PAD = 120.0                    # the heightmap is extended by this much on every side (sea bed)
+PAD = 240.0                    # the heightmap is extended by this much on every side (sea bed)
+RELIEF_AMP = 7.0               # made-up hills and dips where there is no real data (m)
+RELIEF_RAMP = 60.0             # they fade in over this distance from the real data (m)
 MIN_SEA_GAP = 50.0             # coastline stays this far inside the extended heightmap
 SEA_BED_DEPTH = 12.0           # sea bed depth far out (the water shader assumes this off the map)
 PROTECT_GAP = 12.0             # protected buildings keep this much room from the road edge
@@ -141,7 +146,53 @@ class Loop:
         return arr[i] * (1 - f) + arr[(i + 1) % self.n] * f
 
 
-def apply(hm_in, meta, buildings, roads, trees, landmarks, green, sidewalk_width, log):
+def value_noise(shape, cell, rng):
+    """Smooth random field in -1..1: random values on a coarse grid of `cell` samples, bicubic-ish
+    (smoothstep) interpolated."""
+    rows, cols = shape
+    gr, gc = rows // cell + 3, cols // cell + 3
+    g = rng.uniform(-1.0, 1.0, (gr, gc))
+    r = np.arange(rows) / cell
+    c = np.arange(cols) / cell
+    r0, c0 = r.astype(int), c.astype(int)
+    fr, fc = r - r0, c - c0
+    fr, fc = fr * fr * (3 - 2 * fr), fc * fc * (3 - 2 * fc)
+    a = g[r0][:, c0]
+    b = g[r0][:, c0 + 1]
+    cc = g[r0 + 1][:, c0]
+    d = g[r0 + 1][:, c0 + 1]
+    top = a + (b - a) * fc[None, :]
+    bot = cc + (d - cc) * fc[None, :]
+    return top + (bot - top) * fr[:, None]
+
+
+def grid_distance(mask, step, limit):
+    """Approximate distance (m) from each cell to the nearest True cell of mask, up to limit."""
+    dist = np.where(mask, 0.0, np.inf)
+    cur = mask.copy()
+    for k in range(1, int(limit / step) + 2):
+        p = np.pad(cur, 1)
+        grown = p[1:-1, 1:-1] | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
+        dist[grown & ~cur] = k * step
+        cur = grown
+    return dist
+
+
+def relief(shape, step, rng, real, amp, ramp):
+    """Irregular hills and dips (several octaves) on cells that are not real data, fading in with
+    the distance from the real data."""
+    n = np.zeros(shape, np.float32)
+    for cell_m, w in ((180.0, 1.0), (90.0, 0.55), (40.0, 0.3), (18.0, 0.15)):
+        n += w * value_noise(shape, max(2, int(cell_m / step)), rng)
+    n = (n / 2.0 * amp).astype(np.float32)
+    if real.all():
+        return np.zeros(shape, np.float32)
+    d = grid_distance(real, step, ramp)
+    t = np.clip(d / ramp, 0.0, 1.0)
+    return (n * (t * t * (3 - 2 * t))).astype(np.float32)
+
+
+def apply(hm_in, meta, buildings, roads, trees, landmarks, green, sidewalk_width, log, fake_mask=None):
     rng = np.random.default_rng(SEED)
     sea = SEA_LEVEL
     step = meta["step"]
@@ -152,6 +203,12 @@ def apply(hm_in, meta, buildings, roads, trees, landmarks, green, sidewalk_width
     # ... on a heightmap grown by PAD (edge values) so slopes and sea bed have room
     pad = int(round(PAD / step))
     hm = np.pad(hm_in, pad, mode="edge").astype(np.float32)
+    # the padding is made-up ground: give it hills and dips instead of flat stretched edges
+    real = np.zeros(hm.shape, bool)
+    real[pad:-pad, pad:-pad] = True
+    if fake_mask is not None:
+        real[pad:-pad, pad:-pad] &= ~fake_mask
+    hm += relief(hm.shape, step, rng, real, RELIEF_AMP, RELIEF_RAMP)
     rows, cols = hm.shape
     gox, goz = ox - pad * step, oz - pad * step
     gsx, gsz = (cols - 1) * step, (rows - 1) * step

@@ -2,7 +2,9 @@
 """Convert the exported Espargos map data into Godot-friendly files.
 
 Inputs (zips, extracted to a temp dir):
-  - topoexport zip: 3D GLB (terrain mesh) + binary 2D DXF (footprints, road axes, trees...)
+  - topoexport zip(s): 3D GLB (terrain mesh) + binary 2D DXF (footprints, road axes, trees...).
+    Several exports of neighbouring areas can be given (--topo A.zip --topo B.zip): each extra one
+    is aligned to the first by matching buildings in the overlap and merged (merge_topos)
   - cadmapper zip: ASCII DXF, used only for road classification (major/minor/path)
 
 Outputs in data/espargos/ — all coordinates already in Godot space:
@@ -47,6 +49,9 @@ CLEARANCE_PERCENTILE = 15       # road may not be wider than this percentile of 
 DEFAULT_BUILDING_HEIGHT = 6.0
 # ------------------------------------------------------------------------------
 
+# the topoexport zips, relative to the folder holding the repo; the first is the reference
+DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Monte Curral
+                 "sal-maps/topoexport-49FD94.zip"]      # west: África 70, Bairro Novo, Palmeira road
 ROOT = Path(__file__).resolve().parent.parent
 DESKTOP = ROOT.parent
 
@@ -105,9 +110,10 @@ def glb_ground_triangles(js, binchunk):
     return np.concatenate(tris)
 
 
-def rasterize_heightmap(tris, width, height, step):
+def rasterize_heightmap(tris, width, height, step, fill=True):
     """Barycentric rasterization of triangles onto a grid in *source* coords.
-    Grid cell (r, c) samples source point x = c*step, y = r*step."""
+    Grid cell (r, c) samples source point x = c*step, y = r*step. fill=False leaves NaN where no
+    triangle covers the grid (merging several exports)."""
     cols = int(math.floor(width / step)) + 1
     rows = int(math.floor(height / step)) + 1
     hm = np.full((rows, cols), np.nan)
@@ -132,11 +138,17 @@ def rasterize_heightmap(tris, width, height, step):
         z = l0 * z0 + l1 * z1 + l2 * z2
         sub = hm[rmin:rmax + 1, cmin:cmax + 1]
         sub[inside] = z[inside]
-    # fill gaps (edges) by nearest valid neighbour sweeps
+    if fill:
+        hm = fill_holes(hm)
+    return hm
+
+
+def fill_holes(hm):
+    """Fills NaN cells by sweeps of the mean of valid neighbours (edges, gaps between exports)."""
     missing = np.isnan(hm)
     if missing.any():
         log(f"filling {missing.sum()} heightmap holes")
-        for _ in range(50):
+        for _ in range(2000):
             if not np.isnan(hm).any():
                 break
             padded = np.pad(hm, 1, mode="edge")
@@ -238,6 +250,7 @@ def load_topo_dxf(path):
         elif lay == "TPX_FRAME_PROJECT" and t == "LWPOLYLINE":
             pts = np.array([(p[0], p[1]) for p in e.get_points("xy")])
             out["frame"] = (pts[:, 0].max() - pts[:, 0].min(), pts[:, 1].max() - pts[:, 1].min())
+            out["frame_box"] = (pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max())
     return out
 
 
@@ -310,10 +323,131 @@ def align_similarity(src, dst):
     return 1.0, R, t, float(np.median(d[inl])) if inl.any() else 1e9, int(inl.sum())
 
 
+MERGE_DUP_DIST = 4.0            # a road vertex this close to a first-export road is a duplicate (m)
+
+
+def _xf(pts, R, t):
+    pts = np.asarray(pts, dtype=np.float64)
+    return pts @ R.T + t
+
+
+def _near_dist(q, ref):
+    """Distance from each point of q (k x 2) to the nearest point of ref (m x 2), in chunks."""
+    out = np.full(len(q), np.inf)
+    for k in range(0, len(ref), 4096):
+        r = ref[k:k + 4096]
+        out = np.minimum(out, np.sqrt(((q[:, None, :] - r[None, :, :]) ** 2).sum(-1)).min(1))
+    return out
+
+
+def merge_topos(parts):
+    """parts: [(topo_dxf_dict, glb_triangles)], the first is the reference. Returns one merged
+    (topo, tris) in a frame whose lower-left corner is (0, 0), plus a list of the source frames
+    (x0, y0, x1, y1) in that frame. Extra exports are aligned to the first by their buildings
+    (same data source, so a rigid fit); in the overlap the first export's data wins."""
+    ref, ref_tris = parts[0]
+    topo = {k: (list(v) if isinstance(v, list) else v) for k, v in ref.items()}
+    tris = [ref_tris]
+    boxes = [ref["frame_box"]]
+    ref_cent = np.array([p.mean(0) for p in ref["buildings"]])
+    ref_road_pts = np.concatenate([resample(a, 2.0) for a in ref["axes"]]) if ref["axes"] else np.zeros((0, 2))
+    ref_trees = np.array([(x, y) for x, y, *_ in ref["trees"]]) if ref["trees"] else np.zeros((0, 2))
+    for other, o_tris in parts[1:]:
+        cent = np.array([p.mean(0) for p in other["buildings"]])
+        _s, R, t, resid, n_inl = align_similarity(cent, ref_cent)
+        log(f"merge: export aligned to the first with rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.3f}°, "
+            f"translation ({t[0]:.1f}, {t[1]:.1f}), {n_inl} shared buildings, median residual {resid:.2f} m")
+        if resid > ALIGN_MAX_RESIDUAL or n_inl < 10:
+            sys.exit("merge: the exports do not overlap enough to be aligned (need shared buildings)")
+        x0, y0, x1, y1 = boxes[0]
+        def in_ref(p, m=0.0):
+            return x0 + m <= p[0] <= x1 - m and y0 + m <= p[1] <= y1 - m
+        n_b = 0
+        for poly in other["buildings"]:
+            g = _xf(poly, R, t)
+            c = g.mean(0)
+            if in_ref(c) or (len(ref_cent) and np.min(np.hypot(*(ref_cent - c).T)) < 3.0):
+                continue
+            topo["buildings"].append(g)
+            n_b += 1
+        topo["heights"] += [(*_xf([[x, y]], R, t)[0], h) for x, y, h in other["heights"]]
+        # roads: drop the stretches that duplicate a first-export road, keep the rest (each kept
+        # run is extended by one vertex so it still meets the road it continues)
+        n_r = 0
+        for axis in other["axes"]:
+            a = resample(_xf(axis, R, t), 3.0)
+            dup = _near_dist(a, ref_road_pts) < MERGE_DUP_DIST if len(ref_road_pts) else np.zeros(len(a), bool)
+            k = 0
+            while k < len(a):
+                if dup[k]:
+                    k += 1
+                    continue
+                j = k
+                while j < len(a) and not dup[j]:
+                    j += 1
+                run = a[max(0, k - 1):min(len(a), j + 1)]
+                if len(run) >= 2 and np.linalg.norm(np.diff(run, axis=0), axis=1).sum() >= 6.0:
+                    topo["axes"].append(run)
+                    n_r += 1
+                k = j
+        topo["contours"] += [_xf(c, R, t) for c in other["contours"]]
+        n_t = 0
+        for x, y, trunk, crown in other["trees"]:
+            q = _xf([[x, y]], R, t)[0]
+            if in_ref(q) or (len(ref_trees) and np.min(np.hypot(*(ref_trees - q).T)) < 2.0):
+                continue
+            topo["trees"].append((q[0], q[1], trunk, crown))
+            n_t += 1
+        topo["green"] += [g for g in (_xf(p, R, t) for p in other["green"]) if not in_ref(g.mean(0))]
+        bx = _xf([[other["frame_box"][0], other["frame_box"][1]], [other["frame_box"][2], other["frame_box"][3]]], R, t)
+        boxes.append((bx[:, 0].min(), bx[:, 1].min(), bx[:, 0].max(), bx[:, 1].max()))
+        tt = o_tris.copy()
+        tt[..., :2] = tt[..., :2] @ R.T + t
+        tris.append(tt)
+        log(f"merge: +{n_b} buildings, +{n_r} road pieces, +{n_t} trees from the extra export")
+    # shift everything so the union of the frames starts at (0, 0)
+    ux0 = min(b[0] for b in boxes)
+    uy0 = min(b[1] for b in boxes)
+    ux1 = max(b[2] for b in boxes)
+    uy1 = max(b[3] for b in boxes)
+    sh = np.array([ux0, uy0])
+    topo["buildings"] = [np.asarray(p) - sh for p in topo["buildings"]]
+    topo["heights"] = [(x - ux0, y - uy0, h) for x, y, h in topo["heights"]]
+    topo["axes"] = [np.asarray(a) - sh for a in topo["axes"]]
+    topo["contours"] = [np.asarray(c) - sh for c in topo["contours"]]
+    topo["trees"] = [(x - ux0, y - uy0, tr, cr) for x, y, tr, cr in topo["trees"]]
+    topo["green"] = [np.asarray(g) - sh for g in topo["green"]]
+    topo["frame"] = (ux1 - ux0, uy1 - uy0)
+    topo["frame_box"] = (0.0, 0.0, ux1 - ux0, uy1 - uy0)
+    boxes = [(b[0] - ux0, b[1] - uy0, b[2] - ux0, b[3] - uy0) for b in boxes]
+    for tt in tris:
+        tt[..., 0] -= ux0
+        tt[..., 1] -= uy0
+    log(f"merge: {len(parts)} exports, union frame {ux1 - ux0:.0f} x {uy1 - uy0:.0f} m")
+    return topo, tris, boxes
+
+
+def merged_heightmap(tris, boxes, W, H, step):
+    """Rasterizes each export on the union grid; the first export wins, later ones are shifted
+    in height to agree with it where they overlap, and the gaps of the union are filled."""
+    hm = None
+    for i, tt in enumerate(tris):
+        h = rasterize_heightmap(tt, W, H, step, fill=False)
+        if hm is None:
+            hm = h
+            continue
+        both = ~np.isnan(hm) & ~np.isnan(h)
+        dz = float(np.median(hm[both] - h[both])) if both.any() else 0.0
+        log(f"merge: export {i + 1} height offset {dz:+.2f} m over {int(both.sum())} shared cells")
+        hm = np.where(np.isnan(hm), h + dz, hm)
+    return fill_holes(hm), np.isnan(hm)
+
+
 # ----------------------------------------------------------------- main -------
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--topo", default=str(DESKTOP / "sal-maps/topoexport-5EE561.zip"))
+    ap.add_argument("--topo", action="append", default=None,
+                    help="topoexport zip; repeat for neighbouring exports (the first is the reference)")
     ap.add_argument("--cad", default=str(DESKTOP / "sal-maps/cadmapper-espargos-sal-cv.zip"))
     ap.add_argument("--osm", default=str(ROOT / "data/osm/espargos.osm"))
     ap.add_argument("--open-buildings", default=str(ROOT / "data/openbuildings/espargos.csv"),
@@ -323,27 +457,30 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
+    topo_zips = args.topo or [str(DESKTOP / z) for z in DEFAULT_TOPOS]
+    parts = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        zipfile.ZipFile(args.topo).extractall(tmp / "topo")
+        for i, z in enumerate(topo_zips):
+            zipfile.ZipFile(z).extractall(tmp / f"topo{i}")
+            js, binchunk = load_glb(next((tmp / f"topo{i}").rglob("*.glb")))
+            parts.append((load_topo_dxf(next((tmp / f"topo{i}").rglob("*.dxf"))), glb_ground_triangles(js, binchunk)))
+            log(f"export {Path(z).name}: frame {parts[-1][0]['frame'][0]:.0f} x {parts[-1][0]['frame'][1]:.0f} m, "
+                f"{len(parts[-1][0]['buildings'])} buildings")
         zipfile.ZipFile(args.cad).extractall(tmp / "cad")
-        glb = next((tmp / "topo").rglob("*.glb"))
-        topo_dxf = next((tmp / "topo").rglob("*.dxf"))
-        cad_dxf = next((tmp / "cad").rglob("*.dxf"))
-        js, binchunk = load_glb(glb)
-        topo = load_topo_dxf(topo_dxf)
-        cad = load_cad_dxf(cad_dxf)
+        cad = load_cad_dxf(next((tmp / "cad").rglob("*.dxf")))
+    topo, tri_list, boxes = merge_topos(parts)
 
     W, Hh = topo["frame"]
     log(f"frame {W:.1f} x {Hh:.1f} m")
 
     # --- heightmap (source coords), then flip to Godot orientation ----------
-    tris = glb_ground_triangles(js, binchunk)
-    hm_src = rasterize_heightmap(tris, W, Hh, GRID_STEP)
+    hm_src, fake_src = merged_heightmap(tri_list, boxes, W, Hh, GRID_STEP)
     zmin = float(hm_src.min())
     rows, cols = hm_src.shape
     # Godot row r (z increasing south) corresponds to source y = (rows-1-r)*step
     hm = (hm_src[::-1, :] - zmin).astype(np.float32)
+    fake = fake_src[::-1, :]          # cells no export covers (gaps of the union): made-up ground
     log(f"heightmap {cols}x{rows}, height range 0..{hm.max():.1f} m (source zmin {zmin:.1f})")
     size_x = (cols - 1) * GRID_STEP
     size_z = (rows - 1) * GRID_STEP
@@ -516,7 +653,7 @@ def main():
     # the heightmap grows by coast.PAD on every side (room for the sea bed and the slopes)
     hm, (ox, oz), (size_x, size_z), buildings, roads, trees, green, coast, coast_mask = coast_mod.apply(
         hm, {"step": GRID_STEP, "origin": [ox, oz], "size": [size_x, size_z]},
-        buildings, roads, trees, landmarks, green, SIDEWALK_WIDTH, log)
+        buildings, roads, trees, landmarks, green, SIDEWALK_WIDTH, log, fake_mask=fake)
     rows, cols = hm.shape
 
     # --- Monte Curral: rugged rock and cliff bands, also on its seaward slopes --------------

@@ -182,8 +182,9 @@ func _materials(map: MapData) -> Dictionary:
 	glass.roughness = 0.15
 	glass.metallic = 0.3
 	m.glass = _save(glass, "lm_glass")
-	var water := _color_mat(Color(0.15, 0.55, 0.78))
-	water.roughness = 0.05
+	# miniature water (museum town model and boat tank): rippled, see-through
+	var water := ShaderMaterial.new()
+	water.shader = load("res://shaders/model_water.gdshader")
 	m.water = _save(water, "lm_water")
 	for spec in [["lamp", Color(1.0, 0.97, 0.85), 2.0], ["beacon", Color(1.0, 0.1, 0.05), 4.0]]:
 		var e := _color_mat(spec[1])
@@ -360,8 +361,10 @@ func _spawn_point(map: MapData) -> Vector4:
 			var a := Vector2(pts[i].x, pts[i].z)
 			var b := Vector2(pts[i + 1].x, pts[i + 1].z)
 			var q := (a + b) * 0.5
-			var d := q.distance_to(town) + (0.0 if road["class"] == "major" else 10000.0)
-			if d < best_d and a.distance_to(b) > 4.0:
+			var d := q.distance_to(town) + (0.0 if road["class"] == "major" else 10000.0) \
+				+ (0.0 if road.get("sidewalk", false) else 5000.0)
+			# the middle of a street with sidewalks, away from junctions (GTA starts you on a street)
+			if d < best_d and a.distance_to(b) > 4.0 and map.road_clearance(q, false, int(road.id)) > 8.0:
 				best_d = d
 				best = q
 				best_dir = (b - a).normalized()

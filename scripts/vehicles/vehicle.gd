@@ -19,6 +19,16 @@ const DOOR_ANGLE := deg_to_rad(70.0)
 const RAY_MASK := 1 | 4 | 8
 const FREEZE_FAR := 150.0
 const UNFREEZE_NEAR := 130.0
+const RAY_LIFT := 0.6
+## Handlebar grip ends in the vehicle's local space (VehicleModel: P(u, v, x) = (x, v, -u)).
+const GRIPS := {
+	"brutus_monstro": [Vector3(-0.37, 1.26, -0.4), Vector3(0.37, 1.26, -0.4)],
+	"ventania_450": [Vector3(-0.34, 1.2, -0.54), Vector3(0.34, 1.2, -0.54)],
+}
+const ROLL_DECEL := 0.9        # m/s², tyres and bearings
+const ENGINE_BRAKE := 1.6      # m/s², off the throttle in gear
+const HOLD_SPEED := 1.2
+const HOLD_GRIP := 0.38        # holds on slopes up to ~20°
 
 ## LocationInfo of the world (paved roads vs. sand and rock), set by main.
 static var info: LocationInfo
@@ -88,6 +98,24 @@ func _ready() -> void:
 		for sz: float in [-1.0, 1.0]:
 			for y: float in [0.35, hs.y * 1.6]:
 				_float_pts.append(Vector3(sx * hs.x * 0.85, y, sz * hs.z * 0.85))
+	# a little heavier than real (GTA cars feel planted) and slippery bodywork, so scraping
+	# a bump or a rock slides instead of stopping the car dead
+	gravity_scale = 1.35
+	continuous_cd = true
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.15
+	pm.bounce = 0.05
+	physics_material_override = pm
+	# bump stops: a sphere inside each wheel, only touches the ground when the suspension is
+	# bottomed out (hard landings: the wheels never sink through the ground)
+	for w in _wheels:
+		var cs := CollisionShape3D.new()
+		var sp := SphereShape3D.new()
+		sp.radius = float(spec.radius) * 0.75
+		cs.shape = sp
+		cs.position = (w.rest as Vector3) + Vector3.UP * float(spec.travel) * 0.9
+		cs.name = "BumpStop"
+		add_child(cs)
 	_instance_materials()
 	_sound = VehicleSound.new()
 	_sound.name = "Sound"
@@ -150,6 +178,12 @@ func head_underwater() -> bool:
 
 func engine_running() -> bool:
 	return driver != null and not engine_dead
+
+
+## Handlebar grips [left, right] in world space (quad and bike; follows the bike's lean).
+func grips() -> Array:
+	var g: Array = GRIPS.get(model_id, [])
+	return g.map(func(p: Vector3) -> Vector3: return _visual.global_transform * p)
 
 
 func set_door(t: float) -> void:
@@ -218,7 +252,8 @@ func _physics_process(dt: float) -> void:
 		var rest: Vector3 = w.rest
 		var mount := global_transform * (rest + Vector3.UP * travel)
 		var ray_len := travel * 2.0 + r
-		var q := PhysicsRayQueryParameters3D.create(mount, mount - up * ray_len, RAY_MASK, [get_rid()])
+		# cast from higher up so a wheel pushed into the ground on a hard landing still finds it
+		var q := PhysicsRayQueryParameters3D.create(mount + up * RAY_LIFT, mount - up * ray_len, RAY_MASK, [get_rid()])
 		var hit := space.intersect_ray(q)
 		var prev: float = w.comp
 		if hit.is_empty():
@@ -227,13 +262,16 @@ func _physics_process(dt: float) -> void:
 			loads[i] = 0.0
 			_wheel_visual(w, dt, spd)
 			continue
-		var comp := clampf(ray_len - mount.distance_to(hit.position), 0.0, travel * 2.0)
+		var dist := (mount + up * RAY_LIFT).distance_to(hit.position) - RAY_LIFT
+		var comp := clampf(ray_len - dist, 0.0, travel * 2.0)
+		var sunk := maxf(0.0, -dist)      # contact above the mount: bottomed out hard
 		w.comp = comp
 		w.grounded = true
 		grounded_wheels += 1
 		var fz := maxf(0.0, k * comp + c * (comp - prev) / dt)
 		if comp >= travel * 1.9:
 			fz += k * 4.0 * (comp - travel * 1.9)        # bump stop
+		fz += k * 8.0 * sunk
 		loads[i] = fz
 		var contact: Vector3 = hit.position
 		apply_force(up * fz, contact - global_position)
@@ -263,19 +301,31 @@ func _physics_process(dt: float) -> void:
 				var x := clampf(-spd / rev, 0.0, 1.0)
 				lon += thr * float(spec.engine) * 0.6 / driven * clampf(1.0 - x * x, 0.0, 1.0)
 		var stop_f := -vl * m_w / dt
+		var coasting := absf(thr) < 0.05
 		if braking:
 			var bf: float = float(spec.brake) / n * absf(thr)
 			lon += clampf(stop_f, -bf, bf)
 		elif rear_hb:
-			lon += stop_f * 0.7
-		elif hb and w.front and driver == null:
-			lon += stop_f * 0.7            # parked: all four held
-		else:
-			var drag := 0.04 + (0.22 if running and absf(thr) < 0.05 else 0.0)
+			lon += stop_f              # rear wheels locked: as hard as the tyres allow
+		elif hb:
+			# front wheels: some braking under the handbrake, all four held when parked
+			lon += stop_f * (0.9 if driver == null else 0.45)
+		elif not w.driven or coasting:
+			# rolling resistance (a constant deceleration, so the car really stops) plus
+			# engine braking off the throttle; off-road sand drags harder
+			var decel := ROLL_DECEL + (ENGINE_BRAKE if running and w.driven else 0.0)
 			if is_off:
-				drag += float(spec.offroad_drag)
-			lon += -vl * m_w * drag
-		var lim := mu * fz * (0.75 if rear_hb else 1.0)
+				decel += float(spec.offroad_drag) * 6.0
+			var cap := m_w * decel
+			lon += clampf(stop_f, -cap, cap)
+			# nearly stopped: brakes and gearbox hold it on a slope (a gentle hill does not
+			# roll a parked car away; a steep one still does)
+			if coasting and absf(vl) < HOLD_SPEED:
+				var hold := m_w * 9.8 * gravity_scale * HOLD_GRIP
+				lon += clampf(stop_f, -hold, hold)
+		elif is_off:
+			lon += -vl * m_w * float(spec.offroad_drag)
+		var lim := mu * fz
 		var fv := Vector2(lon, lat)
 		if fv.length() > lim:
 			fv = fv.normalized() * lim

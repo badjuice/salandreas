@@ -4,10 +4,70 @@ All notable changes to Salandreas are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (0.x while it is a prototype).
 
+On top of Keep a Changelog's types (Added, Changed, Deprecated, Removed, Fixed, Security)
+there is one more, listed after Fixed:
+
+- **Polish ✨**: feel and finish without new features or bug fixes (smoother animation, juicier
+  feedback, nicer looks, better-tuned handling).
+
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
-## [Unreleased]
+## [0.12.0] - 2026-12-07
+
+### Added
+- Map expansion: a second topographic export (west of the first) merged in. The two exports
+  are aligned on the 95 buildings they share (0.03 m residual), duplicate buildings, roads,
+  trees and green areas are dropped, and the heightmaps are joined with a height offset.
+  The playable town is now about 1.7 × 1.1 km.
+- Speedometer while driving: a dial with a needle, big km/h digits and a rev bar, next to
+  the minimap. It fades in when getting in.
+- Pixeldown as the fallback HUD font when Pricedown is not installed (neither is bundled).
+- Gym: the jump-gap row ends with a gap nobody can make (red), and the 1.5 m thin wall is
+  marked "climb over".
+
+### Changed
+- Ground the export does not cover (the pad around the town and gaps between exports) gets
+  rolling relief instead of flat fill, and the coast outline wobbles at more scales, so
+  shores and islets read as natural instead of rectangular.
+- The summit wall on the mountain is split where it would cross a road.
+- Ledges under 2.5 m are climbed straight up (taller ones take longer); ledges up to about
+  3.5 m are grabbed and the player hangs first.
+- The location text only shows the line that changed (street or neighbourhood), and only
+  after the new name has held for a second.
+- The player spawns in the middle of a street with sidewalks, away from junctions.
+
+### Fixed
+- The dev menu's HUD toggle no longer leaves "WASTED" on screen.
+- Getting out of a sunk car (or bailing into the sea) no longer shoots the player to the
+  surface; they swim from where they are.
+- The port slipway has collision, and boats (anchored and in the yard) have hulls you can
+  stand on. Yard boats no longer overlap the shipyard shed.
+- The stadium running track no longer cuts into the pitch corners, and bushes no longer
+  grow through the stadium wall.
+- The camera no longer goes inside the car you are driving or under the ground.
+- Museum: the town model grew with the map and ran into the exhibits; it now scales down to
+  fit the room (and says its scale on the label).
+- The quay test expected an invisible wall that went away with swimming (0.5.0): it now
+  checks that running off the quay lands you in the sea, swimming.
+- Nakato Hilo: the bed sides were missing (the rear wheel arch poked above the bed line, so the
+  side profile did not triangulate and was dropped). The vehicle bake now warns about any
+  profile that does not triangulate.
+
+### Polish ✨
+- Vehicles coast to a stop off the throttle (rolling resistance and engine braking), hold still
+  on slopes up to about 20° when stopped, brake much harder on the handbrake, feel heavier, and
+  slide over bumps instead of snagging. Wheel rays start higher and each wheel has a bump stop,
+  so hard landings no longer sink the wheels into the ground.
+- Vehicle glass is darker, and body materials are double-sided.
+- Money counts like an odometer: digits roll over one by one, leading zeros are dimmed.
+- Kick: a real wind-up. Weight sits back on a bent standing knee, the kicking knee comes up
+  with the shin folded under it, then snaps out.
+- On the Brutus Monstro and the Ventania 450 each hand grips its own end of the handlebars
+  (two-bone arm IK, elbows out), leaning forward to reach, instead of both hands meeting in
+  the middle.
+- Museum: the town model's sea and the boat tank are rippling, glinting, see-through water,
+  and the model table has a rim.
 
 ## [0.11.1] - 2026-12-07
 

@@ -304,9 +304,13 @@ func _layers_tab(t: VBoxContainer) -> void:
 			(n as Node3D).visible = on)
 	_check(t, "Player", true, func(on: bool) -> void: player.model.visible = on)
 	_check(t, "HUD", true, func(on: bool) -> void:
-		for n in main.get_node("HUD").get_children():
-			if n is CanvasItem:
-				(n as CanvasItem).visible = on)
+		# the whole layer: showing each child again would also show the ones that are meant to be
+		# hidden right now (the WASTED screen, the speedometer on foot...)
+		var hud := main.get_node("HUD")
+		if hud is CanvasLayer:
+			(hud as CanvasLayer).visible = on
+		elif hud is CanvasItem:
+			(hud as CanvasItem).visible = on)
 	_check(t, "Minimap rendering", true, func(on: bool) -> void:
 		var vpn := main.get_node_or_null("HUD/Minimap/SubViewport") as SubViewport
 		if vpn:

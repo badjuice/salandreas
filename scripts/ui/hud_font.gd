@@ -4,8 +4,11 @@ extends RefCounted
 ## heavy condensed system font. The font file is never committed: Typodermic's free desktop
 ## licence forbids sharing it or embedding it in a game (see CREDITS.md).
 
+## In order: Pricedown, then Pixeldown (Vasily Draigo, a pixel take on it), then a system font.
+## Neither font file is in the repository (their licences don't allow it): drop your own copies in.
 const PATHS := ["res://assets/fonts/Pricedown Bl.otf", "res://assets/fonts/pricedown.otf",
-	"res://assets/fonts/pricedown.ttf", "res://assets/fonts/pricedown bl.otf"]
+	"res://assets/fonts/pricedown.ttf", "res://assets/fonts/pricedown bl.otf",
+	"res://assets/fonts/pixeldown.ttf", "res://assets/fonts/Pixeldown.ttf"]
 
 static var _font: Font
 

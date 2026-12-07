@@ -56,7 +56,9 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 
 @export_group("Ledges and ladders")
 @export var grab_min := 1.25            # ledge height above the feet that can be grabbed in the air
-@export var grab_max := 2.35
+@export var grab_max := 2.6             # (a jump lifts the feet ~1 m: ledges up to ~3.5 m above the ground)
+@export var climb_max := 2.5            # ledges lower than this above the ground: climbed straight up
+@export var hang_max := 3.5             # 2.5..3.5 m: grabbed, hanging first (W/Space climbs)
 @export var hang_drop := 2.0            # feet this far below the ledge while hanging
 @export var shimmy_speed := 1.0       # average speed along the ledge
 @export var shimmy_step := 0.5         # metres per hand-over-hand step
@@ -82,7 +84,7 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export_group("Melee")
 @export var fight_speed := 2.4          # strafing in the stance
 @export var punch_time := 0.42
-@export var kick_time := 0.75
+@export var kick_time := 1.05          # wind-up, snap, recover
 @export var dodge_speed := 8.5
 @export var dodge_time := 0.5
 @export var punch_damage := 8.0
@@ -364,13 +366,15 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 		# a low obstacle ahead: vault over it or climb onto it instead of jumping
 		var dir := wish if wish.length() > 0.3 else _facing()
 		# running: look further ahead, the vault starts a little before the wall
-		var ledge := probe_ledge(dir, vault_min, vault_max, Vector3.INF, minf(hspeed * 0.13, 1.2))
+		var ledge := probe_ledge(dir, vault_min, climb_max, Vector3.INF, minf(hspeed * 0.13, 1.2))
 		if not ledge.is_empty():
-			_jump_buffer = 0.0
-			if not ledge.thick and ledge.has("land"):
+			var lh: float = ledge.y - global_position.y
+			if lh <= vault_max and not ledge.thick and ledge.has("land"):
+				_jump_buffer = 0.0
 				_start_vault(ledge)
 				return
 			if ledge.room:
+				_jump_buffer = 0.0
 				_start_climb_up(ledge)
 				return
 	if _jump_buffer > 0.0 and _coyote > 0.0:
@@ -391,7 +395,12 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 		var dir := wish if wish.length() > 0.3 else _facing()
 		var ledge := probe_ledge(dir, grab_min, grab_max)
 		if not ledge.is_empty():
-			_start_hang(ledge)
+			# low enough (from the ground): straight up; higher: hang first
+			var above: float = ledge.y - _floor_height()
+			if above < climb_max and ledge.room:
+				_start_climb_up(ledge)
+			else:
+				_start_hang(ledge)
 			return
 
 	# --- gravity (stronger when falling or when jump is released: variable height) ---
@@ -660,7 +669,9 @@ func _hang(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
 
 
 func _start_climb_up(ledge: Dictionary) -> void:
-	_move = {"from": global_position, "normal": ledge.normal, "y": ledge.y, "stand": ledge.stand}
+	_move = {"from": global_position, "normal": ledge.normal, "y": ledge.y, "stand": ledge.stand,
+		# taller climbs take longer (hand over hand up the wall)
+		"dur": climb_up_time * clampf((float(ledge.y) - global_position.y) / 1.4, 1.0, 1.9)}
 	velocity = Vector3.ZERO
 	model.rotation.y = atan2(ledge.normal.x, ledge.normal.z)
 	_set_state(State.CLIMB_UP)
@@ -668,7 +679,7 @@ func _start_climb_up(ledge: Dictionary) -> void:
 
 
 func _climb_up(_delta: float) -> void:
-	var t := clampf(_t / climb_up_time, 0.0, 1.0)
+	var t := clampf(_t / float(_move.get("dur", climb_up_time)), 0.0, 1.0)
 	var a: Vector3 = _move.from
 	var top: Vector3 = Vector3(a.x, _move.y + 0.05, a.z)
 	var stand: Vector3 = _move.stand + Vector3(0, 0.05, 0)
@@ -761,6 +772,15 @@ func _start_swim() -> void:
 	velocity.y = maxf(velocity.y, -3.0)
 	_set_state(State.SWIM)
 	_travel("swim")
+
+
+## In the water after leaving a vehicle (or bailing into the sea): below the surface we stay
+## under, diving (swim up with Space), instead of popping up like a cork.
+func _start_water_exit() -> void:
+	_start_swim()
+	if global_position.y < water_level - float_depth - 0.5:
+		_set_state(State.DIVE)
+		velocity = Vector3(velocity.x, 0.0, velocity.z) * 0.3
 
 
 func _swim(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
@@ -899,11 +919,14 @@ func _kick_move(delta: float) -> void:
 	if _kick:
 		_kick.phase = p
 		_kick.amount = 1.0
+	# the body sinks a little on the bent standing knee (the foot stays on the ground)
+	model.position.y = -0.07 * KickLeg.windup(p)
 	_melee_step(delta, 0.0)
 	if not _move.hit and KickLeg.extension(p) > 0.9:
 		_move.hit = true
 		_melee_strike(0.75, kick_damage, "kick")
 	if _t >= kick_time:
+		model.position.y = 0.0
 		if _kick:
 			_kick.amount = 0.0
 		_end_melee()
@@ -1150,7 +1173,7 @@ func _exit_vehicle(delta: float) -> void:
 				_leave_seat()
 				if _in_water(swim_depth):
 					_finish_exit()          # sunk: swim out, leave the door open
-					_start_swim()
+					_start_water_exit()
 				elif vehicle.has_doors():
 					_move = {"phase": "close", "t": 0.0}
 					_travel("interact")
@@ -1262,7 +1285,7 @@ func _bail(delta: float) -> void:
 		_playback.start("roll")
 	if _in_water(swim_depth):
 		_set_body_height(stand_height)
-		_start_swim()
+		_start_water_exit()
 		return
 	if on and h.length() < 1.2 and _t > 0.7:
 		crouching = not _can_stand()
@@ -1522,8 +1545,8 @@ func _fight_tree(ap: AnimationPlayer) -> AnimationNodeBlendTree:
 	var legs := AnimationNodeBlendSpace1D.new()
 	legs.min_space = 0.0
 	legs.max_space = fight_speed
-	legs.add_blend_point(_anim_node("Idle"), 0.0)
-	legs.add_blend_point(_anim_node("Walk"), fight_speed)
+	legs.add_blend_point(_anim_node("Idle"), 0.0, -1, &"Idle")
+	legs.add_blend_point(_anim_node("Walk"), fight_speed, -1, &"Walk")
 	bt.add_node("legs", legs, Vector2(0, 0))
 	bt.add_node("guard", _anim_node("Punch_Enter"), Vector2(0, 200))
 	var blend := AnimationNodeBlend2.new()
@@ -1608,20 +1631,19 @@ func _update_animation(delta: float) -> void:
 		_arms.shimmy_phase = _move.get("phase", 0.0) if state == State.HANG else 0.0
 		_arms.legs = state == State.HANG
 		var on_bars := state == State.DRIVE and vehicle != null and not vehicle.has_doors()
-		var want := 1.0 if state in [State.HANG, State.LADDER] else (0.8 * (1.0 - clampf(_t / climb_up_time, 0, 1)) if state == State.CLIMB_UP else 0.0)
+		var want := 1.0 if state in [State.HANG, State.LADDER] else (0.8 * (1.0 - clampf(_t / float(_move.get("dur", climb_up_time)), 0, 1)) if state == State.CLIMB_UP else 0.0)
 		if on_bars:
-			want = 0.85
+			want = 1.0
 		_arms.amount = move_toward(_arms.amount, want, delta * 6.0)
 		_arms.alternate = state == State.LADDER
 		if state == State.LADDER:
 			_arms.phase += _move.get("climb", 0.0) * delta * 3.0
 		_arms.target_world = (Vector3.UP * 1.0 + _facing() * 0.25).normalized()
+		# on a quad or a bike: each hand on its own grip (two-bone IK), not together in the middle
+		_arms.use_grips = on_bars
 		if on_bars:
-			var f := -model.global_basis.z
-			_arms.target_world = (f * 0.9 - model.global_basis.y * 0.25).normalized()
-			_arms.spread = 0.35
-		else:
-			_arms.spread = 0.06
+			_arms.grips = vehicle.grips()
+		_arms.spread = 0.06
 
 
 func _gait_blend(hs: float) -> float:

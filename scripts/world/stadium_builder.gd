@@ -48,7 +48,9 @@ static func layout(map: MapData) -> Dictionary:
 	var hw: float = pitch.size.y * 0.5
 	var r_in := hw + 2.5
 	var r_out := r_in + LANES * LANE_W
-	var straight := hl - 18.0
+	# the bends must clear the pitch's corners (they used to cut across them): like a real
+	# 400 m track, the straights end where a circle of the inner radius still holds the corner
+	var straight := hl - sqrt(maxf(0.0, (r_in - 1.0) * (r_in - 1.0) - hw * hw))
 	# the stand goes on the side with more room inside the wall
 	var room := {}
 	for s in [-1.0, 1.0]:

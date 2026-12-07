@@ -162,8 +162,12 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 	body.name = "TreeCollision"
 	body.collision_layer = 1
 	body.collision_mask = 0
+	var walls := _stadium_walls(map)
 	for t in map.trees:
 		var p0: Vector3 = t.pos
+		# not inside the stadium, and the crown clear of its wall
+		if _near_walls(walls, Vector2(p0.x, p0.z), float(t.crown) * 0.6 + 0.5, true):
+			continue
 		var species: String = TREE_SPECIES[absi(hash(Vector2i(roundi(p0.x * 10), roundi(p0.z * 10)))) % TREE_SPECIES.size()]
 		var tint := absi(hash(roundi(p0.x * 7 + p0.z * 13))) % 3
 		var key := "%s|%d|%.1f|%d" % [species, int(t.trunk), t.crown, tint]
@@ -224,6 +228,7 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 		coast = Image.load_from_file(ProjectSettings.globalize_path(map.coast_mask_path))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED + 1
+	var stadium_walls := _stadium_walls(map)
 	var groups := {}
 	var counts := {}
 	var z := map.origin.y + 2.0
@@ -259,6 +264,8 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 				continue
 			if not map.area_at(p, ["pitch", "pool", "plaza", "stadium"]).is_empty():
 				continue
+			if _near_walls(stadium_walls, p, 2.2, false):     # a big bush would poke through the wall
+				continue
 			var n := map.normal_at(p.x, p.y)
 			if type != "rock" and n.y < 0.85:
 				continue
@@ -282,6 +289,28 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 			WILD_TYPES[gk[0]][1], false))
 	print("[bake] wild vegetation: ", counts)
 	return node
+
+
+## The stadium's outer wall polygons.
+static func _stadium_walls(map: MapData) -> Array:
+	var out := []
+	for a in map.areas:
+		if a.kind == "stadium":
+			out.append(a.polygon)
+	return out
+
+
+## Within dist of a stadium wall (or, with inside_too, anywhere inside the stadium).
+static func _near_walls(walls: Array, p: Vector2, dist: float, inside_too: bool) -> bool:
+	for poly: PackedVector2Array in walls:
+		if inside_too and Geometry2D.is_point_in_polygon(p, poly):
+			return true
+		for i in poly.size():
+			var a := poly[i]
+			var b := poly[(i + 1) % poly.size()]
+			if Geometry2D.get_closest_point_to_segment(p, a, b).distance_to(p) < dist:
+				return true
+	return false
 
 
 static func _pick(roll: float, green: float) -> String:

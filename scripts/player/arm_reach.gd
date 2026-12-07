@@ -16,6 +16,10 @@ var spread := 0.06        # outward tilt of each arm: ~0 keeps the hands at shou
 var shimmy_dir := 0.0     # -1 left, 1 right, 0 still
 var shimmy_phase := 0.0   # 0..1 through one step
 var legs := false
+## Hands on two world points instead (handlebar grips of a quad or a bike): two-bone IK per
+## arm, elbows bent out and down. grips = [left, right] in world space.
+var use_grips := false
+var grips: Array = []
 
 const REACH := 0.6        # extra outward tilt of a reaching hand
 const LEGS := [["DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", -1.0],
@@ -46,6 +50,9 @@ func _process_modification() -> void:
 	if amount <= 0.001 or _ids.is_empty():
 		return
 	var sk := get_skeleton()
+	if use_grips and grips.size() == 2:
+		_grip(sk)
+		return
 	var to_skel := sk.global_basis.orthonormalized().inverse()
 	var up := (to_skel * target_world).normalized()
 	# the character's right in skeleton space (perpendicular to up and forward); .L arms
@@ -83,6 +90,71 @@ func _process_modification() -> void:
 			var shin := (-up + fwd * (0.02 + kick * 0.5) + side * sway * 1.3).normalized()
 			_aim(sk, ids[0], ids[1], thigh)
 			_aim(sk, ids[1], ids[2], shin)
+
+
+func _grip(sk: Skeleton3D) -> void:
+	var inv := sk.global_transform.affine_inverse()
+	var fwd := (sk.global_basis.orthonormalized().inverse() * get_parent_node_3d_forward()).normalized()
+	var up := Vector3.UP
+	var side := fwd.cross(up).normalized()
+	# lean the upper body towards the bars until both grips are in reach (a quad's bars are
+	# further forward than straight arms from an upright back)
+	var spine := sk.find_bone("DEF-spine.001")
+	if spine >= 0:
+		var pivot := sk.get_bone_global_pose(spine).origin
+		var reach := 0.0
+		var sh := Vector3.ZERO
+		for ids in _ids:
+			reach += sk.get_bone_global_pose(ids[0]).origin.distance_to(sk.get_bone_global_pose(ids[1]).origin) \
+				+ sk.get_bone_global_pose(ids[1]).origin.distance_to(sk.get_bone_global_pose(ids[2]).origin)
+			sh += sk.get_bone_global_pose(ids[0]).origin
+		reach = reach / _ids.size() * 0.93
+		sh /= _ids.size()
+		var gm: Vector3 = inv * ((grips[0] + grips[1]) * 0.5)
+		var g0: Vector3 = inv * grips[0]
+		var g1: Vector3 = inv * grips[1]
+		var half_spread := g0.distance_to(g1) * 0.5
+		# smallest lean (either way) that brings the grips in reach, else the closest one
+		var best_a := 0.0
+		var best_d := INF
+		for k in 17:
+			var found := false
+			for sgn: float in [-1.0, 1.0]:
+				var ang := sgn * 0.045 * k
+				var p := pivot + Quaternion(side, ang) * (sh - pivot)
+				var d := sqrt(maxf(0.0, p.distance_squared_to(gm) - half_spread * half_spread * 0.5))
+				if d < best_d:
+					best_d = d
+					best_a = ang
+				found = found or d <= reach
+			if found:
+				break
+		if absf(best_a) > 1e-4:
+			var gp := sk.get_bone_global_pose(spine)
+			var parent := sk.get_bone_parent(spine)
+			var pb := sk.get_bone_global_pose(parent).basis if parent >= 0 else Basis()
+			var nb := Basis(Quaternion(side, best_a)) * gp.basis
+			sk.set_bone_pose_rotation(spine, (pb.inverse() * nb).get_rotation_quaternion())
+	for ids in _ids:
+		var s: float = ids[3]
+		var target: Vector3 = inv * (grips[0] if s < 0.0 else grips[1])
+		var S := sk.get_bone_global_pose(ids[0]).origin
+		var E := sk.get_bone_global_pose(ids[1]).origin
+		var H := sk.get_bone_global_pose(ids[2]).origin
+		var a := S.distance_to(E)
+		var b := E.distance_to(H)
+		var to := target - S
+		var d := clampf(to.length(), 0.05, a + b - 0.002)
+		var dir := to.normalized()
+		var hint := side * s * 0.7 - up
+		var perp := hint - dir * hint.dot(dir)
+		perp = perp.normalized() if perp.length() > 1e-4 else -up
+		var x := (a * a - b * b + d * d) / (2.0 * d)
+		var h := sqrt(maxf(0.0, a * a - x * x))
+		var elbow := S + dir * x + perp * h
+		_aim(sk, ids[0], ids[1], (elbow - S).normalized())
+		var e2 := sk.get_bone_global_pose(ids[1]).origin
+		_aim(sk, ids[1], ids[2], (target - e2).normalized())
 
 
 ## Rotate `bone` (in global pose space) so the direction to `child` turns towards `dir`.
