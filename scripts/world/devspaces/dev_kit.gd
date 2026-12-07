@@ -143,37 +143,103 @@ static func scale_ref(mb: MeshBuilder, parent: Node, mats: Dictionary, ground: V
 
 
 static func pad(mb: MeshBuilder, parent: Node, mats: Dictionary, ground: Vector3, target: Vector3,
-		target_yaw: float, text: String) -> void:
+		target_yaw: float, dest: String) -> void:
+	var col := TeleportPad.color_of(dest)
 	LandmarkBuilder._prism(mb, mats.dev_pad, ground - Vector3(0, 0.05, 0), 1.0, 0.9, 0.15, 16, 0.0, false)
-	LandmarkBuilder._prism(mb, mats.lamp, ground + Vector3(0, 0.1, 0), 0.6, 0.6, 0.02, 16, 0.0, false)
+	LandmarkBuilder._prism(mb, _glow(col), ground + Vector3(0, 0.1, 0), 0.6, 0.6, 0.02, 16, 0.0, false)
 	var area := TeleportPad.new()
-	area.name = "Pad_" + text.validate_node_name()
+	area.name = "Pad_" + dest.validate_node_name()
 	area.position = ground + Vector3(0, 0.6, 0)
 	area.target = target
 	area.target_yaw = target_yaw
+	area.dest = dest
 	area.collision_layer = 0
 	area.collision_mask = 2       # the player
 	var cs := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
-	cyl.radius = 0.7
-	cyl.height = 1.2
+	cyl.radius = 0.8
+	cyl.height = 1.4
 	cs.shape = cyl
 	area.add_child(cs)
 	parent.add_child(area)
-	label(parent, ground + Vector3(0, 2.0, 0), text, 56, 0.008, 0.0, true, Color(0.6, 0.95, 1.0))
+	# a soft column of light in the destination's colour, seen from afar
+	var beam := MeshInstance3D.new()
+	beam.name = "Beam_" + dest.validate_node_name()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.55
+	cm.bottom_radius = 0.62
+	cm.height = 2.6
+	cm.cap_top = false
+	cm.cap_bottom = false
+	cm.radial_segments = 20
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	bm.albedo_color = Color(col, 0.22)
+	bm.disable_fog = true
+	cm.material = bm
+	beam.mesh = cm
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.position = ground + Vector3(0, 1.4, 0)
+	beam.visibility_range_end = 250.0
+	parent.add_child(beam)
+	label(parent, ground + Vector3(0, 3.0, 0), "→ " + TeleportPad.NAMES.get(dest, dest.to_upper()), 56, 0.008, 0.0, true, col.lightened(0.25))
+
+
+static var _ladder_mats := {}
+
+
+## Ladder paint (yellow) or bare galvanised steel (rungs and brackets).
+static func ladder_material(bare := false) -> Material:
+	if not _ladder_mats.has(bare):
+		var m := StandardMaterial3D.new()
+		if bare:
+			m.albedo_color = Color(0.78, 0.8, 0.82)
+			m.metallic = 0.85
+			m.roughness = 0.32
+		else:
+			m.albedo_color = Color(0.98, 0.76, 0.08)
+			m.metallic = 0.35
+			m.roughness = 0.45
+		_ladder_mats[bare] = m
+	return _ladder_mats[bare]
+
+
+static var _glows := {}
+
+
+static func _glow(col: Color) -> Material:
+	var key := col.to_html()
+	if not _glows.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = 1.6
+		_glows[key] = m
+	return _glows[key]
 
 
 ## A ladder against a wall: rails and rungs (visual) + a node in the "ladder" group the player
 ## climbs (see Player._ladder_in_reach). bottom: foot of the ladder on the ground, normal: out
 ## of the wall, top_y: height of the top of the wall.
 static func ladder(mb: MeshBuilder, parent: Node, mats: Dictionary, bottom: Vector3, normal: Vector3, top_y: float) -> void:
+	# painted safety-yellow steel with galvanised rungs: stands out from any wall
 	var side := normal.cross(Vector3.UP).normalized() * 0.25
-	var off := normal * 0.12
+	var off := normal * 0.16
+	var paint := ladder_material()
+	var steel := ladder_material(true)
 	for s: float in [-1.0, 1.0]:
-		AntennaBuilder.beam(mb, mats.metal, bottom + off + side * s, Vector3(bottom.x, top_y + 1.0, bottom.z) + off + side * s, 0.05)
+		AntennaBuilder.beam(mb, paint, bottom + off + side * s, Vector3(bottom.x, top_y + 1.0, bottom.z) + off + side * s, 0.06)
+		# brackets holding it off the wall, bottom and top
+		for by: float in [bottom.y + 0.5, top_y - 0.3]:
+			var b0 := Vector3(bottom.x, by, bottom.z) + side * s
+			AntennaBuilder.beam(mb, steel, b0, b0 + off, 0.035)
 	var y := bottom.y + 0.3
 	while y < top_y + 0.9:
-		AntennaBuilder.beam(mb, mats.metal, Vector3(bottom.x, y, bottom.z) + off - side, Vector3(bottom.x, y, bottom.z) + off + side, 0.035)
+		AntennaBuilder.beam(mb, steel, Vector3(bottom.x, y, bottom.z) + off - side, Vector3(bottom.x, y, bottom.z) + off + side, 0.035)
 		y += 0.3
 	var n := Node3D.new()
 	n.name = "Ladder"

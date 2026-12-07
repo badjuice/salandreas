@@ -4,7 +4,7 @@ Turns the square map into an island-like town:
   - a closed ring road ("Avenida Marginal") runs ~40 m inside the old square edge, on a gently
     wobbling line with limited grade
   - seaward of it the terrain drops to the sea: wide beaches where the road is low (east, south),
-    short embankments / cliffs where it is high (Monte Curral, west)
+    short embankments / cliffs where it is high (Morro Curral, west)
   - inland the terrain blends back into the original heights
   - a small fishing port replaces the beach at the lowest point of the east coast
   - buildings, roads, trees and landmarks that end up in the sea, on the ring road or on ground
@@ -26,8 +26,10 @@ LOOP_INSET = 32.0              # ring road centre, metres inside the square edge
                                # wobble pushes headlands out over made-up ground and bays inland
 # (amplitude m, waves per loop): big bays and headlands down to small kinks, so the coast never
 # reads as a straight line (the user wants irregular, natural shapes)
-LOOP_WOBBLE = ((60.0, 2), (42.0, 3), (28.0, 5), (16.0, 8), (9.0, 13), (5.0, 21), (2.5, 34))
-SUPERELLIPSE_N = 4.0           # corner roundness of the loop (higher = squarer)
+LOOP_WOBBLE = ((60.0, 2), (46.0, 3), (34.0, 4), (30.0, 5), (22.0, 7), (18.0, 9), (12.0, 13), (8.0, 17),
+               (6.0, 21), (4.0, 29), (2.5, 34))
+LOOP_NOISE = 14.0              # plus a smoothed random walk (m), so the bends are not regular
+SUPERELLIPSE_N = 3.0           # corner roundness of the loop (higher = squarer)
 LOOP_STEP = 4.0                # ring road vertex spacing (m)
 SMOOTH_WINDOW = 120.0          # ring road height smoothing along the loop (m)
 MAX_GRADE = 0.09               # ring road max slope
@@ -60,6 +62,22 @@ def _resample_closed(pts, step):
     n = max(16, int(round(s[-1] / step)))
     t = np.linspace(0, s[-1], n, endpoint=False)
     return np.stack([np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1])], axis=1)
+
+
+def _soft_clip(P, lo, hi, knee=40.0):
+    """Keeps points inside [lo, hi] without the straight runs a hard clip makes: within `knee`
+    of a limit the overshoot is squashed smoothly, so the wobble still shows."""
+    out = P.copy()
+    for ax in (0, 1):
+        v = out[:, ax]
+        top = hi[ax] - knee
+        over = v > top
+        v[over] = top + knee * np.tanh((v[over] - top) / knee)
+        bot = lo[ax] + knee
+        under = v < bot
+        v[under] = bot - knee * np.tanh((bot - v[under]) / knee)
+        out[:, ax] = v
+    return out
 
 
 def _loop_frames(P, centre):
@@ -231,6 +249,11 @@ def apply(hm_in, meta, buildings, roads, trees, landmarks, green, sidewalk_width
     m = np.full_like(th, LOOP_INSET)
     for amp, k in LOOP_WOBBLE:
         m += amp * np.sin(k * th + rng.uniform(0, 2 * np.pi))
+    walk = np.cumsum(rng.normal(0.0, 1.0, th.size))
+    walk -= np.linspace(0, walk[-1], th.size)            # closes the loop
+    walk = _circular_smooth(walk, 90)
+    walk = (walk - walk.mean()) / (walk.std() + 1e-9)
+    m += LOOP_NOISE * walk
     a, b = sx / 2 - m, sz / 2 - m
     e = 2.0 / SUPERELLIPSE_N
     P = np.stack([centre[0] + a * np.sign(np.cos(th)) * np.abs(np.cos(th)) ** e,
@@ -265,9 +288,9 @@ def apply(hm_in, meta, buildings, roads, trees, landmarks, green, sidewalk_width
         for k in np.where(need > 0)[0]:
             dist = np.minimum(np.abs(s_idx - idx[k]), loop.n - np.abs(s_idx - idx[k])) * LOOP_STEP
             push = np.maximum(push, (need[k] + 1.0) * np.exp(-(dist / 45.0) ** 2))
-        P = np.clip(P + loop.N * push[:, None], lim_lo, lim_hi)
+        P = _soft_clip(P + loop.N * push[:, None], lim_lo, lim_hi)
         P = _resample_closed(P, LOOP_STEP)
-    P = np.clip(P, lim_lo, lim_hi)
+    P = _soft_clip(P, lim_lo, lim_hi)
     loop = Loop(P, centre)
     n = loop.n
     log(f"ring road: {n * LOOP_STEP:.0f} m loop, {n} points")

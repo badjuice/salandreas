@@ -181,6 +181,19 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	DevKit.label(labels, sw + Vector3(5.25, 3.2, 0.3), "shimmy wall 2.60 m", 44, 0.006)
 	_case(cases, "hang_2.60", sw + Vector3(-2.0, 0, 1.0), Vector2(0, -1), "hang", {"top": y + 2.6, "expect": true})
 
+	# --- vehicle ramps (0.15): kickers to jump a quad or a car off, facing east with a long
+	# run-up from the west edge (the free band between the vault row and the slopes) -------
+	var rp := ramp_spot(map)
+	for kk in 2:
+		var rise := 1.0 + kk
+		var run := rise * 4.0
+		var base := rp + Vector3(0, 0, -2.6 + kk * 5.2)
+		for sd: float in [-1.25, 1.25]:
+			_ramp(mb, mats[C_ORANGE if kk == 0 else C_RED], base + Vector3(0, 0, sd), base + Vector3(run, 0, sd), rise)
+		DevKit.label(labels, base + Vector3(run, rise + 1.0, 0), "kicker %.0f m" % rise, 44, 0.006)
+	DevKit.plaque(mb, labels, mats, rp + Vector3(-6.0, 0, -6.5), Vector2(0, 1), "VEHICLE RAMPS",
+		"Take the quad or the pickup off them", 3.0, 1.0)
+
 	# --- depth posts out into the sea (south shore) ---------------------------------------
 	var dir := Vector2(0, 1)
 	var start := c + Vector2(0, isl.radii.y * 0.78)
@@ -260,9 +273,67 @@ static func _pads(mb: MeshBuilder, parent: Node, mats: Dictionary, map: MapData,
 		if dest == here:
 			continue
 		var target := spawn_of(map, dest)
-		DevKit.pad(mb, parent, mats, at + Vector3(-k * 3.0, 0, 3.5), Vector3(target.x, target.y, target.z), target.w,
-			{"gym": "→ GYM", "zoo": "→ ZOO", "museum": "→ MUSEUM", "town": "→ TOWN"}[dest])
+		DevKit.pad(mb, parent, mats, at + Vector3(-k * 3.0, 0, 3.5), Vector3(target.x, target.y, target.z), target.w, dest)
 		k += 1
+
+
+## Where the town's pads go: a row of three beside the bridge approach, behind the ring road,
+## on the flattest open ground (vegetation keeps clear of them too).
+static func town_pad_spots(map: MapData) -> Array:
+	if map.bridges.is_empty():
+		return []
+	var arrive := spawn_of(map, "town")
+	var b: Dictionary = map.bridges[0]
+	var d := (Vector2(b.b.x, b.b.z) - Vector2(b.a.x, b.a.z)).normalized()
+	var side := Vector2(-d.y, d.x)
+	var base := Vector2(arrive.x, arrive.z)
+	var best := []
+	var best_cost := INF
+	for sgn: float in [1.0, -1.0]:
+		for back: float in [12.0, 14.0, 17.0, 20.0]:
+			var row := []
+			var cost := 0.0
+			for k in 3:
+				var q := base - d * back + side * sgn * (4.5 + k * 2.8)
+				var y := map.height_at(q.x, q.y)
+				row.append(Vector3(q.x, y, q.y))
+				cost += absf(y - arrive.y) + (1.0 - map.normal_at(q.x, q.y).y) * 40.0
+				if map.inside_building(q, 1.5) or y < map.sea_level + 0.4 or map.road_clearance(q) < 0.5:
+					cost += 100.0
+			if cost < best_cost:
+				best_cost = cost
+				best = row
+	return best
+
+
+## A row of pads in town beside the bridge approach, to the gym, zoo and museum.
+static func town_pads(map: MapData, mats: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	root.name = "TownPads"
+	var best := town_pad_spots(map)
+	if best.is_empty():
+		return root
+	var mb := MeshBuilder.new()
+	var k := 0
+	for dest in ["gym", "zoo", "museum"]:
+		var t := spawn_of(map, dest)
+		DevKit.pad(mb, root, mats, best[k], Vector3(t.x, t.y, t.z), t.w, dest)
+		k += 1
+	var mi := MeshInstance3D.new()
+	mi.name = "TownPadsMesh"
+	mi.mesh = mb.commit()
+	root.add_child(mi)
+	return root
+
+
+## Foot of the gym's vehicle ramps (they rise towards +x); the gym's quad and pickup are
+## parked at the west edge, lined up for the run-up (VehicleSpawns).
+static func ramp_spot(map: MapData) -> Vector3:
+	var isl := map.island("gym")
+	if isl.is_empty():
+		return Vector3.INF
+	var c: Vector2 = isl.center
+	return Vector3(c.x - 8.0, isl.plateau, c.y - 4.0)
 
 
 ## Where the teleport pads drop the player: next to each island's pads (or at the bridge

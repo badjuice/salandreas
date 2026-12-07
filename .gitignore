@@ -7,3 +7,6 @@ __pycache__/
 /assets/fonts/*.otf
 /assets/fonts/*.ttf
 /assets/fonts/*.import
+
+# baked world: rebuild with  godot --headless --script res://tools/bake_world.gd
+/scenes/world/espargos.scn

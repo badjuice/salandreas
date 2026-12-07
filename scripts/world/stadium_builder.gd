@@ -168,6 +168,224 @@ static func prepare(map: MapData) -> void:
 static func build(ctx: Dictionary, L: Dictionary) -> void:
 	_track(ctx, L)
 	_stand(ctx, L)
+	_parking(ctx)
+
+
+# ---------------------------------------------------------------- parking --
+
+const STALL_W := 2.6
+const STALL_D := 5.2
+const AISLE := 6.5
+
+static var _lot_cache := {}
+
+
+## The car park on the patch of land between the roads across from the stadium gate:
+## {poly: PackedVector2Array (the lot's edge), axis: Vector2 (along the rows),
+##  stalls: [[centre: Vector2, facing: Vector2 (nose in)], ...], lamps: [Vector2], sign: Vector2}
+## Empty if there is no such patch. Same answer for the bake and VehicleSpawns.
+static func parking_lot(map: MapData) -> Dictionary:
+	if _lot_cache.has(map):
+		return _lot_cache[map]
+	var out := _find_lot(map)
+	_lot_cache[map] = out
+	return out
+
+
+static func _find_lot(map: MapData) -> Dictionary:
+	var L := layout(map)
+	if L.is_empty():
+		return {}
+	var poly: PackedVector2Array = L.poly
+	var centroid := Vector2.ZERO
+	for p in poly:
+		centroid += p
+	centroid /= poly.size()
+	# the doors: the players' entrance in the wall behind the stand
+	var out_dir: Vector2 = L.V * float(L.side)
+	var door := _p(L, 0.0, float(L.d_back))
+	for t in 200:
+		if not Geometry2D.is_point_in_polygon(door + out_dir, poly):
+			break
+		door += out_dir
+	# the nearest patch of land fully closed in by roads (a fill that runs away is open land)
+	var seen := {}
+	var pts := PackedVector2Array()
+	var best_d := INF
+	for ring in range(8, 70, 6):
+		for k in 24:
+			var q := door + Vector2.from_angle(TAU * k / 24.0) * float(ring)
+			var qc := Vector2i(roundi(q.x), roundi(q.y))
+			if seen.has(qc) or map.road_clearance(q, true) < 2.0 or Geometry2D.is_point_in_polygon(q, poly):
+				continue
+			var region := _fill(map, poly, qc, seen, 7000)
+			if region.size() < 900 or region.size() >= 7000:
+				continue
+			# open ground, not a block of houses (their footprints leave holes in the fill)
+			var h := Geometry2D.convex_hull(region)
+			var area := 0.0
+			for i in h.size():
+				area += h[i].cross(h[(i + 1) % h.size()])
+			if region.size() < absf(area) * 0.5 * 0.85:
+				continue
+			if float(ring) < best_d:
+				best_d = float(ring)
+				pts = region
+		if not pts.is_empty():
+			break
+	if pts.is_empty():
+		return {}
+	var gate := door
+	var hull := Geometry2D.convex_hull(pts)
+	var shrunk := Geometry2D.offset_polygon(hull, -1.2)
+	if shrunk.is_empty():
+		return {}
+	var lot: PackedVector2Array = shrunk[0]
+	# rows along the longest edge
+	var axis := Vector2.RIGHT
+	var best := 0.0
+	var edge_a := lot[0]
+	for i in lot.size():
+		var e := lot[(i + 1) % lot.size()] - lot[i]
+		if e.length() > best:
+			best = e.length()
+			axis = e.normalized()
+			edge_a = lot[i]
+	var across := Vector2(-axis.y, axis.x)
+	# make `across` point into the lot
+	var lc := Vector2.ZERO
+	for p in lot:
+		lc += p
+	lc /= lot.size()
+	if (lc - edge_a).dot(across) < 0.0:
+		across = -across
+	var u0 := INF
+	var u1 := -INF
+	var vmax := 0.0
+	for p in lot:
+		u0 = minf(u0, (p - edge_a).dot(axis))
+		u1 = maxf(u1, (p - edge_a).dot(axis))
+		vmax = maxf(vmax, (p - edge_a).dot(across))
+	var stalls := []
+	# a single row along the edge, then back-to-back double rows with an aisle in front
+	var rows := []          # [v of the row's back line, facing sign]
+	var v := 0.6
+	rows.append([v, 1.0])
+	v += STALL_D + AISLE
+	while v + STALL_D * 2.0 < vmax:
+		rows.append([v + STALL_D, -1.0])
+		rows.append([v + STALL_D, 1.0])
+		v += STALL_D * 2.0 + AISLE
+	for r: Array in rows:
+		var vb: float = r[0]
+		var sg: float = r[1]
+		var u := u0 + 1.0
+		while u + STALL_W < u1:
+			var c := edge_a + axis * (u + STALL_W * 0.5) + across * (vb + sg * STALL_D * 0.5)
+			var ok := true
+			var hs := []
+			for cu: float in [-0.5, 0.5]:
+				for cv: float in [-0.5, 0.5]:
+					var q := c + axis * STALL_W * cu + across * STALL_D * cv
+					ok = ok and Geometry2D.is_point_in_polygon(q, lot)
+					hs.append(map.height_at(q.x, q.y))
+			if ok and hs.max() - hs.min() < 0.7:
+				# facing: the way a car drives in (towards the back line)
+				stalls.append([c, -across * sg])
+			u += STALL_W
+	if stalls.size() < 6:
+		return {}
+	var lamps := []
+	for i in lot.size():
+		var e0 := lot[i]
+		var e1 := lot[(i + 1) % lot.size()]
+		var n := maxi(1, int(e0.distance_to(e1) / 28.0))
+		for k in n:
+			lamps.append(e0.lerp(e1, (k + 0.5) / n).lerp(lc, 0.03))
+	var sign_at := lot[0]
+	var sd := INF
+	for p in lot:
+		if p.distance_to(gate) < sd:
+			sd = p.distance_to(gate)
+			sign_at = p.lerp(lc, 0.06)
+	return {"poly": lot, "axis": axis, "stalls": stalls, "lamps": lamps, "sign": sign_at, "gate": gate}
+
+
+## Flood fill (1 m cells) from `start` over land clear of roads, buildings and the stadium;
+## stops at `cap` cells (the patch is not closed in).
+static func _fill(map: MapData, poly: PackedVector2Array, start: Vector2i, seen: Dictionary, cap: int) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var todo: Array[Vector2i] = [start]
+	var mine := {}
+	while not todo.is_empty() and pts.size() < cap:
+		var c: Vector2i = todo.pop_back()
+		if mine.has(c):
+			continue
+		mine[c] = true
+		seen[c] = true
+		var p := Vector2(c)
+		if map.road_clearance(p, true) < 1.0 or map.inside_building(p, 1.5) \
+				or Geometry2D.is_point_in_polygon(p, poly) or map.height_at(p.x, p.y) < map.sea_level + 1.0 \
+				or not map.contains(p, 5.0):
+			continue
+		pts.append(p)
+		for o: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if not mine.has(c + o):
+				todo.append(c + o)
+	return pts
+
+
+static func _parking(ctx: Dictionary) -> void:
+	var map: MapData = ctx.map
+	var m: Dictionary = ctx.m
+	var P := parking_lot(map)
+	if P.is_empty():
+		print("[bake] stadium car park: no room found")
+		return
+	var lot: PackedVector2Array = P.poly
+	LandmarkBuilder._drape(ctx, m.road, lot, 0.05)
+	# kerb all round
+	for i in lot.size():
+		LandmarkBuilder._drape_line(ctx, m.stone, lot[i], lot[(i + 1) % lot.size()], 0.25, 0.12)
+	var axis: Vector2 = P.axis
+	for st: Array in P.stalls:
+		var c: Vector2 = st[0]
+		var f: Vector2 = st[1]
+		# side lines (shared with the neighbour) and a wheel stop at the back
+		for s: float in [-0.5, 0.5]:
+			var a := c + axis * STALL_W * s - f * STALL_D * 0.5
+			LandmarkBuilder._drape_line(ctx, m.line, a, a + f * STALL_D, 0.1, 0.075)
+		var back := c + f * (STALL_D * 0.5 - 0.6)
+		var y := LandmarkBuilder._ground(ctx, back)
+		LandmarkBuilder._box(LandmarkBuilder._chunk(ctx, back), m.stone, Vector3(back.x, y, back.y),
+			Vector3(1.6, 0.14, 0.2), axis, false)
+	for lp: Vector2 in P.lamps:
+		var y := LandmarkBuilder._ground(ctx, lp)
+		var mb := LandmarkBuilder._chunk(ctx, lp)
+		AntennaBuilder.beam(mb, m.metal, Vector3(lp.x, y, lp.y), Vector3(lp.x, y + 6.5, lp.y), 0.14, true)
+		LandmarkBuilder._box(mb, m.metal, Vector3(lp.x, y + 6.4, lp.y), Vector3(0.9, 0.12, 0.35), axis, false)
+		LandmarkBuilder._box(mb, m.lamp, Vector3(lp.x, y + 6.36, lp.y), Vector3(0.7, 0.05, 0.25), axis, false)
+	# the P sign by the way in from the gate
+	var sp: Vector2 = P.sign
+	var sy := LandmarkBuilder._ground(ctx, sp)
+	var mbs := LandmarkBuilder._chunk(ctx, sp)
+	AntennaBuilder.beam(mbs, m.metal, Vector3(sp.x, sy, sp.y), Vector3(sp.x, sy + 2.6, sp.y), 0.08, true)
+	var face: Vector2 = ((P.gate as Vector2) - sp).normalized()
+	var right := Vector2(-face.y, face.x)
+	LandmarkBuilder._box(mbs, m.dev_blue if m.has("dev_blue") else m.metal, Vector3(sp.x, sy + 2.4, sp.y) + Vector3(face.x, 0, face.y) * 0.06,
+		Vector3(0.9, 0.9, 0.06), right, false)
+	var lbl := Label3D.new()
+	lbl.text = "P"
+	lbl.font_size = 96
+	lbl.pixel_size = 0.008
+	lbl.outline_size = 0
+	lbl.modulate = Color.WHITE
+	lbl.position = Vector3(sp.x, sy + 2.85, sp.y) + Vector3(face.x, 0, face.y) * 0.1
+	lbl.rotation.y = DevKit.yaw_facing(face)
+	lbl.double_sided = false
+	lbl.visibility_range_end = 120.0
+	ctx.signs.add_child(lbl)
+	print("[bake] stadium car park: %d bays, %d lamps" % [P.stalls.size(), P.lamps.size()])
 
 
 # ------------------------------------------------------------------ track --
@@ -376,7 +594,14 @@ static func _booth(ctx: Dictionary, L: Dictionary) -> void:
 	_b(ctx, L, m.stadium_wall, BOOTH_HALF, db - 0.4, last, 0.2, H, 0.6)
 	_b(ctx, L, m.stadium_wall, BOOTH_HALF, d0 + 1.2 + (BOOTH_D - 2.0) * 0.5, last + 2.1, 0.2, H - 2.1, BOOTH_D - 2.0)
 	_b(ctx, L, m.stadium_wall, 0, d0 + 0.1, last, w, 1.0, 0.2)                 # low front wall
-	_b(ctx, L, m.glass, 0, d0 + 0.1, last + 1.0, w, H - 1.2, 0.08)             # window
+	# window: see-through glass that breaks (and comes back later)
+	var pane_w := (w - 0.2) / 3.0
+	for k in 3:
+		var u := (k - 1) * (pane_w + 0.1)
+		var gp := _p(L, u, d0 + 0.1)
+		ctx.signs.add_child(BreakableGlass.make(Vector3(pane_w, H - 1.2, 0.05), Vector3(gp.x, last + 1.0, gp.y), L.U))
+		if k < 2:
+			_b(ctx, L, m.stadium_wall, u + (pane_w + 0.1) * 0.5, d0 + 0.1, last + 1.0, 0.1, H - 1.2, 0.12)
 	_b(ctx, L, m.stadium_wall, 0, d0 + 0.1, last + H - 0.2, w, 0.2, 0.2)
 	_b(ctx, L, m.stone, 0, d0 + BOOTH_D * 0.5 - 0.3, last + H, w + 1.2, 0.25, BOOTH_D + 1.0)   # roof
 	# desk with microphones and two monitors
@@ -384,7 +609,7 @@ static func _booth(ctx: Dictionary, L: Dictionary) -> void:
 	for u in [-1.6, 1.6]:
 		_b(ctx, L, m.glass, u, d0 + 0.7, last + 0.8, 0.6, 0.4, 0.05, false)
 		_b(ctx, L, m.metal, u * 0.4, d0 + 0.5, last + 0.8, 0.04, 0.3, 0.04, false)
-	LandmarkBuilder._sign(ctx, _p(L, 0, d0 - 0.02), last + H - 0.1, -L.V * L.side, "RÁDIO MORABEZA", "stadium", 56, 0.006,
+	LandmarkBuilder._sign(ctx, _p(L, 0, d0 - 0.02), last + H + 0.62, -L.V * L.side, "RÁDIO MORABEZA", "stadium", 56, 0.006,
 		w - 0.5, LandmarkBuilder.FEATURE_RANGE)
 	# ladder from the ground up the back of the stand, landing beside the booth door
 	var lad := _p(L, BOOTH_HALF + 1.5, db + 0.3)

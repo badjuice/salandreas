@@ -1,4 +1,4 @@
-"""Monte Curral: rugged, hard-to-climb rock instead of the smooth 30 m DTM hill.
+"""Morro Curral: rugged, hard-to-climb rock instead of the smooth 30 m DTM hill.
 
 On the high ground around the peak (away from roads, the summit trail and buildings):
   - ridged noise roughens the surface (gullies and spurs)
@@ -98,7 +98,7 @@ def apply(hm, origin, step, peak, buildings, roads, log):
     g = np.hypot(*np.gradient(hm, step))
     deg = np.degrees(np.arctan(g))
     zone = w > 0.5
-    log(f"mountain: reshaped {zone.sum() * step * step / 1e4:.1f} ha around Monte Curral; "
+    log(f"mountain: reshaped {zone.sum() * step * step / 1e4:.1f} ha around Morro Curral; "
         f"ground over 50° there: {np.mean(deg[zone] > 50) * 100:.0f}% "
         f"(before {np.mean(np.degrees(np.arctan(np.hypot(*np.gradient(h0, step))))[zone] > 50) * 100:.0f}%), "
         f"height {h0.max():.1f} -> {hm.max():.1f} m")

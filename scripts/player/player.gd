@@ -134,6 +134,10 @@ signal vehicle_entered(v: Vehicle)
 signal vehicle_exited(v: Vehicle)
 signal carjacked(v: Vehicle, driver: Node)
 signal run_over(v: Vehicle, speed: float)
+
+## Something the player can use with F where they stand (a teleport pad): it has prompt() ->
+## String for the help box and use(player) -> bool. Set and cleared by the thing itself.
+var interactable: Node = null
 var vehicle: Vehicle                # the one we're getting into, driving or getting out of
 var horn_input := false
 var noclip := false                 # dev menu: fly through everything (Space up, C down, Shift fast)
@@ -233,6 +237,8 @@ func _physics_process(delta: float) -> void:
 	match state:
 		State.GROUND, State.AIR:
 			if _fight_stance(delta, jump_pressed, use_pressed):
+				pass
+			elif use_pressed and state == State.GROUND and is_instance_valid(interactable) and interactable.call("use", self):
 				pass
 			elif use_pressed and state == State.GROUND and _try_enter_vehicle():
 				pass

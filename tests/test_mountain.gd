@@ -1,5 +1,5 @@
 extends SceneTree
-## Monte Curral should be hard to climb straight up its sides (cliff bands), while the road to
+## Morro Curral should be hard to climb straight up its sides (cliff bands), while the road to
 ## the radio mast stays drivable/walkable.
 ##   godot --headless --script res://tests/test_mountain.gd
 ## Exits with code 0 when all checks pass, 1 otherwise.

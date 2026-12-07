@@ -172,6 +172,13 @@ func load_dir(dir: String) -> Error:
 				"a": Vector3(b.a[0], b.a[2], b.a[1]), "b": Vector3(b.b[0], b.b[2], b.b[1])})
 	StadiumBuilder.prepare(self)    # no houses inside the stadium, level ground under the stand
 	_build_hashes()
+	# the stadium car park (needs the road hash to find its patch of land)
+	var lot := StadiumBuilder.parking_lot(self)
+	if not lot.is_empty():
+		var lc := Vector2.ZERO
+		for q: Vector2 in lot.poly:
+			lc += q
+		areas.append({"kind": "parking", "name": "", "polygon": lot.poly, "center": lc / (lot.poly as PackedVector2Array).size()})
 	return OK
 
 

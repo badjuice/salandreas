@@ -43,6 +43,14 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	_fish_column(mb, live, labels, mats, at.call(-half.x + 25.0, vrow), north)
 	_alley_rule(mb, labels, mats, at.call(-half.x + 37.0, vrow), north)
 	_culling(mb, live, labels, mats, at.call(half.x - 10.0, vrow), north)
+	# second row (0.15): what decides a wall's colour, how traffic drives, the glass
+	var row2 := vrow + 10.0
+	_palettes(mb, labels, mats, map, at.call(-half.x + 24.0, row2), north)
+	_traffic(mb, live, labels, mats, at.call(-half.x + 40.0, row2), north)
+	var gp: Vector3 = at.call(-half.x + 52.0, row2)
+	live.add_child(BreakableGlass.make(Vector3(2.0, 2.0, 0.05), gp + Vector3(0, 0.3, 0), Vector2.RIGHT))
+	DevKit.plaque(mb, labels, mats, gp + Vector3(3.0, 0, -0.5), north, "GLASS",
+		"Breaks when hit; back after 2 min, once nobody is near", 3.0, 1.0)
 
 	DevKit.label(labels, at.call(-half.x + 2.0, -half.y - 2.0) + Vector3(0, 4.0, 0), "MUSEU", 128, 0.012,
 		DevKit.yaw_facing(Vector2(-1, -0.3)), false, Color(1.0, 0.85, 0.35))
@@ -115,6 +123,57 @@ static func _fish_column(mb: MeshBuilder, parent: Node, labels: Node, mats: Dict
 		var a := TAU * k / 5.0
 		ZooBuilder._mesh(parent, UnderwaterBuilder._kelp_mesh(mats.kelp, 2.2), g + Vector3(cos(a) * 1.5, 0.3, sin(a) * 1.5), "kelp")
 	DevKit.plaque(mb, labels, mats, g + Vector3(4.0, 0, -1.0), face, "FISH TANK", "Swims on the GPU", 2.8, 1.1)
+
+
+## Three little houses of one, two and three storeys in their palette groups: the wall
+## texture is picked by height (warm low, cool tall) and by neighbourhood.
+static func _palettes(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData, g: Vector3, face: Vector2) -> void:
+	if not mats.has("wall_by"):
+		return
+	for k in 3:
+		var group: Array = BuildingBuilder.BY_HEIGHT[k]
+		for j in mini(group.size(), 3):
+			var cx := g.x - 4.0 + k * 4.0
+			var cz := g.z - 1.2 + j * 1.4
+			var fp := PackedVector2Array([Vector2(cx - 0.6, cz - 0.5), Vector2(cx + 0.6, cz - 0.5), Vector2(cx + 0.6, cz + 0.5), Vector2(cx - 0.6, cz + 0.5)])
+			var h := (k + 1) * 0.9
+			BuildingBuilder._prism(mb, fp, g.y, g.y + h, 0.08, mats.wall_by[group[j]], mats.roof, [],
+				mats.band_by[group[j]], g.y + 0.3)
+		DevKit.label(labels, Vector3(g.x - 4.0 + k * 4.0, g.y + (k + 1) * 0.9 + 0.6, g.z - 1.8),
+			["1 storey", "2 storeys", "3+ storeys"][k], 36, 0.005, DevKit.yaw_facing(face))
+	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, -3.5), face, "WALL COLOURS",
+		"Warm for low houses, cool for tall ones; each neighbourhood picks its own", 4.4, 1.1)
+
+
+## A toy car going round a little ring road on a table, and how traffic works.
+static func _traffic(mb: MeshBuilder, live: Node, labels: Node, mats: Dictionary, g: Vector3, face: Vector2) -> void:
+	var top := DevKit.plinth(mb, mats, g, Vector2(4.4, 4.4), 0.9)
+	const R := 1.5
+	# the ring road: asphalt ring with a dashed centre line
+	const SEG := 32
+	for i in SEG:
+		var a0 := TAU * i / SEG
+		var a1 := TAU * (i + 1) / SEG
+		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d1 := Vector3(cos(a1), 0, sin(a1))
+		var y := top + Vector3.UP * 0.01
+		mb.add_quad(mats.road, y + d0 * (R - 0.3), y + d1 * (R - 0.3), y + d1 * (R + 0.3), y + d0 * (R + 0.3), Vector3.UP)
+		if i % 2 == 0:
+			mb.add_quad(mats.line, y + d0 * (R - 0.02) + Vector3.UP * 0.005, y + d1 * (R - 0.02) + Vector3.UP * 0.005,
+				y + d1 * (R + 0.02) + Vector3.UP * 0.005, y + d0 * (R + 0.02) + Vector3.UP * 0.005, Vector3.UP)
+	var spin := Spinner.new()
+	spin.name = "ToyTraffic"
+	spin.speed = 0.5
+	spin.range_end = 80.0
+	spin.position = top + Vector3.UP * 0.01
+	live.add_child(spin)
+	var holder := Node3D.new()
+	holder.position = Vector3(R + 0.15, 0, 0)
+	holder.scale = Vector3.ONE * 0.12
+	spin.add_child(holder)
+	ZooBuilder._vehicle_copy(holder, "nakato_aluguer", Vector3.ZERO)
+	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, -3.2), face, "TRAFFIC",
+		"Cars follow the road graph, keep right, slow for bends, wait behind you and overtake", 4.4, 1.1)
 
 
 static func _alley_rule(mb: MeshBuilder, labels: Node, mats: Dictionary, g: Vector3, face: Vector2) -> void:

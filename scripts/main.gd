@@ -65,6 +65,10 @@ func _ready() -> void:
 	speedo.name = "Speedometer"
 	speedo.setup(player)
 	$HUD.add_child(speedo)
+	var prompt := PromptBox.new()
+	prompt.name = "Prompt"
+	prompt.setup(player)
+	$HUD.add_child(prompt)
 	wasted = WastedScreen.new()
 	wasted.name = "Wasted"
 	$HUD.add_child(wasted)

@@ -50,7 +50,7 @@ func _initialize() -> void:
 	for d in map.districts:
 		var z := info.zone_at(d.centroid)
 		# a centroid can fall outside a crescent-shaped district; it must name *a* district
-		_check(names.has(z) or z == "Monte Curral", "zone at the centre of %s: %s" % [d.name, z])
+		_check(names.has(z) or z == "Morro Curral", "zone at the centre of %s: %s" % [d.name, z])
 	info.free()
 	print("PASS: 0 failure(s)" if failures == 0 else "FAIL: %d failure(s)" % failures)
 	quit(1 if failures else 0)

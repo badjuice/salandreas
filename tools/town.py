@@ -6,7 +6,7 @@
     unfinished upper floors with rebar, stair huts)
   - alley walls: narrow gaps between houses of a continuous row are closed with a wall where
     they open onto the street, so the player can't slip behind the row
-  - the summit road (the track up Monte Curral) gets a low stone wall on its downhill side
+  - the summit road (the track up Morro Curral) gets a low stone wall on its downhill side
 
 The OSM levels tag (building:levels) wins where it exists; landmark buildings (police,
 hospital, church, the radio mast...) keep their height.
@@ -183,7 +183,7 @@ def alley_walls(buildings, roads, h_at, log):
 
 
 def summit_wall(roads, peak, h_at, log):
-    """Low stone wall along the downhill side of the track up Monte Curral."""
+    """Low stone wall along the downhill side of the track up Morro Curral."""
     best, best_d = None, 1e9
     for r in roads:
         if r.get("name") == "Avenida Marginal":
@@ -215,13 +215,21 @@ def summit_wall(roads, peak, h_at, log):
     # never on a road: at hairpins the offset line cuts across this road's other leg, and other
     # roads cross or run close; those points are dropped and the wall is split into pieces there
     line = line[2:-3]
+    # every metre: a check at the vertices alone let a long segment cut across a road between
+    # two clear ends
+    seg = np.linalg.norm(np.diff(line, axis=0), axis=1)
+    acc = np.concatenate([[0.0], np.cumsum(seg)])
+    ts = np.arange(0.0, acc[-1], 1.0)
+    line = np.stack([np.interp(ts, acc, line[:, 0]), np.interp(ts, acc, line[:, 1])], axis=1)
     ok = np.ones(len(line), bool)
     for r in roads:
         R_ = np.array(r["points"])[:, [0, 2]]
         if len(R_) < 2:
             continue
         # (the wall sits SUMMIT_WALL_OFFSET off its own road, so keep the margin under that)
-        clear = r["width"] / 2 + r.get("sidewalk_width", 0.0) + min(0.6, SUMMIT_WALL_OFFSET * 0.7)
+        # other roads: room for the wall's thickness and a kerb beside it
+        clear = r["width"] / 2 + r.get("sidewalk_width", 0.0) + (
+            min(0.6, SUMMIT_WALL_OFFSET * 0.7) if r is best else 1.4)
         a_, b_ = R_[:-1], R_[1:]
         ab = b_ - a_
         t = np.clip(((line[:, None, :] - a_[None]) * ab[None]).sum(-1) / np.maximum((ab ** 2).sum(-1), 1e-9)[None], 0, 1)
@@ -237,6 +245,7 @@ def summit_wall(roads, peak, h_at, log):
             run = []
     if len(run) >= 3:
         walls.append(run)
+    walls = [w[::3] + ([w[-1]] if (len(w) - 1) % 3 else []) for w in walls]
     log(f"summit wall: {sum(len(w) for w in walls)} points in {len(walls)} pieces along road {best['id']} "
         f"({'left' if s > 0 else 'right'} side), {int((~ok).sum())} points dropped off roads")
     return [{"type": "summit", "points": w, "height": SUMMIT_WALL_HEIGHT, "road": best["id"]} for w in walls]

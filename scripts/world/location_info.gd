@@ -5,7 +5,7 @@ extends Node
 ## road names (real OSM names plus fictional ones). The HUD asks it where the player is
 ## (GTA-style location text).
 
-## Local names win within a radius: hill tops (Monte Curral), the harbour, islets, the bridge.
+## Local names win within a radius: hill tops (Morro Curral), the harbour, islets, the bridge.
 const LOCAL_RADIUS := {"peak": 160.0, "volcano": 160.0, "harbour": 90.0, "islet": 110.0, "bridge": 120.0}
 
 @export var default_zone := "Espargos"

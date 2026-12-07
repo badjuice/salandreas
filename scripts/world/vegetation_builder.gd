@@ -168,6 +168,8 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 		# not inside the stadium, and the crown clear of its wall
 		if _near_walls(walls, Vector2(p0.x, p0.z), float(t.crown) * 0.6 + 0.5, true):
 			continue
+		if not map.area_at(Vector2(p0.x, p0.z), ["parking"]).is_empty():
+			continue
 		var species: String = TREE_SPECIES[absi(hash(Vector2i(roundi(p0.x * 10), roundi(p0.z * 10)))) % TREE_SPECIES.size()]
 		var tint := absi(hash(roundi(p0.x * 7 + p0.z * 13))) % 3
 		var key := "%s|%d|%.1f|%d" % [species, int(t.trunk), t.crown, tint]
@@ -221,6 +223,7 @@ static func tree_mesh(trunk_h: float, crown: float, mats: Dictionary, crown_mat:
 static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 	var node := Node3D.new()
 	node.name = "Wild"
+	var pad_spots := GymBuilder.town_pad_spots(map)
 	var meshes := wild_meshes(mats)
 	var green := Image.load_from_file(ProjectSettings.globalize_path(map.green_mask_path))
 	var coast: Image = null
@@ -251,6 +254,11 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 				continue
 			if map.in_port(p, 2.0) or map.on_dev_island(p) or map.near_bridge(p, 1.5):
 				continue
+			var on_pad := false
+			for q: Vector3 in pad_spots:
+				on_pad = on_pad or Vector2(q.x, q.z).distance_to(p) < 3.0
+			if on_pad:
+				continue
 			if coast and not type in BEACH_TYPES:   # only rocks and succulents on beaches
 				var cx := clampi(roundi((p.x - map.origin.x) / map.step), 0, map.cols - 1)
 				var cz := clampi(roundi((p.y - map.origin.y) / map.step), 0, map.rows - 1)
@@ -262,7 +270,7 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 				continue
 			if map.inside_building(p, 1.5):
 				continue
-			if not map.area_at(p, ["pitch", "pool", "plaza", "stadium"]).is_empty():
+			if not map.area_at(p, ["pitch", "pool", "plaza", "stadium", "parking"]).is_empty():
 				continue
 			if _near_walls(stadium_walls, p, 2.2, false):     # a big bush would poke through the wall
 				continue

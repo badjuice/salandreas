@@ -9,6 +9,7 @@ const DATA_DIR := "res://data/espargos"
 const OUT_SCENE := "res://scenes/world/espargos.scn"
 const MAT_DIR := "res://assets/materials"
 const TEX := "res://assets/textures/prototype/"
+const GRID := "res://assets/textures/grid/"    # the game's own pack (tools/make_textures.py)
 
 
 func _init() -> void:
@@ -53,6 +54,8 @@ func _init() -> void:
 	dev.add_child(GymBuilder.build(map, mats))
 	dev.add_child(ZooBuilder.build(map, mats))
 	dev.add_child(MuseumBuilder.build(map, mats))
+	dev.add_child(GymBuilder.town_pads(map, mats))
+	dev.add_child(PalmIsletBuilder.build(map, mats))
 	# minimap / big map icons for the three islets
 	for isl in map.islands:
 		var mk := Marker3D.new()
@@ -141,28 +144,28 @@ func _materials(map: MapData) -> Dictionary:
 	m.sea = _save(sea, "sea")
 	# roads (world-space triplanar so overlapping pieces match)
 	# roads, sidewalks and roofs get world-XZ UVs from the builders (MeshBuilder.planar_uv)
-	m.road = _save(_planar(_tex_mat(TEX + "Dark/texture_09.png", Color(0.85, 0.85, 0.88), 1.0, false), 0.25), "road")
-	m.sidewalk = _save(_planar(_tex_mat(TEX + "Light/texture_07.png", Color(0.95, 0.93, 0.9), 1.0, false), 0.5), "sidewalk")
+	m.road = _save(_planar(_tex_mat(GRID + "asphalt.png", Color(1, 1, 1), 1.0, false), 0.25), "road")
+	# sidewalks: calçada portuguesa on the main streets, basalt cobbles on the others
+	m.sidewalk = _save(_planar(_tex_mat(GRID + "calcada.png", Color(1, 1, 1), 1.0, false), 0.5), "sidewalk")
+	m.sidewalk_cobble = _save(_planar(_tex_mat(GRID + "cobble.png", Color(1, 1, 1), 1.0, false), 0.5), "sidewalk_cobble")
 	m.curb = _save(_tex_mat(TEX + "Light/texture_13.png", Color(0.75, 0.75, 0.75), 1.0, true), "curb")
-	m.roof = _save(_planar(_tex_mat(TEX + "Dark/texture_02.png", Color(0.75, 0.72, 0.7), 1.0, false), 0.25), "roof")
-	# building walls: Kenney "window" pattern per colour + the user's orange wall texture
+	m.roof = _save(_planar(_tex_mat(GRID + "roof_grid.png", Color(1, 1, 1), 1.0, false), 0.25), "roof")
+	# building walls: grid pack, one material per palette plus its plinth band (BuildingBuilder
+	# picks the palette by height and neighbourhood)
 	m.walls = []
-	for spec in [["Light/texture_11.png", "light"], ["Orange/texture_13.png", "orange"],
-			["Red/texture_13.png", "red"], ["Green/texture_13.png", "green"],
-			["Purple/texture_13.png", "purple"], ["Light/texture_11.png", "cream"]]:
-		var tint := Color(1.0, 0.93, 0.78) if spec[1] == "cream" else Color.WHITE
-		m.walls.append(_save(_tex_mat(TEX + spec[0], tint, 1.0, false), "wall_" + spec[1]))
-	var wall_orange := _tex_mat(TEX + "wall_orange.png", Color.WHITE, 1.0, false)
-	wall_orange.uv1_scale = Vector3(3, 3, 1)   # walls use 3 m UV tiles; this texture is 1 m
-	m.walls.append(_save(wall_orange, "wall_orange_grid"))
-	# landmark buildings: wall texture per kind (police, hospital...)
+	m.wall_by = {}
+	m.band_by = {}
+	for pal in BuildingBuilder.PALETTES:
+		var w := _save(_tex_mat(GRID + "wall_%s.png" % pal, Color.WHITE, 1.0, false), "wall_" + pal)
+		m.wall_by[pal] = w
+		m.walls.append(w)
+		m.band_by[pal] = _save(_tex_mat(GRID + "band_%s.png" % pal, Color.WHITE, 1.0, false), "band_" + pal)
+	# landmark buildings: palette per kind (police, hospital...)
 	m.kind_walls = {}
-	for spec in [["police", "Light/texture_11.png", Color(0.80, 0.88, 1.0)],
-			["hospital", "Light/texture_11.png", Color(1.0, 1.0, 1.0)],
-			["fire_station", "Red/texture_13.png", Color(1.0, 0.85, 0.85)],
-			["church", "Light/texture_11.png", Color(1.0, 0.96, 0.86)],
-			["school", "Light/texture_11.png", Color(1.0, 0.88, 0.55)],
-			["tower", "Light/texture_01.png", Color(0.95, 0.95, 0.95)],
+	for spec in [["police", "sky"], ["hospital", "cream"], ["fire_station", "terracotta"], ["church", "cream"],
+			["school", "ochre"]]:
+		m.kind_walls[spec[0]] = m.wall_by[spec[1]]
+	for spec in [["tower", "Light/texture_01.png", Color(0.95, 0.95, 0.95)],
 			["tank", "Light/texture_01.png", Color(0.85, 0.87, 0.88)]]:
 		m.kind_walls[spec[0]] = _save(_tex_mat(TEX + spec[1], spec[2], 1.0, false), "wall_" + spec[0])
 	# landmark details (LandmarkBuilder)
@@ -195,7 +198,7 @@ func _materials(map: MapData) -> Dictionary:
 		e.emission = spec[1]
 		e.emission_energy_multiplier = spec[2]
 		m[spec[0]] = _save(e, "lm_" + spec[0])
-	m.plaza = _save(_planar(_tex_mat(TEX + "Light/texture_07.png", Color(1.0, 0.93, 0.82), 1.0, false), 0.35), "plaza")
+	m.plaza = _save(_planar(_tex_mat(GRID + "calcada.png", Color(1.0, 0.97, 0.92), 1.0, false), 0.5), "plaza")
 	m.tartan = _save(_planar(_tex_mat(TEX + "Light/texture_01.png", Color(0.70, 0.27, 0.20), 1.0, false), 0.1), "tartan")
 	m.track = _save(_planar(_tex_mat(TEX + "Light/texture_01.png", Color(0.78, 0.66, 0.52), 1.0, false), 0.1), "track")
 	# port (PortBuilder)

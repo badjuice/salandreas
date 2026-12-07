@@ -13,6 +13,25 @@ const WALL_TILE := 3.0     # metres per texture repeat on walls (one storey / on
 const PARAPET := 0.4       # default when the converter gave none
 const ROOF_DETAIL_RANGE := 220.0
 const OCCLUDER_MIN_HEIGHT := 2.5
+const BAND_H := 1.0        # plinth band along the bottom of the walls (above the ground)
+
+## Wall palettes of the grid texture pack (tools/make_textures.py), grouped by how tall the
+## house is: low ones in the warm earth colours, the taller ones in the cooler colours. Within
+## a group the neighbourhood picks the colours, so a district has its own look.
+const PALETTES := ["teal", "mint", "orange", "terracotta", "sand", "cream", "lavender", "sky", "ochre", "rose"]
+const BY_HEIGHT := [
+	["sand", "cream", "terracotta", "ochre", "rose"],      # one storey
+	["orange", "mint", "sky", "cream", "terracotta", "rose"],   # two
+	["teal", "lavender", "sky", "mint", "orange"],         # three and up
+]
+
+
+static func palette_for(map: MapData, b: Dictionary) -> String:
+	var h: float = b.height
+	var group: Array = BY_HEIGHT[0 if h < 4.5 else (1 if h < 7.5 else 2)]
+	var d := map.district_at(b.center) if map.has_method("district_at") else -1
+	var k := (maxi(d, 0) * 3 + absi(hash(b.id * 7919)) % 3) % group.size()
+	return group[k]
 
 
 ## kind_walls: building kind (police, hospital, church...) -> wall material, overriding the
@@ -31,9 +50,14 @@ static func build(map: MapData, wall_mats: Array, roof_mat: Material, kind_walls
 			details[key] = MeshBuilder.new()
 			occ[key] = [PackedVector3Array(), PackedInt32Array()]
 		var wall: Material = wall_mats[absi(hash(b.id * 7919)) % wall_mats.size()]
+		var band: Material = null
+		if mats.has("wall_by"):
+			var pal := palette_for(map, b)
+			wall = mats.wall_by[pal]
+			band = mats.band_by[pal]
 		if kind_walls.has(b.kind):
 			wall = kind_walls[b.kind]
-		_building(chunks[key], b, wall, roof_mat, occ[key])
+		_building(chunks[key], b, wall, roof_mat, occ[key], band)
 		if not b.roof.is_empty() and not mats.is_empty():
 			_roof_details(details[key], b, wall, mats)
 	for key in chunks:
@@ -75,7 +99,7 @@ static func _signed_area(fp: PackedVector2Array) -> float:
 	return a * 0.5
 
 
-static func _building(mb: MeshBuilder, b: Dictionary, wall: Material, roof: Material, occ: Array) -> void:
+static func _building(mb: MeshBuilder, b: Dictionary, wall: Material, roof: Material, occ: Array, band: Material = null) -> void:
 	var fp: PackedVector2Array = b.footprint
 	var y0: float = b.base - SINK
 	var y1: float = b.top_ground + b.height
@@ -83,16 +107,16 @@ static func _building(mb: MeshBuilder, b: Dictionary, wall: Material, roof: Mate
 	if b.has("upper"):
 		# recessed top floor: the main block stops one storey lower, with a roof terrace
 		var y_low: float = y1 - b.upper_height
-		_prism(mb, fp, y0, y_low, parapet, wall, roof, occ)
+		_prism(mb, fp, y0, y_low, parapet, wall, roof, occ, band, float(b.base) + BAND_H)
 		_prism(mb, b.upper, y_low, y1, 0.25, wall, roof, [])
 	else:
-		_prism(mb, fp, y0, y1, parapet, wall, roof, occ)
+		_prism(mb, fp, y0, y1, parapet, wall, roof, occ, band, float(b.base) + BAND_H)
 
 
 ## Walls from y0 to y1 around fp, a parapet of height `parapet` and a flat roof at y1.
 ## occ: [vertices, indices] of the chunk occluder (or empty to skip).
 static func _prism(mb: MeshBuilder, fp: PackedVector2Array, y0: float, y1: float, parapet: float,
-		wall: Material, roof: Material, occ: Array) -> void:
+		wall: Material, roof: Material, occ: Array, band: Material = null, band_top := -INF) -> void:
 	var ccw := _signed_area(fp) > 0.0
 	var u := 0.0
 	var oy0 := y0 + SINK + 0.3
@@ -112,9 +136,19 @@ static func _prism(mb: MeshBuilder, fp: PackedVector2Array, y0: float, y1: float
 		var v_top := 0.0
 		var v_bot := (y1 - y0) / WALL_TILE
 		# u runs against the edge direction so textures read correctly from outside
-		mb.add_quad(wall,
-			Vector3(a.x, y1, a.y), Vector3(c.x, y1, c.y), Vector3(c.x, y0, c.y), Vector3(a.x, y0, a.y), n,
-			Vector2(-u, v_top), Vector2(-u1, v_top), Vector2(-u1, v_bot), Vector2(-u, v_bot), true)
+		if band != null and band_top > y0 and band_top < y1 - 1.0:
+			# the plinth band from the foot of the wall up to band_top, the wall above it
+			var v_b := (y1 - band_top) / WALL_TILE
+			mb.add_quad(wall,
+				Vector3(a.x, y1, a.y), Vector3(c.x, y1, c.y), Vector3(c.x, band_top, c.y), Vector3(a.x, band_top, a.y), n,
+				Vector2(-u, v_top), Vector2(-u1, v_top), Vector2(-u1, v_b), Vector2(-u, v_b), true)
+			mb.add_quad(band,
+				Vector3(a.x, band_top, a.y), Vector3(c.x, band_top, c.y), Vector3(c.x, y0, c.y), Vector3(a.x, y0, a.y), n,
+				Vector2(-u, v_b), Vector2(-u1, v_b), Vector2(-u1, v_bot), Vector2(-u, v_bot), true)
+		else:
+			mb.add_quad(wall,
+				Vector3(a.x, y1, a.y), Vector3(c.x, y1, c.y), Vector3(c.x, y0, c.y), Vector3(a.x, y0, a.y), n,
+				Vector2(-u, v_top), Vector2(-u1, v_top), Vector2(-u1, v_bot), Vector2(-u, v_bot), true)
 		if occ_ok and len > 1.5:
 			# occluder slightly inside the wall so it never hides the wall itself
 			var ai := a - n2 * 0.15

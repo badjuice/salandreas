@@ -349,7 +349,7 @@ func _player_tab(t: VBoxContainer) -> void:
 func _cheats_tab(t: VBoxContainer) -> void:
 	_header(t, "Teleport")
 	var places := [["Town (spawn)", "spawn"], ["Gym islet", "gym"], ["Zoo islet", "zoo"], ["Museum islet", "museum"],
-		["Monte Curral summit", "summit"], ["Fishing port", "port"], ["Suspension bridge", "bridge"], ["Under water (fish)", "fish"]]
+		["Morro Curral summit", "summit"], ["Fishing port", "port"], ["Suspension bridge", "bridge"], ["Under water (fish)", "fish"]]
 	var grid := GridContainer.new()
 	grid.columns = 2
 	t.add_child(grid)

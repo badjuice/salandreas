@@ -25,6 +25,8 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		if not chunks.has(key):
 			chunks[key] = MeshBuilder.new()
 			chunks[key].planar_uv = {mats.road: true, mats.sidewalk: true}
+			if mats.has("sidewalk_cobble"):
+				chunks[key].planar_uv[mats.sidewalk_cobble] = true
 		var mb: MeshBuilder = chunks[key]
 		_ribbon(map, mb, mats.road, line, road.width)
 		for p in road.points:
@@ -117,6 +119,10 @@ static func _sidewalk(map: MapData, mb: MeshBuilder, mats: Dictionary, road: Dic
 		line: PackedVector2Array, side: float) -> void:
 	var w_in: float = road.width * 0.5
 	var w_out: float = w_in + road.sidewalk_width
+	# calçada portuguesa on the main streets and the busy ones, cobbles elsewhere
+	var swm: Material = mats.sidewalk
+	if mats.has("sidewalk_cobble") and road["class"] != "major" and float(road.get("building_density", 0.0)) < 18.0:
+		swm = mats.sidewalk_cobble
 	# decide which samples keep a sidewalk (not where another road's surface is)
 	var keep := []
 	for i in line.size():
@@ -137,12 +143,12 @@ static func _sidewalk(map: MapData, mb: MeshBuilder, mats: Dictionary, road: Dic
 		while j + 1 < line.size() and keep[j + 1]:
 			j += 1
 		if j > i:
-			_sidewalk_run(map, mb, mats, line, i, j, side, w_in, w_out)
+			_sidewalk_run(map, mb, mats, line, i, j, side, w_in, w_out, swm)
 		i = j + 1
 
 
 static func _sidewalk_run(map: MapData, mb: MeshBuilder, mats: Dictionary, line: PackedVector2Array,
-		i0: int, i1: int, side: float, w_in: float, w_out: float) -> void:
+		i0: int, i1: int, side: float, w_in: float, w_out: float, swm: Material) -> void:
 	var top_lift := ROAD_LIFT + CURB_HEIGHT
 	var prev := {}
 	for i in range(i0, i1 + 1):
@@ -168,7 +174,7 @@ static func _sidewalk_run(map: MapData, mb: MeshBuilder, mats: Dictionary, line:
 			var b: Vector3 = cur.out_bevel + off
 			mb.add_collision_quad(cur.in_top, cur.out_top, b, a)
 		if not prev.is_empty():
-			mb.add_quad(mats.sidewalk, prev.in_top, prev.out_top, cur.out_top, cur.in_top, Vector3.UP,
+			mb.add_quad(swm, prev.in_top, prev.out_top, cur.out_top, cur.in_top, Vector3.UP,
 				Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, true)
 			mb.add_quad(mats.curb, prev.in_low, prev.in_top, cur.in_top, cur.in_low, -cur.dir)
 			mb.add_quad(mats.curb, prev.out_top, prev.out_low, cur.out_low, cur.out_top, cur.dir)

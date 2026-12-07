@@ -16,7 +16,7 @@ uniform vec2 map_size = vec2(930.0, 924.0);
 uniform vec3 sand_color : source_color = vec3(0.80, 0.68, 0.50);
 uniform vec3 dirt_color : source_color = vec3(0.60, 0.45, 0.32);
 uniform vec3 rock_color : source_color = vec3(0.42, 0.36, 0.31);
-// volcanic rock of Monte Curral: dark basalt, rusty scoria, grey strata
+// volcanic rock of Morro Curral: dark basalt, rusty scoria, grey strata
 uniform vec3 basalt_color : source_color = vec3(0.24, 0.22, 0.21);
 uniform vec3 scoria_color : source_color = vec3(0.47, 0.27, 0.19);
 uniform vec3 strata_color : source_color = vec3(0.55, 0.53, 0.50);

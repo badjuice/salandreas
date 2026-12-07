@@ -23,15 +23,19 @@ SEED = 5150
 
 # name, kind, offset from the zoo island centre (x, z), radii (along x, along z)
 ISLANDS = [
-    ("Ilhéu do Ginásio", "gym", (-300.0, 95.0), (72.0, 58.0)),
-    ("Ilhéu do Zoo", "zoo", (0.0, 0.0), (82.0, 64.0)),
-    ("Ilhéu do Museu", "museum", (285.0, 150.0), (68.0, 56.0)),
+    ("Ilhéu do Ginásio", "gym", (-430.0, 70.0), (92.0, 72.0)),
+    ("Ilhéu do Zoo", "zoo", (0.0, 0.0), (102.0, 80.0)),
+    ("Ilhéu do Museu", "museum", (415.0, 135.0), (88.0, 70.0)),
+    # no bridge: a sandbank with palms, a lawn chair and a cocktail, swim or drive a quad over
+    ("Ilhéu da Palmeira", "palm", (-185.0, 205.0), (24.0, 19.0)),
 ]
+PALM_PLATEAU = 1.5             # the palm islet is a low sandbank
 # shoreline: harmonics (order, amplitude) plus one headland or spit per island, so no two
 # islets look alike; the plateau edge only ever grows outwards from the clean ellipse (the
 # builders rely on its inscribed square)
-SHORE_HARMONICS = ((2, 0.10), (3, 0.11), (4, 0.07), (5, 0.07), (7, 0.05), (9, 0.035), (13, 0.02))
+SHORE_HARMONICS = ((2, 0.13), (3, 0.14), (4, 0.09), (5, 0.08), (6, 0.05), (7, 0.06), (9, 0.045), (11, 0.03), (13, 0.025))
 HEADLAND = (0.45, 0.55)        # extra reach (× radius) and angular width (rad) of the headland
+COVE = (0.22, 0.4)             # a bay cut into the beach on another side (depth × radius, width)
 SHORE_MIN = 0.92               # never closer to the centre than this (keeps the beach)
 
 
@@ -83,11 +87,22 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
         dx, dz = (gx - c[0]) / rx, (gz - c[1]) / rz
         ang = np.arctan2(dz, dx)
         # bridges land towards the zoo (and the town for the zoo): keep the headland away
-        to_bridges = [math.atan2((zoo_c[1] - c[1]) / rz, (zoo_c[0] - c[0]) / rx)] if kind != "zoo" else \
-            [math.atan2(-1.0, 0.0)] + [math.atan2(o[1] / rz, o[0] / rx) for _, k_, o, _ in ISLANDS if k_ != "zoo"]
+        if kind == "zoo":
+            to_bridges = [math.atan2(-1.0, 0.0)] + [math.atan2(o[1] / rz, o[0] / rx) for _, k_, o, _ in ISLANDS if k_ in ("gym", "museum")]
+        elif kind == "palm":
+            to_bridges = []
+        else:
+            # to the zoo and north to the ring road (its own bridge to town)
+            to_bridges = [math.atan2((zoo_c[1] - c[1]) / rz, (zoo_c[0] - c[0]) / rx), math.atan2(-1.0, 0.0)]
         for _ in range(50):
             head_at = rng.uniform(-math.pi, math.pi)
             if all(abs((head_at - b + math.pi) % math.tau - math.pi) > 1.1 for b in to_bridges):
+                break
+
+        for _ in range(50):
+            cove_at = rng.uniform(-math.pi, math.pi)
+            if abs((cove_at - head_at + math.pi) % math.tau - math.pi) > 1.4 and \
+                    all(abs((cove_at - b + math.pi) % math.tau - math.pi) > 1.0 for b in to_bridges):
                 break
 
         def shore_of(a):
@@ -96,23 +111,31 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
                 w += amp * np.sin(m * a + phases[m])
             da = (a - head_at + np.pi) % (2 * np.pi) - np.pi
             w += HEADLAND[0] * np.exp(-(da / HEADLAND[1]) ** 2)
+            dc = (a - cove_at + np.pi) % (2 * np.pi) - np.pi
+            w -= COVE[0] * np.exp(-(dc / COVE[1]) ** 2)
             # the bridge landings stay close to the plain ellipse
             for b in to_bridges:
                 db = (a - b + np.pi) % (2 * np.pi) - np.pi
                 w *= 1.0 - 0.8 * np.exp(-(db / 0.35) ** 2)
-            return np.maximum(1.0 + w, SHORE_MIN)
+            return np.maximum(1.0 + w, SHORE_MIN if kind != "palm" else 0.75)
         phases = {m: rng.uniform(0, math.tau) for m, _ in SHORE_HARMONICS}
         rel = np.hypot(dx, dz)
         shore = shore_of(ang)
         plateau_edge_rel = PLATEAU_REL * (1.0 + np.maximum(0.0, (shore - 1.0) * 0.7))
         rad_m = min(rx, rz)
-        h = np.where(rel <= plateau_edge_rel, PLATEAU,
-                     PLATEAU - (PLATEAU - 1.2) * _smoothstep(plateau_edge_rel, BEACH_REL * shore, rel))
-        # beach down to the waterline, then the sea bed
-        beach = 1.2 - 1.2 * _smoothstep(BEACH_REL * shore, shore, rel)
-        h = np.where(rel < BEACH_REL * shore, h, beach)
+        top = PLATEAU if kind != "palm" else PALM_PLATEAU
+        if kind == "palm":
+            # a sandbank: a low dome of sand with a few ripples, all beach
+            h = top * (1.0 - _smoothstep(0.0, shore, rel) ** 1.6) + 0.12 * np.sin(gx * 0.35) * np.sin(gz * 0.29)
+            h = np.maximum(h, 0.0)
+        else:
+            h = np.where(rel <= plateau_edge_rel, top,
+                         top - (top - 1.2) * _smoothstep(plateau_edge_rel, BEACH_REL * shore, rel))
+            # beach down to the waterline, then the sea bed
+            beach = 1.2 - 1.2 * _smoothstep(BEACH_REL * shore, shore, rel)
+            h = np.where(rel < BEACH_REL * shore, h, beach)
         outside = (rel - shore) * rad_m
-        seabed = sea - SEA_BED_DEPTH * _smoothstep(0, SEA_SLOPE, outside)
+        seabed = sea - (SEA_BED_DEPTH if kind != "palm" else 5.0) * _smoothstep(0, SEA_SLOPE, outside)
         h = np.where(rel <= shore, h, seabed)
         mask = rel < shore + SEA_SLOPE / rad_m + 0.05
         hm[mask] = np.maximum(hm[mask], h[mask].astype(np.float32))
@@ -131,7 +154,7 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
             p = c + np.array([math.cos(t) * rx, math.sin(t) * rz]) * lo
             outline.append([round(float(p[0]), 2), round(float(p[1]), 2)])
         out["islands"].append({"name": name, "kind": kind, "center": [round(float(c[0]), 2), round(float(c[1]), 2)],
-                               "radii": [rx, rz], "plateau": PLATEAU + sea, "plateau_rel": PLATEAU_REL,
+                               "radii": [rx, rz], "plateau": top + sea, "plateau_rel": PLATEAU_REL,
                                "outline": outline})
         landmarks.setdefault("places", []).append({"name": name, "type": "islet",
                                                    "pos": [round(float(c[0]), 2), round(float(c[1]), 2)]})
@@ -143,7 +166,7 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
         e = c + np.array([math.cos(t) * isl["radii"][0], math.sin(t) * isl["radii"][1]]) * (PLATEAU_REL - 0.03)
         return [round(float(e[0]), 2), round(float(e[1]), 2)]
 
-    gym, zoo, museum = out["islands"]
+    gym, zoo, museum = out["islands"][:3]
     a = [round(float(start[0]), 2), round(float(start[1]), 2)]
     b = plateau_edge(zoo, start)
     out["bridges"].append({"name": "Ponte Suspensa", "kind": "suspension", "a": a + [round(start_h, 3)],
@@ -153,6 +176,32 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
         pb = plateau_edge(other, zoo["center"])
         out["bridges"].append({"name": "Ponte do " + ("Ginásio" if other["kind"] == "gym" else "Museu"),
                                "kind": "foot", "a": pa + [PLATEAU + sea], "b": pb + [PLATEAU + sea], "width": 3.2})
+    # each outer islet also gets its own bridge to the ring road: from the nearest low point
+    # of the south side of the road
+    for other, bname in ((gym, "Ponte do Oeste"), (museum, "Ponte do Leste")):
+        oc = np.array(other["center"])
+        best, best_cost = None, 1e18
+        for q in range(len(loop)):
+            if loop[q, 4] < 0.5 or port_w[q] > 0.01:
+                continue
+            p0 = loop[q, :2] + loop[q, 3:5] * (road_half + 0.5)
+            d = math.dist(p0, oc)
+            # keep clear of the main bridge's landing
+            if math.dist(p0, start) < 120.0:
+                continue
+            cost = d + float(loop[q, 2]) * 4.0
+            if cost < best_cost:
+                best_cost, best = cost, (p0, float(loop[q, 2]))
+        if best is None:
+            continue
+        p0, ph = best
+        pa = [round(float(p0[0]), 2), round(float(p0[1]), 2)]
+        pb = plateau_edge(other, p0)
+        out["bridges"].append({"name": bname, "kind": "suspension", "a": pa + [round(ph, 3)],
+                               "b": pb + [PLATEAU + sea], "width": 7.0})
+        landmarks["places"].append({"name": bname, "type": "bridge",
+                                    "pos": [round((pa[0] + pb[0]) / 2, 2), round((pa[1] + pb[1]) / 2, 2)]})
+        log(f"islands: {bname} {math.dist(pa, pb):.0f} m to the {other['kind']} islet")
     landmarks["places"].append({"name": "Ponte Suspensa", "type": "bridge",
                                 "pos": [round((a[0] + b[0]) / 2, 2), round((a[1] + b[1]) / 2, 2)]})
     L = math.dist(a, b)

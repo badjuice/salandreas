@@ -27,7 +27,7 @@ func _run() -> void:
 	player.use_device_input = false
 	await _frames(30)
 	var vehicles: Array = main.get("vehicles").get_children()
-	_check(vehicles.size() == 12, "12 vehicles spawned (%d)" % vehicles.size())
+	_check(vehicles.size() >= 20, "20+ vehicles spawned (%d)" % vehicles.size())
 	var count := {}
 	var bad := 0
 	for v: Vehicle in vehicles:
@@ -35,7 +35,12 @@ func _run() -> void:
 		var p := Vector2(v.global_position.x, v.global_position.z)
 		if map.inside_building(p, 0.5):
 			bad += 1
-	_check(count.size() == 6 and count.values().min() == 2, "two of each model %s" % count)
+	_check(count.size() == 6 and count.values().min() >= 2, "two or more of each model %s" % count)
+	var out_there := 0
+	for v: Vehicle in vehicles:
+		if map.road_clearance(Vector2(v.global_position.x, v.global_position.z)) > 40.0:
+			out_there += 1
+	_check(out_there >= 4, "vehicles out in the barren lands (%d)" % out_there)
 	_check(bad == 0, "no vehicle inside a building (%d)" % bad)
 	# settle: visit each one
 	var unsettled := []

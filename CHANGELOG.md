@@ -13,6 +13,66 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.15.0] - 2026-12-07
+
+### Added
+- Own texture pack (`tools/make_textures.py`, generated, no third-party pixels) in the
+  prototype-grid style: thick dark grid lines with cross marks, a sub-grid, a size label and a
+  window per storey, in ten wall palettes. A house's palette comes from its height (warm earth
+  colours for low houses, cooler ones for tall ones) and its neighbourhood, and every wall has a
+  plinth band along the bottom in a shade of its colour. Grid roofs too.
+- Roads are asphalt (aggregate, wear patches, fine cracks). Sidewalks are calçada portuguesa
+  (white limestone and black basalt setts in the wave pattern) on the main and busy streets,
+  basalt cobbles on the others; plazas are calçada.
+- Teleport pads now need F: standing on one shows a GTA-style help box ("Press F to teleport to
+  the ZOO"). Each destination has its colour (gym orange, zoo green, museum purple, town blue)
+  on the pad, a light column and the sign. If something stands on the landing spot (a car, a
+  crate) you land on the nearest clear ground instead. The town has its own row of pads by the
+  bridge.
+- Morro Curral: a windowless cube building with a big radar dish turning on its roof (railing,
+  turntable, yellow ladder up the back), a radome, a weather mast with anemometer and wind vane,
+  and a log-periodic antenna.
+- Ilhéu da Palmeira: a low sandbank with no bridge (swim or ride over) with palms, a striped
+  lawn chair under a beach parasol, a towel, coconuts, and a little table with a cocktail on it
+  (glass, straw, paper umbrella, a slice of lime).
+- Two more suspension bridges, from the ring road straight to the gym and museum islets.
+- Stadium car park on the triangle of land across from the players' entrance: asphalt, kerb,
+  painted bays with wheel stops, lamp posts, a P sign, and a few cars parked nose in.
+- Commentary booth glass is see-through and breaks when hit (shards fly); it comes back two
+  minutes later, once you are well away.
+- More parked vehicles: three of each car in town, and pickups, wagons, quads and bikes left out
+  in the barren lands far from any road (24 + 2 at the gym, was 12).
+- Zoo: every vehicle model on a plinth, the new antennas (with the turning radar dish), a swatch
+  of every texture in the pack, the lawn chair and cocktail, a pane of breakable glass, a ladder.
+- Museum: "wall colours" diorama (the palette groups on little houses of one, two and three
+  storeys), a toy minibus going round a little ring road with how traffic works, a glass pane.
+- Gym: two vehicle kicker ramps (1 m and 2 m) with a long run-up, and a quad and a pickup parked
+  at the start.
+- `tests/test_world15.gd`, `tests/capture_v15.gd`.
+
+### Changed
+- The hill is called Morro Curral (as locally, and as its street, Rua Morro Curral) instead of
+  OSM's "Monte Curral", everywhere: zone name, map, district, dev menu.
+- The islets are about 25% bigger, farther apart (gym and museum about 850 m apart), with
+  more irregular shores (more harmonics plus a cove cut into each).
+- The Avenida Marginal winds more: rounder corners, more and bigger bends plus a random
+  wander, and no more straight runs where it met the map limits (soft limit instead of a clip).
+- Ladders are safety-yellow painted steel with galvanised rungs and wall brackets, so they
+  stand out from any wall.
+- The baked world scene (`scenes/world/espargos.scn`, ~60 MB) is no longer in git: rebuild it
+  after cloning with `godot --headless --script res://tools/bake_world.gd`.
+
+### Fixed
+- Climbing onto the aquarium dropped you inside it with no way out: the tank has a glass lid.
+- The stone wall along the track up Morro Curral cut across another road: it was only checked
+  at its corner points, now every metre, with room for its thickness.
+- Labels on the dev islets cast shadows of their text on the ground.
+- Wild plants grew on the teleport pads, trees in the car park.
+
+### Polish ✨
+- The "$00" after the money is smaller, on the same baseline, as in the GTA money display.
+- The booth's "RÁDIO MORABEZA" sign sits on the roof edge instead of over the window.
+
 ## [0.14.0] - 2026-12-07
 
 ### Added

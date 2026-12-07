@@ -4,7 +4,7 @@ extends RefCounted
 ##  - the three featured buildings: police station, hospital, fire station (colour bands, big
 ##    signs, doors, flag, roof cross, hose tower) + minimap blips
 ##  - name signs on shops, churches, schools...; bell towers on churches; the radio mast on
-##    the communication tower (Monte Curral)
+##    the communication tower (Morro Curral)
 ##  - stadium (perimeter wall, floodlights), sports pitches (surface, lines, goals/net),
 ##    plazas, swimming pools, monuments
 ## Geometry is merged per 64 m chunk; small solid parts get trimesh collision.
@@ -237,7 +237,7 @@ static func _church(ctx: Dictionary, b: Dictionary) -> void:
 	_box(mb, m.white, Vector3(c.x, cy + 0.85, c.y), Vector3(0.8, 0.14, 0.14), right, false)
 
 
-## Radio mast on the communication tower building (Monte Curral).
+## Radio mast on the communication tower building (Morro Curral).
 static func _mast(ctx: Dictionary, b: Dictionary) -> void:
 	var m: Dictionary = ctx.m
 	var mb := _chunk(ctx, b.center)

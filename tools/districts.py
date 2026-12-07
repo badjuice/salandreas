@@ -48,7 +48,7 @@ EXTRA_NAMES = [
     ("Murdeira", (-380.0, 520.0)),
     ("Pedra de Lume", (580.0, -250.0)),
 ]
-FORCED = {"Monte Curral": "volcano"}     # name -> place type that must own its own district
+FORCED = {"Morro Curral": "volcano"}     # name -> place type that must own its own district
 
 # fictional street names, Cape Verdean flavour
 STREET_WORDS = [

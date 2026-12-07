@@ -10,6 +10,10 @@ extends RefCounted
 ##    summit stone wall
 ##  - props: boats, port furniture, antennas, roof clutter
 ##  - aquarium: algae, sea grass, rocks, starfish, a school of fish
+##  - vehicles: every model on a plinth, in its first catalogue colour (display copies)
+##  - antennas 2: radar cube with its turning dish, radome, weather mast, log-periodic
+##  - texture pack: every wall palette, its plinth band, roof, asphalt, calçada, cobbles
+##  - street furniture: lawn chair, table and cocktail, a pane of breakable glass, a ladder
 ##  - lighting booths: the same character and materials under different lights
 ## Exhibits are culled with visibility ranges; the animated characters only animate while
 ## the camera is near (AnimShowcase).
@@ -182,6 +186,64 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	AntennaBuilder._whips(mb, mats, roofp + Vector3(1.6, 0, 0), rng)
 	DevKit.label(labels, roofp + Vector3(0, 0.4, -1.3), "roof antennas", 36, 0.005, yaw_n)
 
+	# --- vehicles -----------------------------------------------------------------------------
+	var vx := -half.x + 7.0
+	for id: String in VehicleCatalog.IDS:
+		var g: Vector3 = at.call(vx, -7.0)
+		var top := DevKit.plinth(mb, mats, g, Vector2(4.0, 7.0), 0.15)
+		_vehicle_copy(exhibits, id, top)
+		DevKit.label(labels, g + Vector3(0, 0.7, -4.0), VehicleCatalog.title(id), 40, 0.005, yaw_n)
+		vx += 11.0
+	DevKit.plaque(mb, labels, mats, at.call(vx - 2.0, -7.0), face_n, "VEHICLES", "%d models, as parked in town" % VehicleCatalog.IDS.size(), 3.0, 1.0)
+	# --- antennas 2 ----------------------------------------------------------------------------
+	var a2z := 32.0
+	AntennaBuilder._radar_cube(mb, mats, exhibits, at.call(10.0, a2z), face_n)
+	DevKit.label(labels, at.call(10.0, a2z - 5.5) + Vector3(0, 1.0, 0), "radar cube (dish turns)", 36, 0.005, yaw_n)
+	AntennaBuilder._radome(mb, mats, at.call(22.0, a2z), face_n)
+	DevKit.label(labels, at.call(22.0, a2z - 4.0) + Vector3(0, 1.0, 0), "radome", 36, 0.005, yaw_n)
+	AntennaBuilder._met_mast(mb, mats, at.call(30.0, a2z))
+	DevKit.label(labels, at.call(30.0, a2z - 2.5) + Vector3(0, 1.0, 0), "weather mast", 36, 0.005, yaw_n)
+	AntennaBuilder._log_periodic(mb, mats, at.call(37.0, a2z), face_n, rng)
+	DevKit.label(labels, at.call(37.0, a2z - 2.5) + Vector3(0, 1.0, 0), "log-periodic", 36, 0.005, yaw_n)
+	# --- texture pack ---------------------------------------------------------------------------
+	var tx := -half.x + 2.0
+	var swatches := []
+	if mats.has("wall_by"):
+		for pal: String in BuildingBuilder.PALETTES:
+			swatches.append([pal, mats.wall_by[pal]])
+			swatches.append([pal + " band", mats.band_by[pal]])
+	for k: String in ["roof", "road", "sidewalk", "sidewalk_cobble", "plaza"]:
+		if mats.has(k):
+			swatches.append([{"road": "asphalt", "sidewalk": "calçada", "sidewalk_cobble": "cobbles"}.get(k, k), mats[k]])
+	for sw: Array in swatches:
+		var g: Vector3 = at.call(tx, -1.5)
+		# a 1.5 m panel on two legs facing the visitors, UVs as on a 3 m wall tile
+		var p0 := g + Vector3(-0.75, 0.4, 0)
+		var p1 := g + Vector3(0.75, 0.4, 0)
+		mb.add_quad(sw[1], p0 + Vector3.UP * 1.5, p1 + Vector3.UP * 1.5, p1, p0, Vector3(0, 0, -1),
+			Vector2(0, 0), Vector2(0.5, 0), Vector2(0.5, 0.5), Vector2(0, 0.5))
+		mb.add_quad(mats.dev_grey, p1 + Vector3.UP * 1.5 + Vector3(0, 0, 0.04), p0 + Vector3.UP * 1.5 + Vector3(0, 0, 0.04),
+			p0 + Vector3(0, 0, 0.04), p1 + Vector3(0, 0, 0.04), Vector3(0, 0, 1))
+		DevKit.label(labels, g + Vector3(0, 2.15, -0.05), sw[0], 30, 0.0045, yaw_n)
+		tx += 1.75
+		if tx > -half.x + 2.0 + 1.75 * 15:
+			break
+	# --- street furniture ------------------------------------------------------------------
+	var fm := PalmIsletBuilder._mats()
+	var fz := -7.0
+	var fx := vx + 6.0
+	PalmIsletBuilder._lounger(mb, fm, at.call(fx, fz), Vector2(0, -1))
+	var ttop := PalmIsletBuilder._table(mb, fm, at.call(fx + 1.1, fz - 0.4))
+	PalmIsletBuilder._cocktail(mb, fm, ttop)
+	DevKit.label(labels, at.call(fx + 0.5, fz - 1.6) + Vector3(0, 1.2, 0), "lawn chair, table, cocktail", 36, 0.005, yaw_n)
+	var gp: Vector3 = at.call(fx + 5.0, fz)
+	exhibits.add_child(BreakableGlass.make(Vector3(1.6, 1.6, 0.05), gp + Vector3(0, 0.2, 0), Vector2.RIGHT))
+	DevKit.label(labels, gp + Vector3(0, 2.3, -0.3), "breakable glass (punch it)", 36, 0.005, yaw_n)
+	var lw: Vector3 = at.call(fx + 9.0, fz + 0.6)
+	LandmarkBuilder._box(mb, mats.dev_grey, lw, Vector3(2.0, 4.0, 0.4), Vector2.RIGHT, true)
+	DevKit.ladder(mb, exhibits, mats, lw - Vector3(0, 0, 0.2), Vector3(0, 0, -1), lw.y + 4.0)
+	DevKit.label(labels, lw + Vector3(0, 4.6, -0.6), "ladder", 36, 0.005, yaw_n)
+
 	# --- aquarium ---------------------------------------------------------------------------
 	_aquarium(mb, exhibits, labels, mats, at.call(-half.x + 8.0, half.y - 6.0), yaw_n)
 	# --- lighting booths ------------------------------------------------------------------
@@ -227,6 +289,45 @@ static func _animation_names() -> PackedStringArray:
 	return out
 
 
+## A still copy of a vehicle model (its meshes only, no physics), painted in its first
+## catalogue colour, standing on `top`.
+static func _vehicle_copy(parent: Node, id: String, top: Vector3) -> void:
+	var path := VehicleCatalog.scene_path(id)
+	if not ResourceLoader.exists(path):
+		return
+	var src: Node3D = (load(path) as PackedScene).instantiate()
+	var copy := Node3D.new()
+	copy.name = "Vehicle_" + id
+	copy.position = top
+	var colors: Array = VehicleCatalog.spec(id).get("colors", [Color.WHITE])
+	var paint: StandardMaterial3D = null
+	var stack: Array = [[src, Transform3D()]]
+	while not stack.is_empty():
+		var e: Array = stack.pop_back()
+		var n: Node = e[0]
+		var xf: Transform3D = e[1]
+		for ch in n.get_children():
+			if not (ch is Node3D):
+				continue
+			var cx: Transform3D = xf * (ch as Node3D).transform
+			if ch is MeshInstance3D and (ch as MeshInstance3D).mesh and (ch as Node3D).visible:
+				var mi := MeshInstance3D.new()
+				mi.mesh = (ch as MeshInstance3D).mesh
+				mi.transform = cx
+				mi.visibility_range_end = EXHIBIT_RANGE
+				for k in mi.mesh.get_surface_count():
+					var m := mi.mesh.surface_get_material(k)
+					if m and m.resource_name == "veh_paint":
+						if paint == null:
+							paint = (m as StandardMaterial3D).duplicate()
+							paint.albedo_color = colors[0]
+						mi.set_surface_override_material(k, paint)
+				copy.add_child(mi)
+			stack.append([ch, cx])
+	src.free()
+	parent.add_child(copy)
+
+
 static func _aquarium(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, g: Vector3, yaw: float) -> void:
 	var size := Vector3(10.0, 3.0, 5.0)
 	LandmarkBuilder._box(mb, mats.dev_grey, g - Vector3(0, 0.1, 0), Vector3(size.x + 0.4, 0.6, size.z + 0.4), Vector2.RIGHT, true)
@@ -250,6 +351,10 @@ static func _aquarium(mb: MeshBuilder, parent: Node, labels: Node, mats: Diction
 		var b: Vector2 = ring[(i + 1) % 4]
 		var top := floor_y + size.y
 		mb.add_collision_quad(Vector3(a.x, floor_y, a.y), Vector3(b.x, floor_y, b.y), Vector3(b.x, top, b.y), Vector3(a.x, top, a.y))
+	# a glass lid: anyone who climbs the tank walks across the top instead of dropping in
+	var ty := floor_y + size.y
+	mb.add_collision_quad(Vector3(x0, ty, z0), Vector3(x1, ty, z0), Vector3(x1, ty, z1), Vector3(x0, ty, z1))
+	mb.add_collision_quad(Vector3(x0, ty, z1), Vector3(x1, ty, z1), Vector3(x1, ty, z0), Vector3(x0, ty, z0))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
 	for k in 18:

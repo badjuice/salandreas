@@ -1,9 +1,8 @@
 [gd_resource type="StandardMaterial3D" format=3]
 
-[ext_resource type="Texture2D" path="res://assets/textures/prototype/Dark/texture_02.png" id="1_agh2s"]
+[ext_resource type="Texture2D" path="res://assets/textures/grid/roof_grid.png" id="1_agh2s"]
 
 [resource]
-albedo_color = Color(0.75, 0.72, 0.7, 1)
 albedo_texture = ExtResource("1_agh2s")
 roughness = 0.9
 uv1_scale = Vector3(0.25, 0.25, 1)

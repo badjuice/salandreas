@@ -55,6 +55,10 @@ def classify(t):
     return None, 0
 
 
+# names we write differently from OSM (local usage): the hill is Morro Curral, as its street
+NAME_FIXES = {"Monte Curral": "Morro Curral"}
+
+
 def parse_osm(path):
     root = ET.parse(path).getroot()
     b = root.find("bounds")
@@ -63,6 +67,8 @@ def parse_osm(path):
     nodes, pois, ways = {}, [], []
     for el in root:
         tags = {x.get("k"): x.get("v") for x in el.findall("tag")}
+        if tags.get("name") in NAME_FIXES:
+            tags["name"] = NAME_FIXES[tags["name"]]
         if el.tag == "node":
             nodes[el.get("id")] = (float(el.get("lat")), float(el.get("lon")))
             if tags:

@@ -3,7 +3,7 @@ extends RefCounted
 ## Walls from tools/town.py:
 ##  - alley walls: rendered block walls (too high to vault or grab) closing the narrow gaps
 ##    between houses of a row, some with a locked metal door
-##  - the low stone wall along the downhill side of the track up Monte Curral
+##  - the low stone wall along the downhill side of the track up Morro Curral
 ##  - ladders up to the roofs of some low houses (the player climbs them)
 ## Merged per 64 m chunk with trimesh collision.
 

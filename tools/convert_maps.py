@@ -12,7 +12,7 @@ Outputs in data/espargos/ — all coordinates already in Godot space:
   - meta.json, heightmap.bin (float32, row-major [row=z][col=x], 1 m spacing)
   - buildings.json, roads.json, trees.json, green_areas.json, green_mask.png
   - landmarks.json + building kinds/names and street names from OpenStreetMap (osm_landmarks.py)
-  - rock_mask.png: rugged rock on Monte Curral (mountain.py, which also reshapes the heightmap)
+  - rock_mask.png: rugged rock on Morro Curral (mountain.py, which also reshapes the heightmap)
   - coast.json + coast_mask.png: coastline, beaches, ring road and port (coast.py), which also
     reshapes the heightmap and removes what ends up in the sea
   - debug_layout.png (for eyeballing)
@@ -50,7 +50,7 @@ DEFAULT_BUILDING_HEIGHT = 6.0
 # ------------------------------------------------------------------------------
 
 # the topoexport zips, relative to the folder holding the repo; the first is the reference
-DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Monte Curral
+DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Morro Curral
                  "sal-maps/topoexport-49FD94.zip"]      # west: África 70, Bairro Novo, Palmeira road
 ROOT = Path(__file__).resolve().parent.parent
 DESKTOP = ROOT.parent
@@ -656,7 +656,7 @@ def main():
         buildings, roads, trees, landmarks, green, SIDEWALK_WIDTH, log, fake_mask=fake)
     rows, cols = hm.shape
 
-    # --- Monte Curral: rugged rock and cliff bands, also on its seaward slopes --------------
+    # --- Morro Curral: rugged rock and cliff bands, also on its seaward slopes --------------
     import mountain
     peaks = [p["pos"] for p in landmarks.get("places", []) if p.get("type") in ("peak", "volcano")]
     if peaks:

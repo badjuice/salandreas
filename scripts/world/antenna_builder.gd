@@ -1,11 +1,14 @@
 class_name AntennaBuilder
 extends RefCounted
-## The antenna farm on top of Monte Curral, around the radio mast (LandmarkBuilder._mast):
+## The antenna farm on top of Morro Curral, around the radio mast (LandmarkBuilder._mast):
 ##  - lattice towers (three legs, cross bracing) carrying panel antennas and dishes
 ##  - monopoles with three-sector panels and microwave dishes
 ##  - a tall guyed mast with guy wires and a beacon
 ##  - ground satellite dishes and equipment shelters
 ##  - whip / yagi antennas on the roofs of the small buildings up there
+##  - a cube radar building with a big dish turning on its roof (a ladder up the side)
+##  - a radome (white golf ball), a weather mast with an anemometer and wind vane, and a
+##    log-periodic antenna (the triangle of rods) on a short mast
 ## Spots are picked on free, not too steep ground near the summit. Everything is merged into
 ## one mesh (fades out far away: the main mast stays visible from town) with collision on
 ## the solid parts.
@@ -17,7 +20,8 @@ const SEED := 7310
 # kind, footprint radius (clearance)
 const GROUND_KINDS := [
 	["lattice", 3.2], ["monopole", 1.6], ["guyed", 9.0], ["dishes", 3.5], ["lattice_small", 2.4],
-	["monopole", 1.6], ["shelter", 2.2], ["dishes", 3.5],
+	["monopole", 1.6], ["shelter", 2.2], ["dishes", 3.5], ["radar_cube", 7.0], ["radome", 4.0],
+	["met_mast", 1.5], ["log_periodic", 2.6],
 ]
 
 
@@ -56,6 +60,14 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 				_ground_dishes(mb, mats, Vector3(spot.x, y, spot.y), face, rng)
 			"shelter":
 				_shelter(mb, mats, Vector3(spot.x, y, spot.y), face)
+			"radar_cube":
+				_radar_cube(mb, mats, root, Vector3(spot.x, y, spot.y), face)
+			"radome":
+				_radome(mb, mats, Vector3(spot.x, y, spot.y), face)
+			"met_mast":
+				_met_mast(mb, mats, Vector3(spot.x, y, spot.y))
+			"log_periodic":
+				_log_periodic(mb, mats, Vector3(spot.x, y, spot.y), face, rng)
 		placed += 1
 	# roof antennas on the small buildings around the summit
 	var roofs := 0
@@ -289,3 +301,143 @@ static func _roof_dish(mb: MeshBuilder, mats: Dictionary, base: Vector3, face: V
 	beam(mb, mats.metal, base, base + Vector3(0, 1.2, 0), 0.08)
 	var d := (Vector3(face.x, 0, face.y) + Vector3.UP * 0.5).normalized()
 	dish(mb, mats, base + Vector3(0, 1.2, 0) + d * 0.2, d, 0.7)
+
+
+## A windowless cube building (radar station) with a big dish turning on a turntable on the
+## roof, a railing round the roof edge and a yellow ladder up the back wall.
+static func _radar_cube(mb: MeshBuilder, mats: Dictionary, root: Node3D, base: Vector3, face: Vector2) -> void:
+	const S := 8.0
+	const H := 7.0
+	var right := Vector2(-face.y, face.x)
+	var b2 := Vector2(base.x, base.z)
+	LandmarkBuilder._box(mb, mats.stone, base - Vector3(0, 0.6, 0), Vector3(S + 0.8, 0.8, S + 0.8), right, true)
+	LandmarkBuilder._box(mb, mats.white, base, Vector3(S, H, S), right, true)
+	# panel seams and a darker band under the roof
+	for k in 3:
+		var t := (k + 1) * S / 4.0 - S * 0.5
+		for sd: float in [-1.0, 1.0]:
+			var p := b2 + right * t + face * (S * 0.5 + 0.02) * sd
+			LandmarkBuilder._box(mb, mats.metal, Vector3(p.x, base.y, p.y), Vector3(0.06, H, 0.04), right, false)
+			var q := b2 + face * t + right * (S * 0.5 + 0.02) * sd
+			LandmarkBuilder._box(mb, mats.metal, Vector3(q.x, base.y, q.y), Vector3(0.04, H, 0.06), right, false)
+	LandmarkBuilder._box(mb, mats.motor, base + Vector3(0, H - 0.5, 0), Vector3(S + 0.08, 0.5, S + 0.08), right, false)
+	# door and AC units on the front
+	var dp := b2 + face * (S * 0.5 + 0.03)
+	LandmarkBuilder._box(mb, mats.shed_door, Vector3(dp.x, base.y, dp.y), Vector3(1.1, 2.2, 0.05), right, false)
+	for sd: float in [-2.4, 2.4]:
+		var ac := b2 + face * (S * 0.5 + 0.25) + right * sd
+		LandmarkBuilder._box(mb, mats.white, Vector3(ac.x, base.y + 0.2, ac.y), Vector3(1.0, 0.8, 0.45), right, true)
+	# roof railing
+	var top := base.y + H
+	var cs := [b2 + (right + face) * S * 0.5, b2 + (right - face) * S * 0.5, b2 + (-right - face) * S * 0.5, b2 + (-right + face) * S * 0.5]
+	for i in 4:
+		var a: Vector2 = cs[i]
+		var c: Vector2 = cs[(i + 1) % 4]
+		var inset := (b2 - a).normalized() * 0.15
+		var inset2 := (b2 - c).normalized() * 0.15
+		beam(mb, mats.metal, Vector3(a.x + inset.x, top + 1.05, a.y + inset.y), Vector3(c.x + inset2.x, top + 1.05, c.y + inset2.y), 0.05, true)
+		beam(mb, mats.metal, Vector3(a.x + inset.x, top + 0.5, a.y + inset.y), Vector3(c.x + inset2.x, top + 0.5, c.y + inset2.y), 0.035)
+		for k in 5:
+			var p := (a + inset).lerp(c + inset2, k / 4.0)
+			beam(mb, mats.metal, Vector3(p.x, top, p.y), Vector3(p.x, top + 1.05, p.y), 0.04)
+	# turntable pedestal
+	LandmarkBuilder._prism(mb, mats.metal, Vector3(base.x, top, base.z), 1.0, 0.8, 1.2, 12, 0.0, true)
+	# the dish on its own node, turning
+	var spin := Spinner.new()
+	spin.name = "RadarDish"
+	spin.position = Vector3(base.x, top + 1.2, base.z)
+	spin.speed = 0.55
+	var dmb := MeshBuilder.new()
+	LandmarkBuilder._prism(dmb, mats.motor, Vector3.ZERO, 0.75, 0.75, 0.5, 12, 0.0, false)
+	var d := (Vector3.FORWARD + Vector3.UP * 0.35).normalized()
+	beam(dmb, mats.metal, Vector3(0, 0.5, 0), Vector3(0, 2.2, 0) - d * 0.6, 0.22)
+	dish(dmb, mats, Vector3(0, 2.4, 0), d, 3.2)
+	# counterweight
+	LandmarkBuilder._box(dmb, mats.motor, Vector3(0, 1.6, 1.2), Vector3(1.2, 0.8, 0.6), Vector2.RIGHT, false)
+	var dmi := MeshInstance3D.new()
+	dmi.name = "Dish"
+	dmi.mesh = dmb.commit()
+	dmi.visibility_range_end = DETAIL_RANGE
+	spin.add_child(dmi)
+	root.add_child(spin)
+	# ladder up the back wall
+	var back := b2 - face * (S * 0.5) + right * 2.0
+	DevKit.ladder(mb, root, mats, Vector3(back.x, base.y, back.y), Vector3(-face.x, 0, -face.y), top)
+
+
+## A radome: a white geodesic-looking ball on a short drum.
+static func _radome(mb: MeshBuilder, mats: Dictionary, base: Vector3, face: Vector2) -> void:
+	var right := Vector2(-face.y, face.x)
+	LandmarkBuilder._prism(mb, mats.stone, base - Vector3(0, 0.4, 0), 3.4, 3.4, 0.6, 16, 0.0, true)
+	LandmarkBuilder._prism(mb, mats.white, base + Vector3(0, 0.2, 0), 2.6, 2.6, 2.2, 16, 0.0, true)
+	const R := 3.0
+	var c := base + Vector3(0, 2.4 + R * 0.55, 0)
+	const RINGS := 7
+	const SEG := 16
+	for i in RINGS:
+		var t0 := lerpf(-0.55, 1.0, float(i) / RINGS) * PI * 0.5
+		var t1 := lerpf(-0.55, 1.0, float(i + 1) / RINGS) * PI * 0.5
+		for j in SEG:
+			var a0 := TAU * j / SEG + i * 0.2
+			var a1 := TAU * (j + 1) / SEG + i * 0.2
+			var p := func(t: float, a: float) -> Vector3: return c + Vector3(cos(t) * cos(a), sin(t), cos(t) * sin(a)) * R
+			var q0: Vector3 = p.call(t0, a0)
+			var q1: Vector3 = p.call(t0, a1)
+			var q2: Vector3 = p.call(t1, a1)
+			var q3: Vector3 = p.call(t1, a0)
+			mb.add_quad(mats.dish, q0, q1, q2, q3, ((q0 + q2) * 0.5 - c).normalized(), Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, true)
+	var dp := Vector2(base.x, base.z) + face * 2.62
+	LandmarkBuilder._box(mb, mats.shed_door, Vector3(dp.x, base.y + 0.2, dp.y), Vector3(0.9, 1.9, 0.05), right, false)
+
+
+## A weather mast: thin lattice-ish pole, anemometer cups and a wind vane on top, a small
+## instrument box and solar panel half way up.
+static func _met_mast(mb: MeshBuilder, mats: Dictionary, base: Vector3) -> void:
+	const H := 10.0
+	beam(mb, mats.metal, base, base + Vector3(0, H, 0), 0.1, true)
+	for k in 3:
+		var o := Vector2.from_angle(TAU * k / 3.0) * 3.0
+		beam(mb, mats.cable if mats.has("cable") else mats.metal, base + Vector3(o.x, 0, o.y), base + Vector3(0, H * 0.7, 0), 0.015)
+	var top := base + Vector3(0, H, 0)
+	beam(mb, mats.metal, top - Vector3(0.8, 0, 0), top + Vector3(0.8, 0, 0), 0.04)
+	# anemometer: three cups on the right arm
+	var an := top + Vector3(0.8, 0.25, 0)
+	beam(mb, mats.metal, top + Vector3(0.8, 0, 0), an, 0.03)
+	for k in 3:
+		var o := Vector3(cos(TAU * k / 3.0), 0, sin(TAU * k / 3.0)) * 0.22
+		beam(mb, mats.metal, an, an + o, 0.015)
+		LandmarkBuilder._box(mb, mats.white, an + o * 1.3 - Vector3(0, 0.05, 0), Vector3(0.09, 0.09, 0.09), Vector2.RIGHT, false)
+	# wind vane on the left arm
+	var wv := top + Vector3(-0.8, 0.2, 0)
+	beam(mb, mats.metal, top - Vector3(0.8, 0, 0), wv, 0.03)
+	beam(mb, mats.metal, wv - Vector3(0, 0, 0.35), wv + Vector3(0, 0, 0.45), 0.025)
+	mb.add_quad(mats.dev_red if mats.has("dev_red") else mats.white, wv + Vector3(0, -0.1, 0.25), wv + Vector3(0, -0.1, 0.5),
+		wv + Vector3(0, 0.15, 0.5), wv + Vector3(0, 0.08, 0.25), Vector3.RIGHT)
+	mb.add_quad(mats.dev_red if mats.has("dev_red") else mats.white, wv + Vector3(0, 0.08, 0.25), wv + Vector3(0, 0.15, 0.5),
+		wv + Vector3(0, -0.1, 0.5), wv + Vector3(0, -0.1, 0.25), Vector3.LEFT)
+	# instrument box and solar panel
+	LandmarkBuilder._box(mb, mats.white, base + Vector3(0.2, 1.4, 0), Vector3(0.4, 0.5, 0.25), Vector2.RIGHT, false)
+	var sp := base + Vector3(0, 3.2, 0.25)
+	var tilt := Vector3(0, 0.35, 0.45)
+	mb.add_quad(mats.motor, sp + Vector3(-0.4, 0, 0), sp + Vector3(0.4, 0, 0), sp + Vector3(0.4, 0, 0) + tilt, sp + Vector3(-0.4, 0, 0) + tilt,
+		Vector3(0, 0.8, -0.6).normalized())
+	mb.add_quad(mats.metal, sp + Vector3(-0.4, 0, 0) + tilt, sp + Vector3(0.4, 0, 0) + tilt, sp + Vector3(0.4, 0, 0), sp + Vector3(-0.4, 0, 0),
+		Vector3(0, -0.8, 0.6).normalized())
+
+
+## A log-periodic antenna: a boom with rods getting shorter towards the front, on a mast.
+static func _log_periodic(mb: MeshBuilder, mats: Dictionary, base: Vector3, face: Vector2, rng: RandomNumberGenerator) -> void:
+	const H := 9.0
+	beam(mb, mats.metal, base, base + Vector3(0, H, 0), 0.16, true)
+	LandmarkBuilder._box(mb, mats.stone, base - Vector3(0, 0.3, 0), Vector3(1.2, 0.5, 1.2), Vector2.RIGHT, true)
+	var d := Vector3(face.x, 0, face.y).rotated(Vector3.UP, rng.randf_range(-1.0, 1.0)).normalized()
+	var side := d.cross(Vector3.UP).normalized()
+	var c := base + Vector3(0, H + 0.3, 0)
+	beam(mb, mats.metal, c - d * 2.2, c + d * 1.6, 0.06)
+	for e in 11:
+		var t := e / 10.0
+		var p := c + d * lerpf(-2.1, 1.5, t)
+		var half := lerpf(2.4, 0.5, t)
+		var up := Vector3.UP * (0.04 if e % 2 == 0 else -0.04)
+		beam(mb, mats.metal, p + up, p + up + side * half * (1.0 if e % 2 == 0 else -1.0), 0.025)
+		beam(mb, mats.metal, p - up, p - up - side * half * (1.0 if e % 2 == 0 else -1.0), 0.025)

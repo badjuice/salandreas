@@ -5,13 +5,19 @@ extends RefCounted
 ##   cars: two of each, at the kerb on the right-hand side of town streets, lined up with
 ##     the road, away from junctions, buildings and walls, at least 40 m apart; the first
 ##     one (an aluguer) close to where the player starts (GTA always leaves a car nearby)
+##   cars: three of each model in town
 ##   quad and bike: two each on dirt off the edge of town, beach tracks and the hills
+##   the barren lands (far from any road or house): off-roaders, pickups and wagons left out
+##     in the desert, so walking out there is never a dead end
 ## The museum's scale model marks the same spots.
 
 const SEED := 20261207
 const CAR_GAP := 40.0
 const CARS := ["nakato_aluguer", "nakato_hilo", "duna_cruiser", "nakato_dynamo"]
 const OFFROAD := ["brutus_monstro", "ventania_450"]
+const CARS_EACH := 3
+const BARREN := ["brutus_monstro", "ventania_450", "duna_cruiser", "nakato_hilo", "brutus_monstro", "ventania_450", "duna_cruiser", "nakato_hilo"]
+const BARREN_GAP := 90.0
 
 
 ## [{id, pos: Vector3, yaw, color: Color}]
@@ -34,7 +40,7 @@ static func compute(map: MapData, player_spawn := Vector3.INF) -> Array:
 			kerb.remove_at(best)
 	var plan := []
 	for id: String in CARS:
-		for k in 2:
+		for k in CARS_EACH:
 			plan.append(id)
 	if not out.is_empty():
 		plan.erase(CARS[0])
@@ -60,6 +66,66 @@ static func compute(map: MapData, player_spawn := Vector3.INF) -> Array:
 					out.append(_spot(id, c, out.size()))
 					dirt.remove_at(i)
 					break
+	# a few cars in the stadium car park, nose in
+	var lot := StadiumBuilder.parking_lot(map)
+	if not lot.is_empty():
+		var stalls: Array = lot.stalls.duplicate()
+		var placed := 0
+		for k in 40:
+			if placed >= 4 or stalls.is_empty():
+				break
+			var i := rng.randi_range(0, stalls.size() - 1)
+			var st: Array = stalls[i]
+			stalls.remove_at(i)
+			var c: Vector2 = st[0]
+			var f: Vector2 = st[1]
+			var pos := Vector3(c.x, map.height_at(c.x, c.y), c.y)
+			if not _far_enough(out, pos, 5.5):
+				continue
+			out.append(_spot(CARS[(placed + 1) % CARS.size()], {"pos": pos, "yaw": atan2(-f.x, -f.y)}, out.size()))
+			placed += 1
+	# the gym: a quad and a pickup by the vehicle ramps
+	var rs := GymBuilder.ramp_spot(map)
+	if rs != Vector3.INF:
+		out.append(_spot("brutus_monstro", {"pos": rs + Vector3(-30.0, 0, -2.6), "yaw": -PI / 2.0}, out.size()))
+		out.append(_spot("nakato_hilo", {"pos": rs + Vector3(-30.0, 0, 2.6), "yaw": -PI / 2.0}, out.size()))
+	var barren := _barren_candidates(map, rng)
+	for id: String in BARREN:
+		var tries := 0
+		while tries < 400 and not barren.is_empty():
+			tries += 1
+			var i := rng.randi_range(0, barren.size() - 1)
+			var c: Dictionary = barren[i]
+			if _far_enough(out, c.pos, BARREN_GAP):
+				var spot := _spot(id, c, out.size())
+				spot["barren"] = true
+				out.append(spot)
+				barren.remove_at(i)
+				break
+	return out
+
+
+## Open desert well away from roads and houses: flat enough to park on.
+static func _barren_candidates(map: MapData, rng: RandomNumberGenerator) -> Array:
+	var out := []
+	for k in 8000:
+		var c := map.origin + Vector2(rng.randf() * map.size.x, rng.randf() * map.size.y)
+		if not map.contains(c, 40.0) or map.on_dev_island(c, 0.3) or map.near_bridge(c, 20.0) or map.in_port(c, 30.0):
+			continue
+		var y := map.height_at(c.x, c.y)
+		if y < map.sea_level + 2.0 or map.normal_at(c.x, c.y).y < 0.96:
+			continue
+		if map.road_clearance(c) < 45.0 or map.inside_building(c, 30.0) or not map.area_at(c).is_empty():
+			continue
+		var bad := false
+		for t in map.trees:
+			var tp: Vector3 = t.pos
+			if Vector2(tp.x, tp.z).distance_to(c) < 4.0:
+				bad = true
+				break
+		if bad:
+			continue
+		out.append({"pos": Vector3(c.x, y, c.y), "yaw": rng.randf() * TAU})
 	return out
 
 

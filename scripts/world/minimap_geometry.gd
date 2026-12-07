@@ -19,6 +19,7 @@ const COLORS := {
 	"green": Color(0.33, 0.44, 0.27),
 	"sidewalk": Color(0.62, 0.62, 0.58),
 	"road": Color(0.80, 0.80, 0.77),
+	"parking": Color(0.72, 0.72, 0.70),
 	"path": Color(0.63, 0.61, 0.52),
 	"building": Color(0.36, 0.37, 0.31),
 	"plaza": Color(0.58, 0.58, 0.52),
