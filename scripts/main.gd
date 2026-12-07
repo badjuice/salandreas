@@ -27,6 +27,7 @@ var stats_panel: StatsPanel
 var wasted: WastedScreen
 var _map: MapData
 var vehicles: Node3D
+var traffic: TrafficManager
 var _spawns: Array[Marker3D] = []
 var _respawn_check := 0.0
 
@@ -69,6 +70,10 @@ func _ready() -> void:
 	$HUD.add_child(wasted)
 	player.stats.died.connect(_on_player_died)
 	_spawn_vehicles()
+	traffic = TrafficManager.new()
+	traffic.name = "Traffic"
+	add_child(traffic)
+	traffic.setup(world, player, vehicles, sea_level)
 	player.vehicle_entered.connect(func(v: Vehicle) -> void:
 		var loc := get_node_or_null("HUD/Location")
 		if loc:

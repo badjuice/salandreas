@@ -87,6 +87,9 @@ func _init() -> void:
 		mk.set_meta("color", v.color)
 		vs.add_child(mk)
 	root.add_child(vs)
+	# traffic and pedestrians: the road network, and spots where people stand, chat or sit
+	root.add_child(RoadGraph.build(map))
+	root.add_child(_ped_spots(map))
 
 	_set_owner(root, root)
 	var packed := PackedScene.new()
@@ -347,6 +350,43 @@ func _bounds(map: MapData) -> StaticBody3D:
 
 ## Spawn on a major road, as close as possible to the middle of town, facing along the road.
 ## Returns (x, y, z, yaw).
+## People who stay put (GTA: a crowd in the stands, fishermen on the quay): Marker3Ds with
+## meta "pose" (sit / stand / talk), facing their -Z.
+func _ped_spots(map: MapData) -> Node3D:
+	var root := Node3D.new()
+	root.name = "PedSpots"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7171
+	var i := 0
+	for sp: Array in StadiumBuilder.seat_spots(map, 42, rng):
+		var mk := Marker3D.new()
+		mk.name = "stand_seat_%d" % i
+		mk.position = sp[0]
+		mk.rotation.y = atan2(-(sp[1] as Vector3).x, -(sp[1] as Vector3).z)
+		mk.set_meta("pose", "sit")
+		root.add_child(mk)
+		i += 1
+	if not map.port.is_empty():
+		var H: float = map.port.height
+		var T: Vector2 = map.port.tangent
+		var N: Vector2 = map.port.normal
+		var Q: Vector2 = map.port.quay_mid
+		# two chatting by the yard, two looking out to sea at the quay edge, one by the lamp
+		for e: Array in [[-14.0, -6.0, "talk", T], [-13.0, -6.0, "talk", -T], [4.0, -1.6, "stand", N], [21.0, -1.8, "stand", N],
+				[8.0, -12.0, "stand", -N]]:
+			var p: Vector2 = Q + T * float(e[0]) + N * float(e[1])
+			var f: Vector2 = e[3]
+			var mk := Marker3D.new()
+			mk.name = "port_%d" % i
+			mk.position = Vector3(p.x, H + 0.05, p.y)
+			mk.rotation.y = atan2(-f.x, -f.y)
+			mk.set_meta("pose", e[2])
+			root.add_child(mk)
+			i += 1
+	print("[bake] %d pedestrian spots" % i)
+	return root
+
+
 func _spawn_point(map: MapData) -> Vector4:
 	var town := Vector2.ZERO
 	for b in map.buildings:

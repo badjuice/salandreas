@@ -10,7 +10,7 @@ const ON_FOOT := [
 	["Space", "jump / vault / climb"],
 	["C", "crouch (running: roll)"],
 	["Q", "roll"],
-	["F", "enter vehicle"],
+	["F", "enter vehicle (either side; steal it from a driver)"],
 	["RMB", "fighting stance"],
 	["  LMB", "punch"],
 	["  F", "kick"],

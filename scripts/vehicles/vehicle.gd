@@ -20,6 +20,8 @@ const RAY_MASK := 1 | 4 | 8
 const FREEZE_FAR := 150.0
 const UNFREEZE_NEAR := 130.0
 const RAY_LIFT := 0.6
+const PEOPLE_MASK := 2 | 32    # player, pedestrians: run over (they don't push the car)
+const HIT_SPEED := 4.0         # m/s: slower than this a person just gets nudged
 ## Handlebar grip ends in the vehicle's local space (VehicleModel: P(u, v, x) = (x, v, -u)).
 const GRIPS := {
 	"brutus_monstro": [Vector3(-0.37, 1.26, -0.4), Vector3(0.37, 1.26, -0.4)],
@@ -59,6 +61,9 @@ var _steer := 0.0
 var _visual: Node3D
 var _seat: Marker3D
 var _door: Node3D
+var _door_r: Node3D
+var door_r := 0.0            # passenger door (or the HiAce's sliding door)
+var ai: Node                 # TrafficDriver when an NPC drives
 var _slide: Node3D
 var _slide_rest := Vector3.ZERO
 var _tail_mat: StandardMaterial3D
@@ -74,6 +79,7 @@ func _ready() -> void:
 	_visual = $Visual
 	_seat = $Visual/Seat
 	_door = get_node_or_null("Visual/DoorL")
+	_door_r = get_node_or_null("Visual/DoorR")
 	_slide = get_node_or_null("Visual/DoorSlide")
 	if _slide:
 		_slide_rest = _slide.position
@@ -120,6 +126,9 @@ func _ready() -> void:
 	_sound = VehicleSound.new()
 	_sound.name = "Sound"
 	add_child(_sound)
+	_setup_fx()
+	contact_monitor = true
+	max_contacts_reported = 4
 
 
 ## Per-vehicle copies of the paint and light materials (colour, brake lights, dead engine).
@@ -167,8 +176,26 @@ func seat() -> Marker3D:
 	return _seat
 
 
-func door_spot() -> Transform3D:
-	return ($DoorSpot as Marker3D).global_transform
+## Where to stand to open a door: side 0 driver (left), 1 passenger (right).
+func door_spot(side := 0) -> Transform3D:
+	var mk := get_node_or_null("DoorSpotR" if side == 1 else "DoorSpot") as Marker3D
+	if mk == null:
+		mk = $DoorSpot
+	return mk.global_transform
+
+
+## Can be got into from the passenger side (cars: a right door or the HiAce's sliding door).
+func has_passenger_door() -> bool:
+	return has_doors() and (_door_r != null or _slide != null) and has_node("DoorSpotR")
+
+
+## Passenger seat in the driver seat's local space (the seat mirrored across the car).
+func passenger_offset() -> Vector3:
+	return Vector3(-2.0 * _seat.position.x, 0, 0)
+
+
+func is_npc_driven() -> bool:
+	return ai != null and is_instance_valid(ai) and driver != null and driver == ai.get("body")
 
 
 ## Where the driver's head is under water (O2 drains inside a sunk car).
@@ -186,13 +213,18 @@ func grips() -> Array:
 	return g.map(func(p: Vector3) -> Vector3: return _visual.global_transform * p)
 
 
-func set_door(t: float) -> void:
+func set_door(t: float, side := 0) -> void:
+	if side == 1:
+		door_r = clampf(t, 0.0, 1.0)
+		if _door_r:
+			_door_r.rotation.y = DOOR_ANGLE * door_r
+		if _slide:
+			# out a little, then back along the rail
+			_slide.position = _slide_rest + Vector3(0.1 * minf(door_r * 4.0, 1.0), 0, 1.0 * door_r)
+		return
 	door = clampf(t, 0.0, 1.0)
 	if _door:
 		_door.rotation.y = -DOOR_ANGLE * door
-	if _slide:
-		# out a little, then back along the rail
-		_slide.position = _slide_rest + Vector3(0.1 * minf(door * 4.0, 1.0), 0, 1.0 * door)
 
 
 func set_driver(d: Node3D) -> void:
@@ -259,6 +291,7 @@ func _physics_process(dt: float) -> void:
 		if hit.is_empty():
 			w.comp = 0.0
 			w.grounded = false
+			w.slip = 0.0
 			loads[i] = 0.0
 			_wheel_visual(w, dt, spd)
 			continue
@@ -326,6 +359,12 @@ func _physics_process(dt: float) -> void:
 		elif is_off:
 			lon += -vl * m_w * float(spec.offroad_drag)
 		var lim := mu * fz
+		# tyre smoke: sliding sideways, spinning up from a standstill, or locked under braking
+		var spin_up: bool = w.driven and thr > 0.8 and spd < 7.0 and spd > -0.5
+		var locked: bool = (braking and absf(thr) > 0.8 or rear_hb) and absf(vl) > 4.0
+		w.slip = clampf(maxf(absf(vs) - 2.5, 0.0) / 4.0 + (0.8 if spin_up else 0.0) + (0.7 if locked else 0.0), 0.0, 1.0)
+		w.contact = contact
+		w.dust = is_off
 		var fv := Vector2(lon, lat)
 		if fv.length() > lim:
 			fv = fv.normalized() * lim
@@ -361,6 +400,152 @@ func _physics_process(dt: float) -> void:
 		_visual.rotation.z = _lean
 	rpm = _rpm(absf(spd), top, thr)
 	_update_lights()
+	_update_fx()
+	if linear_velocity.length() > HIT_SPEED * 0.6:
+		_hit_people(space)
+
+
+# ---------------------------------------------------------- people, effects --
+
+var _hit_box: BoxShape3D
+var _smoke: Array[CPUParticles3D] = []
+var _sparks: CPUParticles3D
+var _spark_t := 0.0
+
+
+## Anyone in the way of a moving vehicle gets hit (the car doesn't collide with people, so
+## a box a little bigger than the body is checked each frame instead).
+func _hit_people(space: PhysicsDirectSpaceState3D) -> void:
+	if _hit_box == null:
+		_hit_box = BoxShape3D.new()
+		_hit_box.size = (get_meta("half_size", Vector3(0.9, 0.9, 2.4)) as Vector3) * 2.0 + Vector3(0.3, 0.0, 0.5)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = _hit_box
+	q.transform = Transform3D(global_basis, global_position + global_basis.y * _hit_box.size.y * 0.5)
+	q.collision_mask = PEOPLE_MASK
+	q.exclude = [get_rid()]
+	for r in space.intersect_shape(q, 4):
+		var who: Object = r.collider
+		if who == driver or not who.has_method("hit_by_vehicle"):
+			continue
+		var now := Time.get_ticks_msec()
+		if now - int((who as Node).get_meta("hit_at", 0)) < 900:
+			continue
+		var to: Vector3 = (who as Node3D).global_position - global_position
+		var closing := linear_velocity.dot(to.normalized())
+		if closing < 1.0:
+			continue
+		(who as Node).set_meta("hit_at", now)
+		who.call("hit_by_vehicle", self, linear_velocity)
+		if closing > HIT_SPEED:
+			linear_velocity *= 0.93
+
+
+func _setup_fx() -> void:
+	var smoke_mat := StandardMaterial3D.new()
+	smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	smoke_mat.vertex_color_use_as_albedo = true
+	# a soft round puff
+	var puff := GradientTexture2D.new()
+	puff.fill = GradientTexture2D.FILL_RADIAL
+	puff.fill_from = Vector2(0.5, 0.5)
+	puff.fill_to = Vector2(0.5, 0.0)
+	puff.width = 64
+	puff.height = 64
+	var pg := Gradient.new()
+	pg.set_color(0, Color(1, 1, 1, 1))
+	pg.set_color(1, Color(1, 1, 1, 0))
+	pg.add_point(0.5, Color(1, 1, 1, 0.55))
+	puff.gradient = pg
+	smoke_mat.albedo_texture = puff
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.9, 0.9)
+	quad.material = smoke_mat
+	var fade := Gradient.new()
+	fade.set_color(0, Color(0.92, 0.9, 0.86, 0.5))
+	fade.set_color(1, Color(0.85, 0.82, 0.78, 0.0))
+	for w in _wheels:
+		var p := CPUParticles3D.new()
+		p.name = "Smoke%d" % _smoke.size()
+		p.mesh = quad
+		p.amount = 24
+		p.lifetime = 1.4
+		p.local_coords = false
+		p.emitting = false
+		p.direction = Vector3.UP
+		p.spread = 50.0
+		p.initial_velocity_min = 0.4
+		p.initial_velocity_max = 1.2
+		p.gravity = Vector3(0, 0.6, 0)
+		p.damping_min = 1.0
+		p.damping_max = 2.0
+		p.scale_amount_min = 0.6
+		p.scale_amount_max = 1.2
+		var grow := Curve.new()
+		grow.add_point(Vector2(0, 0.5))
+		grow.add_point(Vector2(1, 2.6))
+		p.scale_amount_curve = grow
+		p.color_ramp = fade
+		p.position = (w.rest as Vector3) + Vector3.DOWN * float(spec.radius) * 0.8
+		add_child(p)
+		_smoke.append(p)
+		w.slip = 0.0
+		w.contact = Vector3.ZERO
+	# sparks when the body grinds along a wall or the ground
+	_sparks = CPUParticles3D.new()
+	_sparks.name = "Sparks"
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mat.albedo_color = Color(1.0, 0.93, 0.55)
+	spark_mat.disable_fog = true
+	var bit := BoxMesh.new()
+	bit.size = Vector3(0.035, 0.3, 0.035)     # streaks along their flight (align_y)
+	bit.material = spark_mat
+	_sparks.mesh = bit
+	_sparks.amount = 70
+	_sparks.lifetime = 0.45
+	_sparks.local_coords = false
+	_sparks.emitting = false
+	_sparks.particle_flag_align_y = true
+	_sparks.direction = Vector3.UP
+	_sparks.spread = 70.0
+	_sparks.initial_velocity_min = 2.5
+	_sparks.initial_velocity_max = 6.0
+	_sparks.gravity = Vector3(0, -9.8, 0)
+	add_child(_sparks)
+
+
+func _update_fx() -> void:
+	for i in _wheels.size():
+		var w := _wheels[i]
+		var on: bool = w.grounded and float(w.get("slip", 0.0)) > 0.35 and submerged < 0.2
+		if _smoke[i].emitting != on:
+			_smoke[i].emitting = on
+			# sand and dirt: dust instead of white tyre smoke
+			_smoke[i].color = Color(0.86, 0.72, 0.52) if w.get("dust", false) else Color.WHITE
+	_spark_t -= get_physics_process_delta_time()
+	if _spark_t <= 0.0 and _sparks.emitting:
+		_sparks.emitting = false
+
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if not contact_monitor or state.get_contact_count() == 0:
+		return
+	for i in state.get_contact_count():
+		var other := state.get_contact_collider_object(i)
+		if other == null or not (other is StaticBody3D or other is Vehicle):
+			continue
+		var rel := state.get_contact_local_velocity_at_position(i) - state.get_contact_collider_velocity_at_position(i)
+		var n := state.get_contact_local_normal(i)
+		var slide := rel - n * rel.dot(n)
+		if slide.length() > 4.0:
+			_sparks.global_position = state.get_contact_collider_position(i)
+			_sparks.direction = (n * 0.6 - slide.normalized() * 0.8).normalized()
+			_sparks.emitting = true
+			_spark_t = 0.25
+			break
 
 
 func _wheel_visual(w: Dictionary, dt: float, vl: float) -> void:

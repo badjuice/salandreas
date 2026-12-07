@@ -98,6 +98,9 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export_group("Vehicles")
 @export var enter_reach := 4.0          # F finds a vehicle whose door is this close
 @export var bail_speed := 5.0           # getting out faster than this (m/s): jump out and tumble
+@export var jack_speed := 7.0           # an NPC's car slower than this can be carjacked
+@export var hit_knockdown_speed := 6.5  # hit by a car faster than this (m/s): knocked down limp
+@export var hit_damage_per_ms := 4.5    # HP per m/s over Vehicle.HIT_SPEED
 @export var bail_damage_per_ms := 4.0   # health per m/s above 6 m/s when bailing out
 
 @export_group("Animation")
@@ -129,6 +132,8 @@ var locked_on := false              # in the fighting stance
 signal melee_hit(target: Object, damage: float, kind: String)
 signal vehicle_entered(v: Vehicle)
 signal vehicle_exited(v: Vehicle)
+signal carjacked(v: Vehicle, driver: Node)
+signal run_over(v: Vehicle, speed: float)
 var vehicle: Vehicle                # the one we're getting into, driving or getting out of
 var horn_input := false
 var noclip := false                 # dev menu: fly through everything (Space up, C down, Shift fast)
@@ -176,6 +181,7 @@ func _ready() -> void:
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
 	floor_constant_speed = true
+	collision_mask |= Pedestrian.LAYER       # people block us (and we them)
 	_shape_node = $CollisionShape3D
 	_shape = (_shape_node.shape as CapsuleShape3D).duplicate()
 	_shape_node.shape = _shape
@@ -1135,23 +1141,36 @@ func _setup_kick() -> void:
 func _try_enter_vehicle() -> bool:
 	var best: Vehicle = null
 	var best_d := enter_reach
+	var best_side := 0
 	for n in get_tree().get_nodes_in_group("vehicles"):
 		var v := n as Vehicle
-		if v == null or v.driver != null or v.global_basis.y.y < 0.3:
+		if v == null or v.global_basis.y.y < 0.3:
 			continue
-		var d := global_position.distance_to(v.door_spot().origin)
+		# someone else at the wheel: only an NPC, and slow enough to catch (GTA carjack)
+		if v.driver != null and not (v.is_npc_driven() and v.speed() < jack_speed):
+			continue
 		var hs: Vector3 = v.get_meta("half_size", Vector3(1, 1, 2.5))
-		d = minf(d, maxf(0.0, global_position.distance_to(v.global_position) - hs.z * 0.6))
-		if d < best_d:
-			best_d = d
-			best = v
+		var near_body := maxf(0.0, global_position.distance_to(v.global_position) - hs.z * 0.6)
+		for side in ([0, 1] if v.has_passenger_door() else [0]):
+			var d := minf(global_position.distance_to(v.door_spot(side).origin), near_body + side * 0.01)
+			if d < best_d:
+				best_d = d
+				best = v
+				best_side = side
 	if best == null:
 		return false
+	# the nearer side when close to the body (not the door spot)
+	if best.has_passenger_door():
+		var local := best.to_local(global_position)
+		best_side = 1 if local.x > 0.0 else 0
 	vehicle = best
 	locked_on = false
 	crouching = false
 	_set_body_height(stand_height)
-	_move = {"phase": "walk", "t": 0.0}
+	var jack := best.is_npc_driven()
+	if jack:
+		best.ai.set("halted", true)
+	_move = {"phase": "walk", "t": 0.0, "side": best_side, "jack": jack}
 	_set_state(State.ENTER_VEHICLE)
 	return true
 
@@ -1164,7 +1183,7 @@ func _enter_vehicle(delta: float) -> void:
 	var t: float = _move.t
 	match String(_move.phase):
 		"walk":
-			var spot := vehicle.door_spot()
+			var spot := vehicle.door_spot(_move.side)
 			var to := spot.origin - global_position
 			to.y = 0.0
 			if to.length() < 0.25 or t > 3.0:
@@ -1175,6 +1194,10 @@ func _enter_vehicle(delta: float) -> void:
 					_move.phase = "open"
 					_move.t = 0.0
 					_travel("interact")
+				elif _move.jack:
+					_move.phase = "pull"
+					_move.t = 0.0
+					_travel("jab")
 				else:
 					_begin_seat_move(true)
 				return
@@ -1186,13 +1209,34 @@ func _enter_vehicle(delta: float) -> void:
 			_travel("move")
 			move_and_slide()
 		"open":
-			vehicle.set_door(smoothstep(0.18, 0.55, t))
+			vehicle.set_door(smoothstep(0.18, 0.55, t), _move.side)
 			if t >= 0.6:
+				if _move.jack and vehicle.is_npc_driven():
+					_move.phase = "pull"
+					_move.t = 0.0
+					_travel("jab")
+				else:
+					_begin_seat_move(true)
+		"pull":
+			# a punch, then the driver is dragged out and thrown down (GTA carjack)
+			if t >= 0.3 and vehicle.is_npc_driven():
+				var out := vehicle.global_basis.x * (1.0 if _move.side == 1 else -1.0)
+				var who: Node = vehicle.ai.call("eject", out)
+				carjacked.emit(vehicle, who)
+			if t >= 0.75:
 				_begin_seat_move(true)
 		"in":
 			var dur: float = _move.dur
 			var e := smoothstep(0.0, 1.0, t / dur)
-			_seat_pose(e, _move.from_pos, _move.from_yaw, 0.0, 0.3 if vehicle.has_doors() else 0.45)
+			if _move.has("via"):
+				# two legs: door to passenger seat (sitting down), then across
+				var via: Vector3 = _move.via
+				var e1 := smoothstep(0.0, 1.0, minf(t / (dur * 0.6), 1.0))
+				var e2 := smoothstep(0.0, 1.0, maxf(0.0, t - dur * 0.6) / (dur * 0.4))
+				_seat_pose(e1, _move.from_pos, _move.from_yaw, 0.0, 0.3)
+				position = (_move.from_pos as Vector3).lerp(via, e1).lerp(Vector3.ZERO, e2) + Vector3.UP * sin(e1 * PI) * 0.3
+			else:
+				_seat_pose(e, _move.from_pos, _move.from_yaw, 0.0, 0.3 if vehicle.has_doors() else 0.45)
 			if t >= dur:
 				_seat_pose(1.0, Vector3.ZERO, 0.0, 0.0, 0.0)
 				if vehicle.has_doors():
@@ -1203,7 +1247,7 @@ func _enter_vehicle(delta: float) -> void:
 					_start_driving()
 		"close":
 			_seat_pose(1.0, Vector3.ZERO, 0.0, 0.0, 0.0)
-			vehicle.set_door(1.0 - smoothstep(0.05, 0.4, t))
+			vehicle.set_door(1.0 - smoothstep(0.05, 0.4, t), int(_move.get("side", 0)))
 			if t >= 0.45:
 				_start_driving()
 
@@ -1219,8 +1263,13 @@ func _begin_seat_move(getting_in: bool) -> void:
 	# the model keeps its world yaw; the root takes the seat's orientation
 	rotation = Vector3.ZERO
 	model.rotation = Vector3(0, wrapf(yaw - vehicle.seat().global_rotation.y, -PI, PI), 0)
+	var side: int = _move.get("side", 0)
 	_move = {"phase": "in", "t": 0.0, "from_pos": position, "from_yaw": model.rotation.y,
-		"dur": 0.9 if vehicle.has_doors() else 0.6}
+		"dur": 0.9 if vehicle.has_doors() else 0.6, "side": side}
+	if side == 1 and getting_in:
+		# in on the passenger seat, then slide across to the wheel
+		_move.via = vehicle.passenger_offset()
+		_move.dur = 1.5
 	_travel("sit_in")
 	if _anim_tree:
 		_anim_tree.set("parameters/sit_in/speed/scale", 1.29 / (_move.dur as float) * 0.95)
@@ -1247,6 +1296,7 @@ func _hip_align() -> Vector3:
 func _start_driving() -> void:
 	_set_state(State.DRIVE)
 	vehicle.set_door(0.0)
+	vehicle.set_door(0.0, 1)
 	vehicle.set_driver(self)
 	_travel("drive")
 	if camera_rig:
@@ -1550,6 +1600,31 @@ func teleport(pos: Vector3, yaw := 0.0) -> void:
 
 
 # ------------------------------------------------------------------ ragdoll --
+
+## A vehicle ran into us (Vehicle._hit_people). Walking pace: a shove. Moderate speed: hurt
+## and stumble. Fast: hurt more and thrown down limp, over the bonnet.
+func hit_by_vehicle(v: Vehicle, vel: Vector3) -> void:
+	if state in [State.DEAD, State.DRIVE, State.ENTER_VEHICLE, State.EXIT_VEHICLE, State.RAGDOLL]:
+		return
+	var away := global_position - v.global_position
+	away.y = 0.0
+	away = away.normalized()
+	var spd := vel.length()
+	if spd < Vehicle.HIT_SPEED:
+		velocity += (vel * 0.8 + away * 1.5)
+		return
+	run_over.emit(v, spd)
+	stats.damage((spd - Vehicle.HIT_SPEED) * hit_damage_per_ms, "vehicle")
+	if stats.health <= 0.0:
+		return
+	if spd >= hit_knockdown_speed:
+		var side := vel.cross(Vector3.UP).normalized() * signf(away.dot(vel.cross(Vector3.UP)) + 0.001)
+		start_ragdoll(vel * 0.8 + side * 1.5 + Vector3.UP * minf(spd * 0.3, 5.0), (vel.normalized() + side * 0.4) * spd * 5.0)
+	else:
+		velocity = vel * 0.9 + away * 2.0 + Vector3.UP * 2.0
+		_set_state(State.AIR)
+		_travel("hit")
+
 
 ## Go limp: tall falls, fast bail-outs, death; later car hits and punches thrown hard
 ## enough. `velocity` is the body's speed, `impulse` an extra push (world, N·s).

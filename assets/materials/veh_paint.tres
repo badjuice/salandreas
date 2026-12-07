@@ -2,6 +2,7 @@
 
 [resource]
 resource_name = "veh_paint"
+cull_mode = 2
 metallic = 0.25
 roughness = 0.35
 clearcoat_enabled = true

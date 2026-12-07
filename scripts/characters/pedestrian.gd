@@ -1,0 +1,343 @@
+class_name Pedestrian
+extends CharacterBody3D
+## A person in the street (the same mannequin as the player, in everyday clothes from
+## CharacterSkin.apply_outfit). They walk the sidewalks of the road network (RoadGraph), stand,
+## chat or sit at fixed spots (the quay, the stadium stand), drive traffic cars (seated, for
+## TrafficDriver), and react like GTA peds: hit by a car or punched hard they go down as a
+## ragdoll; hurt but alive they get up and run; out of health they stay down.
+
+const MODEL := preload("res://assets/characters/ual/AnimationLibrary_Godot_Standard.gltf")
+const LAYER := 32                       # physics layer 6: pedestrians
+const RADIUS := 0.3
+const HEIGHT := 1.8
+const WALK := 1.35
+const RUN := 4.6
+const GRAVITY := 22.0
+
+enum Mode { WALK, STAND, TALK, SIT, FLEE, RAGDOLL, DEAD, DRIVE }
+
+var mode := Mode.WALK
+var health := 40.0
+var graph: RoadGraph
+var road := -1
+var s := 0.0
+var dir := 1
+var side := 1.0                          # +1: right-hand sidewalk of the travel direction
+var walk_speed := WALK
+var model: Node3D
+var anim: AnimationPlayer
+var ragdoll: Ragdoll
+var threat := Vector3.INF                # what we run from
+
+var _skel: Skeleton3D
+var _hips := -1
+var _shape: CollisionShape3D
+var _t := 0.0
+var _stuck_t := 0.0
+var _last_pos := Vector3.ZERO
+var _rise := -1.0
+var _clip := ""
+var _rng := RandomNumberGenerator.new()
+
+
+static func create(rng: RandomNumberGenerator) -> Pedestrian:
+	var p := Pedestrian.new()
+	p._rng.seed = rng.randi()
+	p.name = "Pedestrian"
+	p.collision_layer = LAYER
+	p.collision_mask = 1 | 2 | 4 | LAYER
+	p.floor_snap_length = 0.4
+	p.floor_max_angle = deg_to_rad(50.0)
+	p._shape = CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = RADIUS
+	cap.height = HEIGHT
+	p._shape.shape = cap
+	p._shape.position.y = HEIGHT * 0.5
+	p.add_child(p._shape)
+	p.model = Node3D.new()
+	p.model.name = "Model"
+	p.add_child(p.model)
+	var m := MODEL.instantiate()
+	p.model.add_child(m)
+	p.anim = m.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	p._skel = m.find_child("Skeleton3D", true, false) as Skeleton3D
+	CharacterSkin.apply_outfit(m, p._rng)
+	p.walk_speed = p._rng.randf_range(1.15, 1.6)
+	p.add_to_group("pedestrians", true)
+	return p
+
+
+func _ready() -> void:
+	if _skel:
+		_hips = _skel.find_bone("DEF-hips")
+	_play_for_mode()
+
+
+## Put on a sidewalk: road r at distance s, walking in direction d (+1/-1).
+func place_on_road(g: RoadGraph, r: int, at_s: float, d: int) -> void:
+	graph = g
+	road = r
+	s = at_s
+	dir = d
+	side = 1.0 if _rng.randf() < 0.5 else -1.0
+	global_position = _walk_point(0.0)
+	mode = Mode.WALK
+	_play_for_mode()
+
+
+## Stays at a spot: "stand", "talk" or "sit" (pos is the seat top for "sit").
+func place_at(t: Transform3D, pose: String) -> void:
+	global_transform = Transform3D(Basis(Vector3.UP, t.basis.get_euler().y), t.origin)
+	mode = {"sit": Mode.SIT, "talk": Mode.TALK}.get(pose, Mode.STAND)
+	if mode == Mode.SIT:
+		_shape.disabled = true
+	_play_for_mode()
+
+
+func is_down() -> bool:
+	return mode in [Mode.RAGDOLL, Mode.DEAD]
+
+
+func is_dead() -> bool:
+	return mode == Mode.DEAD or (mode == Mode.RAGDOLL and health <= 0.0)
+
+
+# -------------------------------------------------------------------- moving --
+
+const ANIM_FAR := 70.0                  # further than this: pose frozen
+const HIDE_FAR := 160.0                 # further than this: not drawn
+var _lod_t := 0.0
+
+
+## Far from the player: stop animating (and drawing) people nobody can make out.
+func _lod(delta: float) -> void:
+	_lod_t -= delta
+	if _lod_t > 0.0 or Vehicle.focus == null or not is_instance_valid(Vehicle.focus):
+		return
+	_lod_t = 0.5 + _rng.randf() * 0.2
+	var d := global_position.distance_to(Vehicle.focus.global_position)
+	if anim:
+		anim.active = d < ANIM_FAR or is_down()
+	model.visible = d < HIDE_FAR
+
+
+func _physics_process(delta: float) -> void:
+	_t += delta
+	_lod(delta)
+	match mode:
+		Mode.WALK:
+			_walk(delta, walk_speed)
+		Mode.FLEE:
+			_walk(delta, RUN)
+			if _t > 7.0:
+				mode = Mode.WALK
+				_play_for_mode()
+		Mode.STAND, Mode.TALK:
+			_gravity_only(delta)
+		Mode.SIT:
+			model.position = _hip_align()
+		Mode.RAGDOLL, Mode.DEAD:
+			_ragdoll_update(delta)
+		Mode.DRIVE:
+			position = Vector3.ZERO
+			rotation = Vector3.ZERO
+			model.rotation = Vector3.ZERO
+			model.position = _hip_align()
+
+
+func _walk_point(ahead: float) -> Vector3:
+	var w := graph.widths[road] * 0.5
+	var sw := graph.sidewalks[road]
+	var off := (w + sw * 0.5) if sw > 0.0 else (w + 0.7)
+	return graph.lane_point(road, s + ahead * dir, dir, off * side)
+
+
+func _walk(delta: float, spd: float) -> void:
+	if graph == null or road < 0:
+		_gravity_only(delta)
+		return
+	s += spd * delta * dir
+	var len := graph.length(road)
+	if (dir > 0 and s > len - 0.5) or (dir < 0 and s < 0.5):
+		_next_road()
+	var target := _walk_point(1.6)
+	var to := target - global_position
+	to.y = 0.0
+	var want := to.normalized() * spd if to.length() > 0.05 else Vector3.ZERO
+	# fell behind the walk point (blocked): wait for it rather than cut corners
+	if to.length() > 3.5:
+		s -= spd * delta * dir * 0.8
+	velocity.x = want.x
+	velocity.z = want.z
+	velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+	move_and_slide()
+	if want.length() > 0.1:
+		model.rotation.y = lerp_angle(model.rotation.y, atan2(-want.x, -want.z), 1.0 - exp(-8.0 * delta))
+	# stuck against something for a while: turn round
+	_stuck_t += delta
+	if _stuck_t > 2.0:
+		if global_position.distance_to(_last_pos) < 0.6:
+			dir = -dir
+		_stuck_t = 0.0
+		_last_pos = global_position
+
+
+func _next_road() -> void:
+	var opts := graph.continuations(road, dir)
+	if opts.is_empty():
+		dir = -dir
+		return
+	var pick: Array = opts[_rng.randi() % opts.size()]
+	road = pick[0]
+	s = pick[1]
+	dir = pick[2]
+
+
+func _gravity_only(delta: float) -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+	move_and_slide()
+
+
+func _play_for_mode() -> void:
+	if anim == null:
+		return
+	match mode:
+		Mode.WALK:
+			_play("Walk", walk_speed / 1.8)
+		Mode.FLEE:
+			_play("Jog_Fwd", RUN / 4.5)
+		Mode.STAND:
+			_play("Idle")
+		Mode.TALK:
+			_play("Idle_Talking")
+		Mode.SIT:
+			_play("Sitting_Idle")
+		Mode.DRIVE:
+			_play("Driving")
+
+
+func _play(clip: String, speed := 1.0) -> void:
+	if anim == null or not anim.has_animation(clip):
+		return
+	if _clip != clip:
+		anim.play(clip, 0.3)
+		# start the loops at random points so a crowd doesn't move in step
+		anim.seek(_rng.randf() * anim.current_animation_length, false)
+		_clip = clip
+	anim.speed_scale = speed
+
+
+func _hip_align() -> Vector3:
+	if _skel == null or _hips < 0:
+		return Vector3(0, -0.95, 0)
+	var hips_world := _skel.global_transform * _skel.get_bone_global_pose(_hips).origin
+	var hips_local := global_transform.affine_inverse() * hips_world
+	return model.position - hips_local
+
+
+# ---------------------------------------------------------------- violence --
+
+## Called by Vehicle when it runs into us.
+func hit_by_vehicle(v: Node3D, vel: Vector3) -> void:
+	if mode == Mode.DRIVE:
+		return
+	var spd := vel.length()
+	if spd < Vehicle.HIT_SPEED:
+		# a nudge: step out of the way
+		_flee_from(v.global_position)
+		return
+	health -= (spd - 3.0) * 9.0
+	var side_kick := vel.cross(Vector3.UP).normalized() * (1.0 if randf() < 0.5 else -1.0)
+	_go_limp(vel * 0.75 + Vector3.UP * minf(spd * 0.35, 5.0), (vel.normalized() + side_kick * 0.3) * spd * 6.0)
+
+
+## Called by the player's punches and kicks (Player._melee_strike).
+func take_hit(damage: float, by: Node3D, kind: String) -> void:
+	var from := by.global_position
+	if mode == Mode.DRIVE or is_down():
+		if is_down() and ragdoll:
+			ragdoll.push((global_position - from).normalized() * 40.0)
+		return
+	health -= damage
+	var away := global_position - from
+	away.y = 0.0
+	away = away.normalized()
+	if health <= 0.0 or kind == "kick" or _rng.randf() < 0.25:
+		_go_limp(away * 2.5 + Vector3.UP * 1.0, away * (90.0 if kind == "kick" else 50.0))
+	else:
+		_play("Hit_Chest")
+		_clip = ""
+		get_tree().create_timer(0.5).timeout.connect(func() -> void:
+			if is_instance_valid(self) and not is_down():
+				_flee_from(from))
+
+
+func _flee_from(p: Vector3) -> void:
+	threat = p
+	if graph and road >= 0:
+		# run along the sidewalk, whichever way leads away
+		var t := graph.tangent(road, s, dir)
+		if t.dot(global_position - p) < 0.0:
+			dir = -dir
+	mode = Mode.FLEE if graph and road >= 0 else mode
+	_t = 0.0
+	_play_for_mode()
+
+
+## Pulled out of a car by the player (carjacking): thrown down beside the door.
+func thrown_out(dir_out: Vector3) -> void:
+	_go_limp(dir_out * 3.5 + Vector3.UP * 1.5, dir_out * 60.0)
+
+
+func _go_limp(vel: Vector3, impulse: Vector3) -> void:
+	if ragdoll == null and _skel:
+		# built on first use: a dozen physics bodies per person adds up in a crowd
+		ragdoll = Ragdoll.create(_skel)
+	if ragdoll == null:
+		return
+	mode = Mode.RAGDOLL
+	_t = 0.0
+	_rise = -1.0
+	_shape.disabled = true
+	velocity = Vector3.ZERO
+	model.position = Vector3.ZERO
+	ragdoll.start(vel, impulse)
+
+
+func _ragdoll_update(delta: float) -> void:
+	ragdoll.tick(delta)
+	if _rise < 0.0:
+		var hips := ragdoll.hips()
+		var r := get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(hips + Vector3.UP * 0.5, hips + Vector3.DOWN * 3.0, 1))
+		global_position = Vector3(hips.x, (r.position as Vector3).y if not r.is_empty() else hips.y - 0.2, hips.z)
+		if health <= 0.0:
+			mode = Mode.DEAD
+			return
+		if ragdoll.settled() and ragdoll.time() > 1.5:
+			var head: Vector3 = ragdoll.bodies[3].global_position if ragdoll.bodies.size() > 3 else hips
+			var d := (hips - head) if ragdoll.face_up() else (head - hips)
+			d.y = 0.0
+			if d.length() > 0.05:
+				model.global_rotation.y = atan2(-d.x, -d.z)
+			_rise = 0.0
+			_play("Crouch_Idle")
+		return
+	_rise += delta
+	ragdoll.sim.influence = 1.0 - smoothstep(0.0, 0.9, _rise)
+	if _rise >= 1.3:
+		ragdoll.stop()
+		_shape.disabled = false
+		# back on the sidewalk, running
+		if graph and road >= 0:
+			var near := graph.nearest(global_position, 30.0)
+			if int(near[0]) >= 0:
+				road = near[0]
+				s = near[1]
+		_flee_from(threat if threat != Vector3.INF else global_position - model.global_basis.z)
+		if mode != Mode.FLEE:
+			mode = Mode.STAND
+			_play_for_mode()

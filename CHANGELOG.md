@@ -13,6 +13,29 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.14.0] - 2026-12-07
+
+### Added
+- Traffic: about 8 NPC cars drive the road network around the player. They keep right, slow
+  for bends and for the turn into the next road, and stop behind the player or anything else
+  in their lane (with a honk). After waiting, they go round it in the other lane. They spawn
+  out of sight and are cleared once far behind.
+- Pedestrians: people in everyday clothes (skin tones, shirts, trousers, shoes; never the
+  player's look) walk the sidewalks. A spectator crowd sits in the stadium stand, and people
+  stand and chat on the port quay.
+- Run over: a vehicle at walking pace only shoves people aside. Above 4 m/s it hurts (player
+  and pedestrians), and above 6.5 m/s it knocks them down as a ragdoll. Hurt pedestrians get
+  up and run; dead ones stay down. Punches and kicks hurt pedestrians too.
+- Carjacking: F at an NPC's car (under 7 m/s) makes it stop. The player opens the door,
+  punches, pulls the driver out onto the road and drives off.
+- Passenger side: F picks the nearer door. From the right the player gets in on the
+  passenger seat and slides across to the wheel. The Dynamo, Hilo and Duna Cruiser have
+  right doors now; the Aluguer uses its sliding door.
+- Tyre smoke from wheelspin on hard launches, sideways skids and locked brakes.
+- Sparks where the bodywork scrapes along a wall or another car.
+- Dev menu → Layers: traffic on/off, number of cars and pedestrians.
+- Test: `test_traffic`. Screenshots: `capture_v14`.
+
 ## [0.13.0] - 2026-12-07
 
 ### Added

@@ -2,6 +2,7 @@
 
 [resource]
 resource_name = "veh_rim"
+cull_mode = 2
 albedo_color = Color(0.72, 0.73, 0.75, 1)
 metallic = 0.8
 roughness = 0.3

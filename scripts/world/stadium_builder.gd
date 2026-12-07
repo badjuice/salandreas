@@ -87,6 +87,38 @@ static func layout(map: MapData) -> Dictionary:
 	return out
 
 
+## Seats for spectators: [[seat top (world), facing (towards the pitch)], ...], spread over
+## the rows, clear of the aisles and the commentary booth.
+static func seat_spots(map: MapData, count: int, rng: RandomNumberGenerator) -> Array:
+	var L := layout(map)
+	if L.is_empty():
+		return []
+	var deck: float = float(L.floor) + ROOM_H + SLAB
+	var hlen: float = L.half_len
+	var aisles := [-hlen * 0.5, 0.0, hlen * 0.5]
+	var out := []
+	var tries := 0
+	while out.size() < count and tries < count * 20:
+		tries += 1
+		var k := rng.randi_range(0, int(L.rows) - 3)
+		var u := rng.randf_range(-hlen + 1.0, hlen - 2.5)
+		var bad := false
+		for a: float in aisles:
+			bad = bad or absf(u - a) < 1.3
+		var d0: float = float(L.d_front) + k * ROW_D
+		if d0 + ROW_D > float(L.d_back) - BOOTH_D - 1.0 and absf(u) < BOOTH_HALF + 1.5:
+			bad = true
+		for o: Array in out:
+			bad = bad or (o[2] == k and absf(float(o[3]) - u) < 1.2)
+		if bad:
+			continue
+		var q := _p(L, u, d0 + ROW_D * 0.7)
+		var y := deck + ROW_H * (k + 1) + 0.12     # hips just above the step they sit on
+		var face := -(L.V as Vector2) * float(L.side)
+		out.append([Vector3(q.x, y, q.y), Vector3(face.x, 0, face.y), k, u])
+	return out
+
+
 ## Point at (u along the pitch, d outwards on the stand side).
 static func _p(L: Dictionary, u: float, d: float) -> Vector2:
 	return L.c + L.U * u + L.V * L.side * d

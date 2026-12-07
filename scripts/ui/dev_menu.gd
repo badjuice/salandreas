@@ -296,6 +296,12 @@ func _layers_tab(t: VBoxContainer) -> void:
 		if c is Node3D and c.name not in ["LocationInfo", "MapBounds", "PlayerSpawn", "MinimapGeometry"]:
 			var n := c as Node3D
 			_check(t, String(n.name), n.visible, func(on: bool) -> void: n.visible = on)
+	var tm := main.get_node_or_null("Traffic") as TrafficManager
+	if tm:
+		_header(t, "Traffic and people")
+		_check(t, "Traffic and pedestrians spawn", tm.enabled, func(on: bool) -> void: tm.enabled = on, "traffic")
+		_slider(t, "Cars", 0, 20, 1, tm.max_cars, func(v: float) -> void: tm.max_cars = int(v), "traffic_cars", "%d")
+		_slider(t, "Pedestrians", 0, 40, 1, tm.max_peds, func(v: float) -> void: tm.max_peds = int(v), "traffic_peds", "%d")
 	_header(t, "Details")
 	_check(t, "Roof details (tanks, huts, rebar)", true, func(on: bool) -> void:
 		for n in world.find_children("RoofDetails*", "", true, false):

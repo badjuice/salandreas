@@ -15,10 +15,11 @@ extends RefCounted
 ##     Visual (Node3D: the bike leans this)
 ##       Body (MeshInstance3D)       paint/tail/head surfaces get per-vehicle copies
 ##       Wheels/W_FL .. (Node3D at the wheel centre) / Steer / Spin / Mesh
-##       DoorL (hinge) / Mesh, DoorSlide (HiAce sliding door)
+##       DoorL / DoorR (hinges) / Mesh, DoorSlide (HiAce sliding door, passenger side)
 ##       Seat (Marker3D: where the driver's hips go)
 ##       Badge (MeshInstance3D, TextMesh)
-##     DoorSpot (Marker3D: driver stands here, facing the car, to open the door / mount)
+##     DoorSpot (Marker3D: driver stands here, facing the car, to open the door / mount),
+##     DoorSpotR (the same on the passenger side)
 ##     EnginePoint (Marker3D: water above it kills the engine)
 
 const GLASS_H := 0.004    # pillars sit this far outside the glass
@@ -127,6 +128,12 @@ static func build(id: String, mats: Dictionary) -> RigidBody3D:
 	spot.position = d.door_spot
 	spot.rotation.y = -PI * 0.5     # facing +X: towards the car from its left side
 	veh.add_child(spot)
+	# the passenger side: mirrored (GTA: get in on the passenger side and slide across)
+	var spot_r := Marker3D.new()
+	spot_r.name = "DoorSpotR"
+	spot_r.position = Vector3(-(d.door_spot as Vector3).x, (d.door_spot as Vector3).y, (d.door_spot as Vector3).z)
+	spot_r.rotation.y = PI * 0.5
+	veh.add_child(spot_r)
 	var eng := Marker3D.new()
 	eng.name = "EnginePoint"
 	eng.position = d.engine
@@ -474,6 +481,7 @@ static func _dynamo(mb: MeshBuilder, mats: Dictionary, spec: Dictionary) -> Dict
 	var doors := {}
 	var win := PackedVector2Array([Vector2(1.25, 1.5), Vector2(2.6, 1.5), Vector2(2.6, 2.2), Vector2(1.25, 2.22)])
 	doors["DoorL"] = {"hinge": P(2.7, 0, -hw), "mb": _door(mats, 2.7, -hw, 2.7, 1.15, 0.85, 1.45, win, -1.0)}
+	doors["DoorR"] = {"hinge": P(2.7, 0, hw), "mb": _door(mats, 2.7, hw, 2.7, 1.15, 0.85, 1.45, win, 1.0)}
 	_ub(mb, mats.trim, 1.92, 1.15, -hw - 0.006, 1.5, 0.6, 0.004)       # dark opening behind the door
 	return {
 		"shapes": [[P(1.98, 1.45, 0), Vector3(hw * 2, 1.7, 1.9)], [P(-1.08, 1.05, 0), Vector3(hw * 2, 0.62, 4.1)]],
@@ -566,6 +574,7 @@ static func _hilo(mb: MeshBuilder, mats: Dictionary, spec: Dictionary) -> Dictio
 	var doors := {}
 	var win := PackedVector2Array([Vector2(-0.13, 1.24), Vector2(0.95, 1.24), Vector2(0.3, 1.74), Vector2(-0.13, 1.76)])
 	doors["DoorL"] = {"hinge": P(0.97, 0, -hw), "mb": _door(mats, 0.97, -hw, 0.97, -0.15, 0.55, 1.2, win, -1.0)}
+	doors["DoorR"] = {"hinge": P(0.97, 0, hw), "mb": _door(mats, 0.97, hw, 0.97, -0.15, 0.55, 1.2, win, 1.0)}
 	_ub(mb, mats.trim, 0.41, 0.88, -hw - 0.006, 1.1, 0.62, 0.004)
 	return {
 		"shapes": [[P(0.0, 0.85, 0), Vector3(hw * 2, 0.7, 5.3)], [P(-0.12, 1.5, 0), Vector3(hw * 1.8, 0.6, 2.3)]],
@@ -623,6 +632,7 @@ static func _cruiser(mb: MeshBuilder, mats: Dictionary, spec: Dictionary) -> Dic
 	var doors := {}
 	var win := PackedVector2Array([Vector2(-0.1, 1.33), Vector2(0.88, 1.33), Vector2(0.72, 1.9), Vector2(-0.1, 1.9)])
 	doors["DoorL"] = {"hinge": P(0.92, 0, -hw), "mb": _door(mats, 0.92, -hw, 0.92, -0.14, 0.6, 1.3, win, -1.0)}
+	doors["DoorR"] = {"hinge": P(0.92, 0, hw), "mb": _door(mats, 0.92, hw, 0.92, -0.14, 0.6, 1.3, win, 1.0)}
 	_ub(mb, mats.trim, 0.39, 0.95, -hw - 0.006, 1.05, 0.68, 0.004)
 	for s: float in [-1.0, 1.0]:
 		_strip(mb, mats.trim, Vector2(-1.12, 0.6), Vector2(-1.12, 1.3), s * (hw + 0.004), 0.015)

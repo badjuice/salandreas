@@ -166,6 +166,26 @@ time; the museum's scale model has them as pins):
   (`vehicle_sound.gd`, procedural).
 - The player's side (walk to the door, open, sit, shut, drive, get out, bail out) is in
   `scripts/player/player.gd`; while seated the player is parented to the vehicle's `Seat`.
+  F picks the nearer door: from the passenger side the player sits in and slides across.
+- Tyre smoke from wheelspin, skids and locked brakes; sparks where the body scrapes a wall or
+  another car. Anyone in front of a moving vehicle is hit (`Vehicle._hit_people`): a shove at
+  walking pace, hurt above 4 m/s, knocked down limp above 6.5 m/s.
+
+## Traffic and pedestrians
+
+- `scripts/world/road_graph.gd` (`RoadGraph`, baked into the world scene): every road's centre
+  line, width, sidewalk and class, and a spatial hash that finds where roads continue.
+- `scripts/traffic/traffic_manager.gd` keeps about 8 cars and 16 walkers around the player:
+  spawned out of view 30–150 m away, removed once far behind. Dev menu → Layers → Traffic.
+- `scripts/traffic/traffic_driver.gd`: an NPC drives on the right, slows for bends and the
+  turn into the next road, stops behind anything in the lane (honks), and after a wait goes
+  round it in the other lane. Slow U-turn at dead ends.
+- `scripts/characters/pedestrian.gd`: the same mannequin in everyday clothes. People walk the
+  sidewalks, flee when nudged or hit, go down as a ragdoll when run over or punched hard, and
+  get up and run (unless dead). The crowd in the stadium stand and the people on the quay are
+  placed from the baked `PedSpots`.
+- Carjacking: F at an NPC's car (slower than 7 m/s) stops it; the player opens the door,
+  punches, pulls the driver out and drives off.
 
 ## Gym, zoo and museum
 
@@ -247,6 +267,8 @@ godot --headless --script res://tests/test_signs.gd       # the sign clearance c
 godot --headless --script res://tests/test_districts.gd   # neighbourhoods cover the town, similar sizes, every road named
 godot --headless --script res://tests/test_stadium.gd     # walk in through the players' entrance and tunnel; wall out of reach
 godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, every model drives, bail out, off-road, drowning
+godot --headless --script res://tests/test_traffic.gd     # traffic drives the roads, stops behind you, carjack, run over, passenger door
+godot --script res://tests/capture_v14.gd -- /some/dir    # traffic, people, crowd, carjack, tyre smoke, sparks, run over
 godot --script res://tests/capture_v10.gd -- /some/dir    # HUD, stance/punch/kick, diving, big map, WASTED, islets, sea bed
 godot --script res://tests/capture_stadium.gd -- /some/dir   # stadium: stand, tunnel, entrance, locker rooms, booth
 godot --script res://tests/capture_v11.gd -- /some/dir    # every vehicle and badge, enter sequence, driving, bail, sunk car, museum pins
