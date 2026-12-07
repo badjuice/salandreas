@@ -184,6 +184,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 
 	var mi := MeshInstance3D.new()
 	mi.name = "GymMesh"
+	DevKit.check_signs(mb, root, "gym")
 	mi.mesh = mb.commit()
 	mi.visibility_range_end = 600.0
 	root.add_child(mi)

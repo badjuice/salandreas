@@ -85,6 +85,10 @@ static func plaque(mb: MeshBuilder, parent: Node, mats: Dictionary, ground: Vect
 	face = face.normalized()
 	var right := Vector2(face.y, -face.x)
 	var yaw := yaw_facing(face)
+	var sign := {"title": title, "mb": mb, "ground": ground, "right": Vector3(right.x, 0, right.y),
+		"face": Vector3(face.x, 0, face.y), "width": width, "height": height, "ranges": {}, "nodes": []}
+	for m: Material in [mats.metal, mats.dev_panel]:
+		sign.ranges[m] = [mb._surf(m).v.size(), 0]
 	for s: float in [-1.0, 1.0]:
 		var p := Vector2(ground.x, ground.z) + right * (width * 0.5 - 0.15) * s
 		LandmarkBuilder._box(mb, mats.metal, Vector3(p.x, ground.y, p.y), Vector3(0.08, 0.9 + height, 0.08), right, false)
@@ -93,9 +97,12 @@ static func plaque(mb: MeshBuilder, parent: Node, mats: Dictionary, ground: Vect
 	var front := Vector3(face.x, 0, face.y) * 0.04
 	# raised 3D title and caption, each shrunk to fit between the posts
 	var room_w := width - 0.7
-	text3d(parent, c + front + Vector3(0, height * 0.68, 0), title, 48, _fit(title, 48, 0.006, room_w), yaw, false, Color(1.0, 0.85, 0.35))
+	sign.nodes.append(text3d(parent, c + front + Vector3(0, height * 0.68, 0), title, 48, _fit(title, 48, 0.006, room_w), yaw, false, Color(1.0, 0.85, 0.35)))
 	if body != "":
-		text3d(parent, c + front + Vector3(0, height * 0.3, 0), body, 32, _fit(body, 32, 0.0055, room_w), yaw, false, Color(0.92, 0.92, 0.92))
+		sign.nodes.append(text3d(parent, c + front + Vector3(0, height * 0.3, 0), body, 32, _fit(body, 32, 0.0055, room_w), yaw, false, Color(0.92, 0.92, 0.92)))
+	for m: Material in sign.ranges:
+		sign.ranges[m][1] = mb._surf(m).v.size()
+	signs.append(sign)
 
 
 ## Pixel size for `text` at `font_size`: `px`, or smaller so it is at most `room` metres wide.
@@ -176,3 +183,155 @@ static func ladder(mb: MeshBuilder, parent: Node, mats: Dictionary, bottom: Vect
 	n.set_meta("normal", normal)
 	n.add_to_group("ladder", true)
 	parent.add_child(n)
+
+
+# ------------------------------------------------------------ sign clearance --
+
+## Every plaque built so far (see check_signs).
+static var signs := []
+## "title: what it hits" for every clash found by check_signs, for the tests.
+static var clashes := PackedStringArray()
+
+const SIGN_SIDE := 0.15     # clearance beside the posts (m)
+const SIGN_DEPTH := 0.35    # clearance in front of and behind the board (m)
+const SIGN_VIEW := 3.0      # nothing between the board face and a reader this close (m)
+
+
+## Checks that nothing built into `mb` or under `root` reaches into the space of a plaque:
+## the board, its posts and a margin around them, from just above the floor to above the top.
+## Prints each clash and returns how many it found.
+static func check_signs(mb: MeshBuilder, root: Node3D, where: String) -> int:
+	var found := 0
+	for sg in signs:
+		if sg.mb != mb:
+			continue
+		var r: Vector3 = sg.right
+		var f: Vector3 = sg.face
+		var top: float = 0.9 + sg.height + 0.1
+		var hits := {}
+		# 1: the sign itself plus a margin; 2: the line of sight in front of the board face
+		var body_half := Vector3(sg.width * 0.5 + SIGN_SIDE, (top - 0.15) * 0.5, SIGN_DEPTH)
+		var view_half := Vector3(sg.width * 0.5 - 0.3, sg.height * 0.5 - 0.1, (SIGN_VIEW - SIGN_DEPTH) * 0.5)
+		for zone in [[body_half, sg.ground + Vector3(0, 0.15 + body_half.y, 0), "inside the sign"],
+				[view_half, sg.ground + Vector3(0, 0.9 + sg.height * 0.5, 0) + f * (SIGN_DEPTH + view_half.z), "blocks the view"]]:
+			var half: Vector3 = zone[0]
+			var centre: Vector3 = zone[1]
+			var what: String = zone[2]
+			var to_local := func(p: Vector3) -> Vector3:
+				var d := p - centre
+				return Vector3(d.dot(r), d.y, d.dot(f))
+			var reach := half.length()
+			# triangles of the merged island mesh, except the plaque's own
+			for m: Material in mb._surfaces:
+				var v: PackedVector3Array = mb._surfaces[m].v
+				var skip: Array = sg.ranges.get(m, [0, 0])
+				for i in range(0, v.size(), 3):
+					if i >= skip[0] and i < skip[1]:
+						continue
+					var a := v[i]
+					var b := v[i + 1]
+					var c := v[i + 2]
+					if minf(a.distance_to(centre), minf(b.distance_to(centre), c.distance_to(centre))) > reach + a.distance_to(b) + b.distance_to(c):
+						continue
+					if _tri_box(to_local.call(a), to_local.call(b), to_local.call(c), half):
+						hits[what + ": mesh " + (m.resource_path.get_file().get_basename() if m.resource_path != "" else str(m))] = true
+			# separate nodes: exhibits, labels, other text
+			for n in _descendants(root):
+				if n in sg.nodes or not (n is GeometryInstance3D):
+					continue
+				var box := _node_aabb(n)
+				if box.size == Vector3.ZERO:
+					continue
+				var xf := _global(n, root)
+				var lo := Vector3(INF, INF, INF)
+				var hi := -lo
+				for k in 8:
+					var p: Vector3 = to_local.call(xf * box.get_endpoint(k))
+					lo = lo.min(p)
+					hi = hi.max(p)
+				if lo.x < half.x and hi.x > -half.x and lo.y < half.y and hi.y > -half.y and lo.z < half.z and hi.z > -half.z:
+					hits[what + ": %s %s" % [n.get_class(), n.name if not (n is Label3D) else '"%s"' % (n as Label3D).text.left(24)]] = true
+		for h in hits:
+			var msg := "%s / %s: %s" % [where, sg.title, h]
+			print("[signs] CLASH ", msg)
+			clashes.append(msg)
+			found += 1
+	print("[signs] %s: %d signs checked, %d clashes" % [where, signs.filter(func(x): return x.mb == mb).size(), found])
+	return found
+
+
+static func _descendants(n: Node) -> Array:
+	var out := []
+	for c in n.get_children():
+		out.append(c)
+		out.append_array(_descendants(c))
+	return out
+
+
+## Global transform of a node that is not in the tree yet (chain of local transforms to root).
+static func _global(n: Node, root: Node) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur := n
+	while cur != null and cur != root:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	if root is Node3D:
+		xf = (root as Node3D).transform * xf
+	return xf
+
+
+static func _node_aabb(n: GeometryInstance3D) -> AABB:
+	if n is MeshInstance3D:
+		var mesh := (n as MeshInstance3D).mesh
+		if mesh is TextMesh:
+			# billboard text turns: use a box as wide as the text all round
+			var a := mesh.get_aabb()
+			if (mesh.material as BaseMaterial3D) and (mesh.material as BaseMaterial3D).billboard_mode != BaseMaterial3D.BILLBOARD_DISABLED:
+				var w := maxf(a.size.x, a.size.z) * 0.5
+				return AABB(Vector3(-w, a.position.y, -w), Vector3(2 * w, a.size.y, 2 * w))
+			return a
+		return mesh.get_aabb() if mesh else AABB()
+	if n is MultiMeshInstance3D:
+		var mm := (n as MultiMeshInstance3D).multimesh
+		if mm == null or mm.mesh == null or mm.instance_count == 0:
+			return AABB()
+		var ma := mm.mesh.get_aabb()
+		var out := AABB()
+		for i in mm.instance_count:
+			var t := mm.get_instance_transform(i) * ma
+			out = t if i == 0 else out.merge(t)
+		return out.grow(1.0)     # fish swim around their spot
+	if n is Label3D:
+		var l := n as Label3D
+		var sz := ThemeDB.fallback_font.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT,
+			l.width if l.autowrap_mode != TextServer.AUTOWRAP_OFF else -1.0, l.font_size) * l.pixel_size
+		var x0 := 0.0 if l.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT else -sz.x * 0.5
+		var depth := sz.x if l.billboard != BaseMaterial3D.BILLBOARD_DISABLED else 0.05
+		return AABB(Vector3(x0, -sz.y * 0.5, -depth * 0.5), Vector3(sz.x, sz.y, depth))
+	return n.get_aabb()
+
+
+## Triangle (in box space) against a box of half size h centred on the origin
+## (separating axis test, Akenine-Moller).
+static func _tri_box(a: Vector3, b: Vector3, c: Vector3, h: Vector3) -> bool:
+	var lo := a.min(b).min(c)
+	var hi := a.max(b).max(c)
+	if lo.x > h.x or hi.x < -h.x or lo.y > h.y or hi.y < -h.y or lo.z > h.z or hi.z < -h.z:
+		return false
+	var e := [b - a, c - b, a - c]
+	var n: Vector3 = e[0].cross(e[1])
+	if absf(n.dot(a)) > h.x * absf(n.x) + h.y * absf(n.y) + h.z * absf(n.z):
+		return false
+	for ei: Vector3 in e:
+		for ax: Vector3 in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+			var axis := ax.cross(ei)
+			if axis.length_squared() < 1e-12:
+				continue
+			var pa := a.dot(axis)
+			var pb := b.dot(axis)
+			var pc := c.dot(axis)
+			var rad := h.x * absf(axis.x) + h.y * absf(axis.y) + h.z * absf(axis.z)
+			if minf(pa, minf(pb, pc)) > rad or maxf(pa, maxf(pb, pc)) < -rad:
+				return false
+	return true

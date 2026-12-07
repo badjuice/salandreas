@@ -120,7 +120,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		b.visibility_range_end = 50.0
 		exhibits.add_child(b)
 		DevKit.label(labels, g + Vector3(0, 1.05, 0), key, 28, 0.0045, yaw_n)
-	DevKit.plaque(mb, labels, mats, at.call(mx - 0.5 + 16 * 2.2, mz + 1.0), Vector2(-1, 0), "MATERIALS", "All %d of them" % keys.size(), 2.6, 1.0)
+	DevKit.plaque(mb, labels, mats, at.call(mx + 15 * 2.2 + 1.5, mz - 2.0), face_n, "MATERIALS", "All %d of them" % keys.size(), 2.6, 1.0)
 
 	# --- town pieces: buildings, walls -------------------------------------------------------
 	var wall: Material = mats.walls[0]
@@ -195,6 +195,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 
 	var mi := MeshInstance3D.new()
 	mi.name = "ZooMesh"
+	DevKit.check_signs(mb, root, "zoo")
 	mi.mesh = mb.commit()
 	mi.visibility_range_end = 600.0
 	root.add_child(mi)

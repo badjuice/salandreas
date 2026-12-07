@@ -120,10 +120,12 @@ so they stay up to date. Teleport pads link the islands and town.
   material, houses of 1 to 5 storeys, walls, boats, port props and antennas. It also has an
   aquarium and three lighting booths.
 - **Museum** (`museum_builder.gd`): a 1:60 scale model of the whole map (terrain, every
-  building, roads, sea) with a red pin that follows the player, plus live exhibits: the
+  building, roads, sea), plus live exhibits: the
   player's body, a bobbing boat, a fish tank, the alley-wall rule and culling.
 
-Boards carry a short 3D title and a one-line caption; the exhibits do the explaining.
+Boards carry a short 3D title and a one-line caption; the exhibits do the explaining. The bake
+checks that no exhibit pokes into a sign or stands in front of it (`[signs]` lines in the log,
+`tests/test_signs.gd`).
 
 ## Dev menu (Tab)
 

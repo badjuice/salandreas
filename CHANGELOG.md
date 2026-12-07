@@ -9,12 +9,27 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-06
+
+### Added
+- Sign clearance check at bake time (`DevKit.check_signs`): nothing may reach into an island
+  sign (board, posts and a margin) or stand in the 3 m in front of its face. Checks the
+  merged island mesh triangle by triangle and every exhibit node, and prints a `[signs]`
+  line per island. `tests/test_signs.gd` checks that it catches planted clashes.
+
+### Removed
+- The "you are here" pin on the museum's scale model.
+
+### Fixed
+- Museum boards stood behind their exhibits as seen by visitors (the boat, the capsules and
+  the fish tank hid them); they now stand beside them. The zoo's MATERIALS board faced into
+  its own grid of samples; it now stands at the grid's corner facing the visitors.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added
 - Museum scale model: the whole map at 1:60 on a table (terrain with 2x relief, every
-  building, roads, the sea and the islets), with a red "you are here" pin that follows the
-  player (`scripts/world/devspaces/model_marker.gd`).
+  building, roads, the sea and the islets).
 - `tests/capture_v08.gd`: screenshots of the scale model and the island captions.
 
 ### Removed

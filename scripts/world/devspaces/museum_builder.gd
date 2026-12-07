@@ -30,7 +30,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	var north := Vector2(0, -1)
 
 	# --- the town at 1:60 -------------------------------------------------------------------------
-	_model(mb, live, labels, mats, map, at.call(0.0, -half.y + 14.0))
+	_model(mb, labels, mats, map, at.call(0.0, -half.y + 14.0))
 
 	# --- live exhibits --------------------------------------------------------------------------
 	var vrow := 8.0
@@ -46,6 +46,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 
 	var mi := MeshInstance3D.new()
 	mi.name = "MuseumMesh"
+	DevKit.check_signs(mb, root, "museum")
 	mi.mesh = mb.commit()
 	mi.visibility_range_end = 600.0
 	root.add_child(mi)
@@ -69,7 +70,7 @@ static func _body_rules(mb: MeshBuilder, parent: Node, labels: Node, mats: Dicti
 		cap.position = g + Vector3(-1.0 if h > 1.5 else 1.0, h * 0.5, 0)
 		parent.add_child(cap)
 		DevKit.label(labels, cap.position + Vector3(0, h * 0.5 + 0.3, 0), "%.2f m\n%s" % [h, e[1]], 36, 0.005, 0.0, true)
-	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, 3.0), face, "THE PLAYER", "%.1f m tall, %.1f m crouched" % [P.stand_height, P.crouch_height], 2.8, 1.1)
+	DevKit.plaque(mb, labels, mats, g + Vector3(3.6, 0, -1.0), face, "THE PLAYER", "%.1f m tall, %.1f m crouched" % [P.stand_height, P.crouch_height], 2.8, 1.1)
 	P.free()
 
 
@@ -82,7 +83,7 @@ static func _boat(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary,
 	mi.mesh = PortBuilder.boat_mesh(mats, Color(0.12, 0.35, 0.62), Color(0.95, 0.85, 0.2), true)
 	bob.add_child(mi)
 	parent.add_child(bob)
-	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, 4.5), face, "BOATS BOB", "No physics, just waves", 2.8, 1.1)
+	DevKit.plaque(mb, labels, mats, g + Vector3(4.2, 0, -1.0), face, "BOATS BOB", "No physics, just waves", 2.8, 1.1)
 
 
 static func _fish_column(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, g: Vector3, face: Vector2) -> void:
@@ -109,7 +110,7 @@ static func _fish_column(mb: MeshBuilder, parent: Node, labels: Node, mats: Dict
 	for k in 5:
 		var a := TAU * k / 5.0
 		ZooBuilder._mesh(parent, UnderwaterBuilder._kelp_mesh(mats.kelp, 2.2), g + Vector3(cos(a) * 1.5, 0.3, sin(a) * 1.5), "kelp")
-	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, 3.5), face, "FISH TANK", "Swims on the GPU", 2.8, 1.1)
+	DevKit.plaque(mb, labels, mats, g + Vector3(4.0, 0, -1.0), face, "FISH TANK", "Swims on the GPU", 2.8, 1.1)
 
 
 static func _alley_rule(mb: MeshBuilder, labels: Node, mats: Dictionary, g: Vector3, face: Vector2) -> void:
@@ -125,7 +126,7 @@ static func _alley_rule(mb: MeshBuilder, labels: Node, mats: Dictionary, g: Vect
 		if e[2]:
 			WallBuilder._alley(mb, {"a": Vector2(x0 + 1.4, g.z - 2.3), "b": Vector2(x0 + 1.6 + gap, g.z - 2.3), "base": g.y, "height": 3.7, "door": false}, mats)
 		DevKit.label(labels, Vector3(x0 + 1.5 + gap * 0.5, g.y + 4.4, g.z - 2.6), "gap %.0f m: %s" % [gap, "walled" if e[2] else "open (it's a lane)"], 36, 0.005, DevKit.yaw_facing(face))
-	DevKit.plaque(mb, labels, mats, Vector3(g.x + 6.0, g.y, g.z + 4.5), face, "ALLEY WALLS", "Gaps under 4.5 m get walled", 3.2, 1.1)
+	DevKit.plaque(mb, labels, mats, Vector3(g.x + 6.0, g.y, g.z - 4.5), face, "ALLEY WALLS", "Gaps under 4.5 m get walled", 3.2, 1.1)
 
 
 static func _culling(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, g: Vector3, face: Vector2) -> void:
@@ -164,7 +165,7 @@ static func _culling(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictiona
 ## The whole map at 1:60 on a table: terrain (8 m grid, flat shaded), every building as a
 ## white block, roads as dark strips and the sea as a flat sheet. g: floor point under the
 ## table's centre.
-static func _model(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, map: MapData, g: Vector3) -> void:
+static func _model(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData, g: Vector3) -> void:
 	var s := MODEL_SCALE
 	var mid := map.origin + map.size * 0.5
 	var w := map.size * s
@@ -240,26 +241,3 @@ static func _model(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary
 			mb.add_tri(mats.dev_plinth, Vector3(mfp[tri[t]].x, y1, mfp[tri[t]].y), Vector3(mfp[tri[t + 1]].x, y1, mfp[tri[t + 1]].y),
 				Vector3(mfp[tri[t + 2]].x, y1, mfp[tri[t + 2]].y), Vector3.UP)
 	DevKit.label(labels, Vector3(g.x, top + 0.45, g.z + w.y * 0.5 + 0.75), "ESPARGOS  1:60", 64, 0.008)
-	# you are here: a red pin over the player's spot, kept up to date at run time
-	var anchor := Node3D.new()
-	anchor.name = "ModelAnchor"
-	anchor.position = g
-	parent.add_child(anchor)
-	var pin := ModelMarker.new()
-	pin.name = "YouAreHere"
-	pin.map_mid = mid
-	pin.model_scale = s
-	pin.top = top + 0.02
-	pin.low = lo
-	pin.vex = MODEL_VEX
-	var cone := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.18
-	cm.bottom_radius = 0.0
-	cm.height = 0.6
-	cm.radial_segments = 8
-	cone.mesh = cm
-	cone.position.y = 0.35
-	cone.material_override = mats.dev_red
-	pin.add_child(cone)
-	anchor.add_child(pin)

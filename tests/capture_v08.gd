@@ -48,6 +48,7 @@ func _run() -> void:
 	var z: Vector2 = zoo.center
 	var zh := map.island_flat_half(zoo)
 	await _look(Vector3(z.x - 20, zoo.plateau + 3, z.y - zh.y - 2), Vector3(z.x - 20, zoo.plateau + 1, z.y - zh.y + 10), "07_zoo")
+	await _look(Vector3(z.x - zh.x + 30, zoo.plateau + 3, z.y - 6), Vector3(z.x - zh.x + 34, zoo.plateau + 0.8, z.y + 4), "08_zoo_materials")
 	quit()
 
 
