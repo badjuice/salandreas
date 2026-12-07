@@ -5,6 +5,11 @@ extends Node3D
 
 const UNDERWATER_FOG := Color(0.06, 0.32, 0.42)
 const UNDERWATER_FOG_DENSITY := 0.07
+## How far the camera draws. Depth fog thickens from FOG_BEGIN and is opaque just before this
+## distance, so whatever the far plane cuts off is already hidden in the haze (no popping).
+## Shorter is faster; the haze also makes the town read bigger than it is.
+const VIEW_DISTANCE := 520.0
+const FOG_BEGIN := 70.0
 
 @onready var world: Node3D = $World
 @onready var player: Player = $Player
@@ -25,6 +30,9 @@ func _ready() -> void:
 	var spawn := world.get_node_or_null("PlayerSpawn") as Marker3D
 	if spawn:
 		player.teleport(spawn.global_position + Vector3.UP * 0.2, spawn.global_rotation.y)
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = FOG_BEGIN
+	set_view_distance(VIEW_DISTANCE)
 	_fog = {"color": env.fog_light_color, "density": env.fog_density, "sky": env.fog_sky_affect}
 	_tint = ColorRect.new()
 	_tint.color = Color(0.05, 0.35, 0.45, 0.28)
@@ -64,6 +72,7 @@ func _process(_delta: float) -> void:
 	if under != _underwater:
 		_underwater = under
 		_tint.visible = under
+		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL if under else Environment.FOG_MODE_DEPTH
 		env.fog_light_color = UNDERWATER_FOG if under else _fog.color
 		env.fog_density = UNDERWATER_FOG_DENSITY if under else _fog.density
 		env.fog_sky_affect = 1.0 if under else _fog.sky
@@ -73,3 +82,10 @@ func _process(_delta: float) -> void:
 		var p := player.global_position
 		debug_label.text = "v%s   %d fps   pos %.0f, %.1f, %.0f   speed %.1f m/s   %s" % [
 			ProjectSettings.get_setting("application/config/version", "?"), Engine.get_frames_per_second(), p.x, p.y, p.z, player.horizontal_speed(), Player.State.keys()[player.state]]
+
+
+## Camera far plane and the end of the depth fog together (the dev menu's Render distance).
+func set_view_distance(d: float) -> void:
+	env.fog_depth_end = d * 0.96
+	if player.camera_rig:
+		player.camera_rig.camera.far = d

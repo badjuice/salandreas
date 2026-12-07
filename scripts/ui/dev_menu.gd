@@ -264,12 +264,13 @@ func _graphics_tab(t: VBoxContainer) -> void:
 	_check(t, "Glow", env.glow_enabled, func(on: bool) -> void: env.glow_enabled = on, "glow")
 	_header(t, "Distance and fog")
 	_check(t, "Fog", env.fog_enabled, func(on: bool) -> void: env.fog_enabled = on, "fog")
-	_slider(t, "Fog density", 0.0, 0.01, 0.0001, env.fog_density, func(v: float) -> void:
+	_slider(t, "Fog thickness", 0.0, 1.0, 0.01, env.fog_density, func(v: float) -> void:
 		env.fog_density = v
-		main.set("_fog", main.get("_fog").merged({"density": v}, true)), "fog_density", "%.4f")
-	_slider(t, "Render distance", 100, 4000, 50, cam_far, func(v: float) -> void:
-		if player.camera_rig:
-			player.camera_rig.camera.far = v, "far", "%.0f m")
+		main.set("_fog", main.get("_fog").merged({"density": v}, true)), "fog_max", "%.2f")
+	_slider(t, "Fog start", 0, 400, 10, env.fog_depth_begin, func(v: float) -> void: env.fog_depth_begin = v, "fog_start", "%.0f m")
+	_slider(t, "Fog curve", 0.3, 4.0, 0.05, env.fog_depth_curve, func(v: float) -> void: env.fog_depth_curve = v, "fog_curve", "%.2f")
+	_slider(t, "Render distance", 150, 2000, 10, cam_far, func(v: float) -> void:
+		main.set_view_distance(v), "view_distance", "%.0f m")
 	_slider(t, "Detail distance ×", 0.25, 3.0, 0.05, 1.0, _set_detail_distance, "detail", "%.2f")
 	_slider(t, "Mesh LOD bias", 0.0, 8.0, 0.25, vp.mesh_lod_threshold, func(v: float) -> void: vp.mesh_lod_threshold = v, "lod", "%.2f")
 	_header(t, "Quality")

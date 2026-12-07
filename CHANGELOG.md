@@ -9,6 +9,25 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-07
+
+### Added
+- Dev menu: *Fog start*, *Fog curve* and *Fog thickness* sliders.
+- `tests/capture_v09.gd`: four views (over town, Monte Curral, street, from the museum islet),
+  shot and timed with the old and the new fog and render distance.
+
+### Changed
+- Render distance 1500 m → 520 m, hidden by depth fog. The fog starts at 70 m and is opaque
+  just before the far plane, so nothing pops in or out at the edge. The haze makes the town
+  feel bigger. Wide views over town: 726 → 423 draw calls, 30 → 26.5 ms. From the islets:
+  766 → 236 draw calls, 27 → 23 ms. Street level unchanged.
+- The sky has a haze band at the horizon in the fog colour (`haze_height`, `haze_energy` in
+  `shaders/sky_panorama.gdshader`), so distant hills fade into the sky instead of into a
+  grey wall. Fog and haze are a light blue-grey (0.80, 0.84, 0.88) at energy 1.7.
+- The dev menu's *Render distance* (150–2000 m) moves the far plane and the end of the fog
+  together. Saved settings use new keys, so old saved fog and distance values are ignored.
+- Under water the fog switches back to exponential for the blue murk.
+
 ## [0.8.1] - 2026-12-06
 
 ### Added

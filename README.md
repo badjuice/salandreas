@@ -174,6 +174,7 @@ godot --headless --script res://tests/test_gym.gd         # runs the player thro
 godot --headless --script res://tests/test_signs.gd       # the sign clearance check catches planted clashes
 godot --script res://tests/capture_v07.gd -- /some/dir    # big map, 3D island text
 godot --script res://tests/capture_v08.gd -- /some/dir    # museum scale model, island captions
+godot --script res://tests/capture_v09.gd -- /some/dir    # fog and render distance, before/after, timed
 godot --script res://tests/capture_v05.gd -- /some/dir    # screenshots of the bridge, islands, antennas, walls, underwater
 godot --script res://tests/capture.gd -- /some/dir        # screenshots from several viewpoints
 godot --script res://tests/capture_landmarks.gd -- /some/dir   # screenshots of the landmarks
@@ -210,6 +211,12 @@ not geometry: render scale 75% with FSR saves about 6 ms, while hiding the sea o
 saves almost nothing.
 
 Culling:
+- **Render distance and haze**: the camera draws 520 m (`VIEW_DISTANCE` in `scripts/main.gd`).
+  Depth fog starts at 70 m and is opaque just before 520 m, in the same colour as the sky's
+  horizon band (`haze_*` in `shaders/sky_panorama.gdshader`), so whatever the far plane cuts off
+  is already lost in the haze. Wide views over town draw 40-70% fewer draw calls and run 15-30%
+  faster than with the old 1500 m. The dev menu's *Render distance* moves both together;
+  *Fog start*, *Fog curve* and *Fog thickness* shape the haze.
 - **Frustum culling**: everything is split into 64 to 96 m chunks, so the renderer skips what is
   off screen.
 - **Distance culling** (visibility ranges): signs fade at 90 m, roof clutter at 220 m, plants
