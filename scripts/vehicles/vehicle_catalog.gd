@@ -24,7 +24,7 @@ const SPECS := {
 		"offroad_grip": 0.6, "offroad_drag": 0.35, "steer": 34.0,
 		"radius": 0.42, "tyre_w": 0.26, "track": 1.62, "axles": [1.75, -1.7], "dual_rear": true,
 		"travel": 0.17, "com_y": 0.75, "cam": [9.0, 2.6],
-		"colors": [Color(0.92, 0.92, 0.9), Color(0.16, 0.30, 0.62), Color(0.80, 0.80, 0.78), Color(0.55, 0.12, 0.10)],
+		"colors": [Color(0.72, 0.07, 0.06)],     # always red
 	},
 	"nakato_aluguer": {
 		"name": "Aluguer", "make": "Nakato", "badge": "NAKATO ALUGUER", "kind": "van",

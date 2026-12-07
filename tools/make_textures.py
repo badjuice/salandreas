@@ -3,12 +3,15 @@
 Style: the "prototype grid" look of level-blockout shooters (flat colour, thick dark grid lines
 with cross marks where they meet, thin sub-grid, a small size label in the corner, a lighter
 or darker band along the bottom of walls), plus the street surfaces of a Cape Verdean town:
-  - wall_<palette>.png       3 m x 3 m wall tile (one storey): grid + one window
+  - wall_<palette>.png       3 m x 3 m wall tile (one storey): 12 x 12 squares of 25 cm ("256"
+                             units, 4 to the metre) + one window
   - band_<palette>.png       the plinth band along the bottom of a wall (same palette, shifted)
   - roof_grid.png            flat roofs, 4 m tile
   - asphalt.png              road surface, 4 m tile: grey aggregate, fine cracks, tar patches
   - calcada.png              calçada portuguesa, 2 m tile: small white limestone and black
                              basalt setts laid in the classic wave pattern
+  - calcada_<pattern>.png    variants: diagonal bands, black diamonds (xadrez), rings (flores),
+                             a lattice (malha)
   - cobble.png               grey basalt cobbles, 2 m tile, for the plain sidewalks
 Everything tiles seamlessly. Run:  tools/.venv/bin/python tools/make_textures.py
 """
@@ -88,58 +91,88 @@ def _nodes(img, cells, half, color):
                     d.rectangle([x + ox - half, y + oy - half, x + ox + half, y + oy + half], fill=color)
 
 
-def _blockout(base, size, sub=4, label="256", window=False):
-    """The level-blockout tile: flat colour with a soft vertical gradient, a fine sub-grid
-    with dots at its crossings, the tile edge in a dark line with a solid square at each
-    corner, and a size label in the corner."""
+# blocky 3x5 digits for the size labels, as on the blockout textures
+DIGITS = {
+    "0": ["111", "101", "101", "101", "111"], "1": ["010", "110", "010", "010", "111"],
+    "2": ["111", "001", "111", "100", "111"], "3": ["111", "001", "111", "001", "111"],
+    "4": ["101", "101", "111", "001", "001"], "5": ["111", "100", "111", "001", "111"],
+    "6": ["111", "100", "111", "101", "111"], "7": ["111", "001", "010", "010", "010"],
+    "8": ["111", "101", "111", "101", "111"], "9": ["111", "101", "111", "001", "111"],
+}
+
+
+def _blocky(d, x, y, text, px, color):
+    """Draw `text` in the blocky pixel digits, `px` pixels per font pixel; returns the width."""
+    for ch in text:
+        rows = DIGITS.get(ch)
+        if rows:
+            for r, row in enumerate(rows):
+                for c, bit in enumerate(row):
+                    if bit == "1":
+                        d.rectangle([x + c * px, y + r * px, x + (c + 1) * px - 1, y + (r + 1) * px - 1], fill=color)
+        x += 4 * px
+    return x
+
+
+CELL = 96            # px per 25 cm square (the "256" unit: 4 of them make a metre)
+
+
+def _blockout(base, cells, major=4, label="256", window=None):
+    """The level-blockout tile, `cells` squares of 25 cm a side: flat colour with a soft
+    vertical gradient, a thick dark line between squares, a thicker one every metre (`major`
+    squares) with solid blocks where they cross, and the size label in blocky digits in the
+    top-left and bottom-right corner of every square. window = (col0, row0, col1, row1) in
+    squares: a dark window framed in the line colour."""
+    size = cells * CELL
     img = Image.new("RGB", (size, size), base)
     arr = np.asarray(img, np.float32)
-    grad = np.linspace(0.93, 1.06, size)[:, None, None]     # lighter towards the bottom
-    img = Image.fromarray(np.clip(arr * grad, 0, 255).astype(np.uint8))
-    _grid(img, sub, _shade(base, 0.72), 2)
-    _nodes(img, sub, 4, _shade(base, 0.45))
-    _grid(img, 1, LINE, 5)
-    _nodes(img, 1, 17, LINE)
-    # mid-edge marks, as on the big blockout squares
+    # each square a little lighter towards its bottom, plus the whole tile
+    yy = np.arange(size)
+    grad = 0.95 + 0.07 * ((yy % CELL) / CELL) + 0.04 * (yy / size)
+    img = Image.fromarray(np.clip(arr * grad[:, None, None], 0, 255).astype(np.uint8))
     d = ImageDraw.Draw(img)
-    for t in (size // 2,):
-        for q in (0, size):
-            d.rectangle([t - 8, q - 8, t + 8, q + 8], fill=LINE)
-            d.rectangle([q - 8, t - 8, q + 8, t + 8], fill=LINE)
+    line = _shade(base, 0.42)
+    if label:
+        for i in range(cells):
+            for j in range(cells):
+                x0, y0 = i * CELL, j * CELL
+                _blocky(d, x0 + 10, y0 + 10, label, 3, _shade(base, 0.55))
+                _blocky(d, x0 + CELL - 10 - 44, y0 + CELL - 10 - 15, label, 3, _shade(base, 0.55))
+    _grid(img, cells, line, 7)
+    _nodes(img, cells, 7, line)
+    _grid(img, max(1, cells // major), LINE, 12)
+    _nodes(img, max(1, cells // major), 16, LINE)
     if window:
-        wx0, wx1 = int(size * 0.36), int(size * 0.64)
-        wy0, wy1 = int(size * 0.24), int(size * 0.6)
-        d.rectangle([wx0 - 8, wy0 - 8, wx1 + 8, wy1 + 8], fill=LINE)
+        c0, r0, c1, r1 = window
+        wx0, wy0, wx1, wy1 = c0 * CELL, r0 * CELL, c1 * CELL, r1 * CELL
+        d.rectangle([wx0 - 10, wy0 - 10, wx1 + 10, wy1 + 10], fill=LINE)
         d.rectangle([wx0, wy0, wx1, wy1], fill=(40, 56, 70))
-        d.rectangle([(wx0 + wx1) // 2 - 3, wy0, (wx0 + wx1) // 2 + 3, wy1], fill=LINE)
-        d.polygon([(wx0 + 5, wy0 + 5), (wx0 + 38, wy0 + 5), (wx0 + 5, wy0 + 56)], fill=(70, 92, 108))
-    # the size label, slanted like the blockout numbers
-    lab = Image.new("L", (160, 60), 0)
-    ImageDraw.Draw(lab).text((6, 4), label, fill=255, font=_font(40))
-    lab = lab.transform(lab.size, Image.AFFINE, (1, 0.35, -10, 0, 1, 0))
-    img.paste(Image.new("RGB", lab.size, LINE), (int(size * 0.62), int(size * 0.84)), lab)
+        mx = (wx0 + wx1) // 2
+        d.rectangle([mx - 5, wy0, mx + 5, wy1], fill=LINE)
+        d.polygon([(wx0 + 8, wy0 + 8), (wx0 + 70, wy0 + 8), (wx0 + 8, wy0 + 110)], fill=(70, 92, 108))
     return img
 
 
-def wall(name, base, rng, size=512):
-    img = _blockout(base, size, window=True)
-    arr = _grain(np.asarray(img, np.float32), rng, 2.0)
-    Image.fromarray(arr.astype(np.uint8)).save(OUT / f"wall_{name}.png")
+def _save_grain(img, rng, name, amount=2.0):
+    arr = _grain(np.asarray(img, np.float32), rng, amount)
+    Image.fromarray(arr.astype(np.uint8)).save(OUT / name)
+
+
+def wall(name, base, rng):
+    # 3 m x 3 m (one storey): 12 x 12 squares, a 1 m x 1.25 m window
+    _save_grain(_blockout(base, 12, window=(4, 3, 8, 8)), rng, f"wall_{name}.png")
     # band: the lighter (or, for light walls, darker) strip along the bottom of the walls
     lum = sum(base) / 3
     band = _shade(base, 1.32 if lum < 150 else 0.8)
     if name == "teal":
         band = PALETTES["mint"]
-    img = _blockout(band, size, label="")
-    arr = _grain(np.asarray(img, np.float32), rng, 2.0)
-    Image.fromarray(arr.astype(np.uint8)).save(OUT / f"band_{name}.png")
+    _save_grain(_blockout(band, 12), rng, f"band_{name}.png")
 
 
-def floor(name, base, rng, size=512):
-    """Blockout floor (orange, terracotta...): big squares only, no sub-grid dots."""
-    img = _blockout(base, size, sub=2, label="200")      # 2 m tile, 1 m lines (dev floors are metric)
-    arr = _grain(np.asarray(img, np.float32), rng, 2.0)
-    Image.fromarray(arr.astype(np.uint8)).save(OUT / f"floor_{name}.png")
+def floor(name, base, rng):
+    """Blockout floor for the dev islets: 2 m tile (8 x 8 squares), heavy lines every metre
+    so the gym stays measurable."""
+    _save_grain(_blockout(base, 8), rng, f"floor_{name}.png")
 
 
 def roof(rng, size=512):
@@ -147,7 +180,7 @@ def roof(rng, size=512):
     img = Image.new("RGB", (size, size), base)
     _grid(img, 4, _shade(base, 0.86), 2)
     _grid(img, 1, (40, 40, 42), 6, cross=22, cross_w=6)
-    ImageDraw.Draw(img).text((16, size - 40), "400", fill=(40, 40, 42), font=_font(24))
+    _blocky(ImageDraw.Draw(img), 16, size - 36, "400", 5, (40, 40, 42))
     arr = _grain(np.asarray(img, np.float32), rng, 5.0)
     Image.fromarray(arr.astype(np.uint8)).save(OUT / "roof_grid.png")
 
@@ -217,17 +250,40 @@ def _setts(size, stone, rng, jitter):
     return ids, cx, cy, (second - best)
 
 
-def calcada(rng, size=1024):
-    # 2 m tile, setts of about 6 cm (31 px); the wave: bands of black basalt across white
-    # limestone, the classic "mar largo" pattern of Portuguese pavements
+def _calcada_pattern(name, sx, sy, size):
+    """True where a sett is black basalt, for each calçada pattern (positions in px; the tile
+    is 2 m = `size` px and every pattern repeats within it)."""
+    u, v = sx / size, sy / size            # 0..1 over the tile
+    T = math.tau
+    if name == "ondas":                    # the classic wave ("mar largo")
+        wave = np.sin(u * T * 2 + 1.3 * np.sin(v * T)) * 0.5 + 0.5
+        return np.abs(((v * 4 + wave * 0.9) % 1.0) - 0.5) < 0.16
+    if name == "diagonal":                 # bands at 45 degrees
+        return ((u + v) * 4 % 1.0) < 0.28
+    if name == "xadrez":                   # black diamonds on white (rotated chequer)
+        a, b = (u + v) * 4, (u - v) * 4
+        return ((np.floor(a) + np.floor(b)) % 2) == 0
+    if name == "flores":                   # rings with a dot in the middle, on a 1 m grid
+        cu, cv = (u * 2) % 1.0 - 0.5, (v * 2) % 1.0 - 0.5
+        r = np.hypot(cu, cv)
+        return (np.abs(r - 0.33) < 0.05) | (r < 0.08)
+    if name == "malha":                    # white with a black lattice and corner squares
+        cu, cv = (u * 2) % 1.0, (v * 2) % 1.0
+        line = (np.abs(cu - 0.5) > 0.46) | (np.abs(cv - 0.5) > 0.46)
+        return line | ((np.abs(cu - 0.5) < 0.08) & (np.abs(cv - 0.5) < 0.08))
+    raise ValueError(name)
+
+
+CALCADA = ["ondas", "diagonal", "xadrez", "flores", "malha"]
+
+
+def calcada(rng, pattern="ondas", size=1024):
+    # 2 m tile, setts of about 6 cm (32 px), small white limestone and black basalt
     stone = 32
     ids, cx, cy, edge = _setts(size, stone, rng, 0.22)
     n = size // stone
-    flat_cx, flat_cy = cx.ravel(), cy.ravel()
-    sx, sy = flat_cx[ids], flat_cy[ids]
-    t = sy / size * math.tau
-    wave = np.sin(sx / size * math.tau * 2 + 1.3 * np.sin(t * 1.0)) * 0.5 + 0.5
-    band = np.abs(((sy / size * 4 + wave * 0.9) % 1.0) - 0.5) < 0.16
+    sx, sy = cx.ravel()[ids], cy.ravel()[ids]
+    band = _calcada_pattern(pattern, sx, sy, size)
     tone = rng.uniform(0.9, 1.05, n * n)[ids]
     white = np.stack([232 * tone, 228 * tone, 214 * tone], -1)
     black = np.stack([48 * tone, 48 * tone, 50 * tone], -1)
@@ -236,7 +292,8 @@ def calcada(rng, size=1024):
     joint = edge < 3.0
     arr = np.where(joint[..., None], np.array([150, 140, 120]), arr * (0.86 + 0.14 * np.clip(edge / 8, 0, 1))[..., None])
     arr = arr + rng.normal(0, 4.0, arr.shape[:2])[..., None]
-    Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).save(OUT / "calcada.png")
+    name = "calcada.png" if pattern == "ondas" else f"calcada_{pattern}.png"
+    Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).save(OUT / name)
 
 
 def cobble(rng, size=1024):
@@ -260,10 +317,10 @@ def main():
     roof(rng)
     for name in ("orange", "terracotta", "sand"):
         floor(name, PALETTES[name], rng)
-    crate = _blockout((214, 160, 108), 512, sub=2, label="128")
-    crate.save(OUT / "crate.png")
+    _blockout((214, 160, 108), 4).save(OUT / "crate.png")      # 1 m crate face
     asphalt(rng)
-    calcada(rng)
+    for pat in CALCADA:
+        calcada(rng, pat)
     cobble(rng)
     (OUT / "README.md").write_text(
         "Generated by tools/make_textures.py (original, CC0 like the rest of the game's own art).\n")

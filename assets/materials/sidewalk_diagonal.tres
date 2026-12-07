@@ -1,0 +1,9 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/grid/calcada_diagonal.png" id="1_5uqdm"]
+
+[resource]
+albedo_texture = ExtResource("1_5uqdm")
+roughness = 0.9
+uv1_scale = Vector3(0.5, 0.5, 1)
+texture_filter = 5

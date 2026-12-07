@@ -147,6 +147,9 @@ func _materials(map: MapData) -> Dictionary:
 	m.road = _save(_planar(_tex_mat(GRID + "asphalt.png", Color(1, 1, 1), 1.0, false), 0.25), "road")
 	# sidewalks: calçada portuguesa on the main streets, basalt cobbles on the others
 	m.sidewalk = _save(_planar(_tex_mat(GRID + "calcada.png", Color(1, 1, 1), 1.0, false), 0.5), "sidewalk")
+	m.sidewalk_variants = []
+	for pat in ["diagonal", "xadrez", "flores", "malha"]:
+		m.sidewalk_variants.append(_save(_planar(_tex_mat(GRID + "calcada_%s.png" % pat, Color(1, 1, 1), 1.0, false), 0.5), "sidewalk_" + pat))
 	m.sidewalk_cobble = _save(_planar(_tex_mat(GRID + "cobble.png", Color(1, 1, 1), 1.0, false), 0.5), "sidewalk_cobble")
 	m.curb = _save(_tex_mat(TEX + "Light/texture_13.png", Color(0.75, 0.75, 0.75), 1.0, true), "curb")
 	m.roof = _save(_planar(_tex_mat(GRID + "roof_grid.png", Color(1, 1, 1), 1.0, false), 0.25), "roof")

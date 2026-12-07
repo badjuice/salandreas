@@ -104,7 +104,7 @@ func load_dir(dir: String) -> Error:
 		roads.append({
 			"id": int(r.id), "class": String(r["class"]), "width": float(r.width),
 			"sidewalk": bool(r.sidewalk), "sidewalk_width": float(r.sidewalk_width), "points": pts,
-			"name": String(r.get("name", "")),
+			"name": String(r.get("name", "")), "building_density": float(r.get("building_density", 0.0)),
 		})
 	for t in _read_json(dir.path_join("trees.json")):
 		trees.append({"pos": Vector3(t.pos[0], t.pos[1], t.pos[2]), "trunk": float(t.trunk), "crown": float(t.crown)})

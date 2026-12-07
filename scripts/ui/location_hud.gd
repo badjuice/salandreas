@@ -27,6 +27,7 @@ var _street_label: Label
 var _zone_label: Label
 var _vehicle_label: Label
 var _vehicle_timer := 0.0
+var _last_pos := Vector2.INF  # a jump (teleport, respawn) shows the new place at once
 
 
 func _ready() -> void:
@@ -61,6 +62,15 @@ func _process(delta: float) -> void:
 		var p := Vector2(player.global_position.x, player.global_position.z)
 		var street := info.street_at(p)
 		var zone := info.zone_at(p)
+		var jumped := _last_pos != Vector2.INF and p.distance_to(_last_pos) > 40.0
+		_last_pos = p
+		if jumped:
+			_street_hold = SETTLE
+			_zone_hold = SETTLE
+			_cand_street = street
+			_cand_zone = zone
+			if street == "":
+				_street_timer = 0.0
 		# street: blanks (between roads, off-road) never count as a change
 		if street != "" and street != _street:
 			_street_hold = _street_hold + dt if street == _cand_street else 0.0

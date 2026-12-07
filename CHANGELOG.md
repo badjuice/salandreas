@@ -13,6 +13,29 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.15.2] - 2026-12-07
+
+### Added
+- Four more calçada portuguesa patterns next to the classic wave: diagonal bands, black
+  diamonds (xadrez), rings with a dot (flores) and a lattice (malha). Each busy side street
+  gets one, by its name, so a street keeps its pattern end to end.
+- `tests/capture_v15b.gd`: wall close-up, every calçada pattern, the Dynamo, fish in the
+  ocean, the museum's 3D map model.
+
+### Changed
+- Blockout textures at the reference scale: 25 cm squares (four "256" squares to the metre),
+  thick dark lines between squares and thicker ones every metre with solid blocks where they
+  cross, and the "256" in blocky pixel digits in the top-left and bottom-right corner of every
+  square. Walls 3 m per tile (12 x 12 squares) with a 1 m x 1.25 m window; dev floors 2 m (8 x
+  8, heavy line every metre); crates 1 m.
+- The Nakato Dynamo is always red.
+
+### Fixed
+- Side streets never got calçada (every one was cobbled): the street's building density was
+  not loaded from the map data, so the "busy street" test always failed.
+- After a teleport or respawn the corner text kept the old street and neighbourhood for a
+  while: a jump of more than 40 m now shows the new place at once (and drops the old street).
+
 ## [0.15.1] - 2026-12-07
 
 ### Changed

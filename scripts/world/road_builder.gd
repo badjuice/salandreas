@@ -27,6 +27,8 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 			chunks[key].planar_uv = {mats.road: true, mats.sidewalk: true}
 			if mats.has("sidewalk_cobble"):
 				chunks[key].planar_uv[mats.sidewalk_cobble] = true
+			for vm in mats.get("sidewalk_variants", []):
+				chunks[key].planar_uv[vm] = true
 		var mb: MeshBuilder = chunks[key]
 		_ribbon(map, mb, mats.road, line, road.width)
 		for p in road.points:
@@ -123,6 +125,12 @@ static func _sidewalk(map: MapData, mb: MeshBuilder, mats: Dictionary, road: Dic
 	var swm: Material = mats.sidewalk
 	if mats.has("sidewalk_cobble") and road["class"] != "major" and float(road.get("building_density", 0.0)) < 18.0:
 		swm = mats.sidewalk_cobble
+	elif road["class"] != "major" and not mats.get("sidewalk_variants", []).is_empty():
+		# the busy side streets get the other calçada patterns, one per street (by name)
+		var vs: Array = mats.sidewalk_variants
+		var h := absi(String(road.get("name", str(road.points[0]))).hash())
+		if h % (vs.size() + 1) != 0:          # some keep the classic wave
+			swm = vs[h % vs.size()]
 	# decide which samples keep a sidewalk (not where another road's surface is)
 	var keep := []
 	for i in line.size():
