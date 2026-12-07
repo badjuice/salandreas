@@ -60,8 +60,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		DevKit.label(labels, g + Vector3(0, 0.7, -1.1), e[0], 36, 0.005, yaw_n)
 		u += 3.0
 	DevKit.scale_ref(mb, labels, mats, at.call(u + 1.0, -half.y + 14.0))
-	DevKit.plaque(mb, labels, mats, at.call(u + 5.5, -half.y + 14.0), face_n, "VEGETATION",
-		"All plant and rock variants (VegetationBuilder.catalog). Trees: acacia, Prosopis, tamarisk in 3 tints. Wild: shrubs, Calotropis, succulents, euphorbias, dead bushes, grass, rocks.", 3.6, 1.6)
+	DevKit.plaque(mb, labels, mats, at.call(u + 5.5, -half.y + 14.0), face_n, "VEGETATION", "Every plant and rock", 3.0, 1.0)
 
 	# --- animation zoo ---------------------------------------------------------------------
 	var anims := _animation_names()
@@ -80,8 +79,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		show.add_child(model)
 		exhibits.add_child(show)
 		DevKit.label(labels, g + Vector3(0, 2.3, 0), anims[i], 36, 0.005, yaw_n)
-	DevKit.plaque(mb, labels, mats, at.call(half.x - 2.0, -half.y + 23.5), Vector2(-1, 0), "ANIMATIONS",
-		"%d clips of the character library (Quaternius UAL, CC0), one per plinth. They animate only when you are near." % anims.size(), 3.0, 1.3)
+	DevKit.plaque(mb, labels, mats, at.call(half.x - 2.0, -half.y + 23.5), Vector2(-1, 0), "ANIMATIONS", "%d clips, one per plinth" % anims.size(), 3.0, 1.0)
 
 	# --- materials ---------------------------------------------------------------------------
 	var keys := []
@@ -122,8 +120,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		b.visibility_range_end = 50.0
 		exhibits.add_child(b)
 		DevKit.label(labels, g + Vector3(0, 1.05, 0), key, 28, 0.0045, yaw_n)
-	DevKit.plaque(mb, labels, mats, at.call(mx - 0.5 + 16 * 2.2, mz + 1.0), Vector2(-1, 0), "MATERIALS",
-		"Every material of the bake (assets/materials/*.tres): %d of them." % keys.size(), 2.6, 1.0)
+	DevKit.plaque(mb, labels, mats, at.call(mx - 0.5 + 16 * 2.2, mz + 1.0), Vector2(-1, 0), "MATERIALS", "All %d of them" % keys.size(), 2.6, 1.0)
 
 	# --- town pieces: buildings, walls -------------------------------------------------------
 	var wall: Material = mats.walls[0]
@@ -160,13 +157,13 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		var top := DevKit.plinth(mb, mats, g, Vector2(2.4, 5.6), 0.4)
 		_mesh(exhibits, PortBuilder.boat_mesh(mats, spec[0], spec[1], spec[2]), top, "boat")
 		px += 3.4
-	DevKit.label(labels, at.call(px - 6.8, pz - 3.3) + Vector3(0, 1.0, 0), "fishing boats (PortBuilder.boat_mesh)", 36, 0.005, yaw_n)
+	DevKit.label(labels, at.call(px - 6.8, pz - 3.3) + Vector3(0, 1.0, 0), "fishing boats", 36, 0.005, yaw_n)
 	var g2: Vector3 = at.call(px + 1.0, pz)
 	LandmarkBuilder._box(mb, mats.crate, g2, Vector3(1.0, 0.8, 1.0), Vector2.RIGHT, true)
 	LandmarkBuilder._prism(mb, mats.barrel, g2 + Vector3(1.6, 0, 0), 0.32, 0.32, 0.9, 10, 0.0, true)
 	LandmarkBuilder._prism(mb, mats.bollard, g2 + Vector3(2.8, 0, 0), 0.18, 0.13, 0.6, 8, 0.0, true)
 	PortBuilder._lamp(mb, mats, g2 + Vector3(4.2, 0, 0), Vector2(0, -1))
-	DevKit.label(labels, g2 + Vector3(2.0, 1.5, -1.0), "crate · barrel · bollard · lamp", 36, 0.005, yaw_n)
+	DevKit.label(labels, g2 + Vector3(2.0, 1.5, -1.0), "port props", 36, 0.005, yaw_n)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
 	var ax := 6.0
@@ -183,7 +180,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	AntennaBuilder._yagi_mast(mb, mats, roofp + Vector3(-1.6, 0, 0), rng)
 	AntennaBuilder._roof_dish(mb, mats, roofp, face_n)
 	AntennaBuilder._whips(mb, mats, roofp + Vector3(1.6, 0, 0), rng)
-	DevKit.label(labels, roofp + Vector3(0, 0.4, -1.3), "roof antennas: yagi · dish · whips", 36, 0.005, yaw_n)
+	DevKit.label(labels, roofp + Vector3(0, 0.4, -1.3), "roof antennas", 36, 0.005, yaw_n)
 
 	# --- aquarium ---------------------------------------------------------------------------
 	_aquarium(mb, exhibits, labels, mats, at.call(-half.x + 8.0, half.y - 6.0), yaw_n)
@@ -268,7 +265,7 @@ static func _aquarium(mb: MeshBuilder, parent: Node, labels: Node, mats: Diction
 	fish.custom = custom
 	fish.extra_cull_margin = 3.0
 	parent.add_child(fish)
-	DevKit.label(labels, g + Vector3(0, 4.2, -size.z * 0.5), "AQUARIUM: algae · sea grass · rocks · starfish · fish (GPU schools)", 40, 0.006, yaw)
+	DevKit.label(labels, g + Vector3(0, 4.2, -size.z * 0.5), "AQUARIUM", 40, 0.006, yaw)
 
 
 static func _booth(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, g: Vector3, spec: Array, anims: PackedStringArray) -> void:

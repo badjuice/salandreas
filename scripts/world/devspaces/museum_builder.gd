@@ -1,28 +1,11 @@
 class_name MuseumBuilder
 extends RefCounted
-## The museum islet: the game's systems shown working, next to boards that explain them.
-## The boards are generated from the code's own documentation at bake time (the docstring of
-## every converter module in tools/, the header comment of every world builder script, the
-## wave table of the sea shader, CHANGELOG.md for the history wall), so the museum never
-## drifts from the code.
-## Live exhibits: the player's body rules, a bobbing boat, a fish school, swaying algae,
-## the alley-wall rule, and culling (visibility ranges and an occluder).
+## The museum islet: things to look at, with one-line captions.
+## A 1:60 scale model of Espargos (terrain, buildings, roads, sea) and live exhibits: the
+## player's body, a bobbing boat, a fish tank, the alley-wall rule and culling.
 
-const PIPELINE := [
-	["tools/convert_maps.py", "1 · CONVERTER"],
-	["tools/sections.py", "2 · BUILDING SECTIONS"],
-	["tools/coast.py", "3 · COAST"],
-	["tools/mountain.py", "4 · MONTE CURRAL"],
-	["tools/town.py", "5 · TOWN DETAILS"],
-	["tools/islands.py", "6 · ISLANDS"],
-]
-const BUILDERS := [
-	"scripts/world/terrain_builder.gd", "scripts/world/building_builder.gd", "scripts/world/road_builder.gd",
-	"scripts/world/vegetation_builder.gd", "scripts/world/underwater_builder.gd", "scripts/world/sea_builder.gd",
-	"scripts/world/port_builder.gd", "scripts/world/antenna_builder.gd", "scripts/world/wall_builder.gd",
-	"scripts/world/bridge_builder.gd", "scripts/world/minimap_geometry.gd", "scripts/world/landmark_builder.gd",
-]
-const MAX_BODY := 520
+const MODEL_SCALE := 1.0 / 60.0
+const MODEL_VEX := 2.0          # vertical exaggeration so the relief reads
 
 
 static func build(map: MapData, mats: Dictionary) -> Node3D:
@@ -46,41 +29,18 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		return Vector3(c.x + u, y, c.y + v)
 	var north := Vector2(0, -1)
 
-	# --- row 1: the map pipeline (converter docstrings) ----------------------------------------
-	var u := -half.x + 3.0
-	var step := (half.x * 2.0 - 6.0) / (PIPELINE.size() - 1)
-	for e in PIPELINE:
-		DevKit.plaque(mb, labels, mats, at.call(u, -half.y + 3.0), north, e[1], _python_doc(e[0]) + "\n[" + e[0] + "]", 4.2, 2.6)
-		u += step
+	# --- the town at 1:60 -------------------------------------------------------------------------
+	_model(mb, live, labels, mats, map, at.call(0.0, -half.y + 14.0))
 
-	# --- row 2: the world builders (script header comments) -----------------------------------
-	u = -half.x + 3.0
-	step = (half.x * 2.0 - 6.0) / 5.0
-	for i in BUILDERS.size():
-		var row := i / 6
-		var col := i % 6
-		var path: String = BUILDERS[i]
-		DevKit.plaque(mb, labels, mats, at.call(-half.x + 3.0 + col * step, -half.y + 10.0 + row * 5.5), north,
-			path.get_file().get_basename().to_upper().replace("_", " "), _gd_doc(path) + "\n[" + path + "]", 4.2, 2.6)
-
-	# --- row 3: live exhibits -------------------------------------------------------------------
-	var vrow := 4.0
+	# --- live exhibits --------------------------------------------------------------------------
+	var vrow := 8.0
 	_body_rules(mb, live, labels, mats, at.call(-half.x + 5.0, vrow), north)
 	_boat(mb, live, labels, mats, at.call(-half.x + 15.0, vrow), north)
 	_fish_column(mb, live, labels, mats, at.call(-half.x + 25.0, vrow), north)
 	_alley_rule(mb, labels, mats, at.call(-half.x + 37.0, vrow), north)
-	_culling(mb, live, labels, mats, at.call(half.x - 14.0, vrow), north)
-	DevKit.plaque(mb, labels, mats, at.call(half.x - 3.0, vrow + 9.0), north, "SEA SHADER", _sea_doc(), 3.6, 2.2)
+	_culling(mb, live, labels, mats, at.call(half.x - 10.0, vrow), north)
 
-	# --- row 4: history wall (CHANGELOG.md) --------------------------------------------------------
-	var versions := _changelog()
-	u = -half.x + 3.0
-	step = (half.x * 2.0 - 6.0) / maxf(1.0, versions.size() - 1)
-	for v in versions:
-		DevKit.plaque(mb, labels, mats, at.call(u, half.y - 4.0), north, v[0], v[1], 4.4, 2.4)
-		u += step
-
-	DevKit.label(labels, at.call(-half.x + 2.0, -half.y - 2.0) + Vector3(0, 4.0, 0), "MUSEU  ·  HOW THE GAME WORKS", 128, 0.012,
+	DevKit.label(labels, at.call(-half.x + 2.0, -half.y - 2.0) + Vector3(0, 4.0, 0), "MUSEU", 128, 0.012,
 		DevKit.yaw_facing(Vector2(-1, -0.3)), false, Color(1.0, 0.85, 0.35))
 	GymBuilder._pads(mb, root, mats, map, at.call(-half.x + 12.0, half.y - 10.0), "museum")
 
@@ -90,105 +50,8 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	mi.visibility_range_end = 600.0
 	root.add_child(mi)
 	root.add_child(mb.make_collision_body("MuseumCollision"))
-	print("[bake] museum: %d pipeline boards, %d builder boards, %d versions" % [PIPELINE.size(), BUILDERS.size(), versions.size()])
+	print("[bake] museum built")
 	return root
-
-
-# ------------------------------------------------------------- documentation --
-
-## First paragraph(s) of a Python module docstring.
-static func _python_doc(path: String) -> String:
-	var txt := FileAccess.get_file_as_string("res://" + path)
-	var a := txt.find('"""')
-	var b := txt.find('"""', a + 3)
-	if a < 0 or b < 0:
-		return "(no documentation)"
-	return _tidy(txt.substr(a + 3, b - a - 3))
-
-
-## Leading "##" comment block of a GDScript file.
-static func _gd_doc(path: String) -> String:
-	var lines := FileAccess.get_file_as_string("res://" + path).split("\n")
-	var out := PackedStringArray()
-	var started := false
-	for l in lines:
-		if l.begins_with("##"):
-			out.append(l.substr(2).strip_edges())
-			started = true
-		elif started:
-			break
-	return _tidy("\n".join(out)) if not out.is_empty() else "(no documentation)"
-
-
-static func _tidy(s: String) -> String:
-	var lines := s.strip_edges().split("\n")
-	var out := ""
-	for l in lines:
-		var t := l.strip_edges()
-		if t.begins_with("- "):
-			out += "\n• " + t.substr(2)
-		elif t == "":
-			out += "\n"
-		else:
-			out += (" " if not out.ends_with("\n") and out != "" else "") + t
-	out = out.strip_edges()
-	if out.length() > MAX_BODY:
-		out = out.substr(0, MAX_BODY - 1).rstrip(" ,;") + "…"
-	return out
-
-
-## The wave table of the sea shader, read from the shader source.
-static func _sea_doc() -> String:
-	var src := FileAccess.get_file_as_string("res://shaders/sea.gdshader")
-	var out := "Four travelling sine waves move the water close to the island (vertex shader) and its normals everywhere; colour and transparency come from the depth (terrain heights as a texture). Waves (direction x, z · wavelength m · amplitude):"
-	var rx := RegEx.create_from_string("vec4\\(([-0-9.]+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\\)")
-	for m in rx.search_all(src):
-		out += "\n• %s, %s · %s m · %s" % [m.get_string(1), m.get_string(2), m.get_string(3), m.get_string(4)]
-	return out
-
-
-## [[title, body], ...] for every released version in CHANGELOG.md.
-static func _changelog() -> Array:
-	var lines := FileAccess.get_file_as_string("res://CHANGELOG.md").split("\n")
-	var out := []
-	var cur := {}           # {title, counts: {section: n}, firsts: [...]}, mutated in place
-	var section := ""
-	for l in lines:
-		if l.begins_with("## ["):
-			_flush_version(cur, out)
-			cur = {}
-			if not l.begins_with("## [Unreleased]"):
-				cur = {"title": "v" + l.substr(4).replace("]", " ·").strip_edges(), "counts": {}, "firsts": []}
-		elif cur.is_empty():
-			continue
-		elif l.begins_with("### "):
-			section = l.substr(4).strip_edges()
-			cur.counts[section] = 0
-		elif l.begins_with("- "):
-			cur.counts[section] = cur.counts.get(section, 0) + 1
-			if section == "Added" and cur.firsts.size() < 4:
-				var t := l.substr(2).replace("**", "")
-				var cut := t.find(":")
-				if cut > 0 and cut < 60:
-					t = t.substr(0, cut)
-				elif t.length() > 70:
-					t = t.substr(0, 69) + "…"
-				cur.firsts.append(t)
-	_flush_version(cur, out)
-	out.reverse()          # oldest first, left to right
-	return out
-
-
-static func _flush_version(cur: Dictionary, out: Array) -> void:
-	if cur.is_empty():
-		return
-	var parts := PackedStringArray()
-	for k in cur.counts:
-		parts.append("%s %d" % [k, cur.counts[k]])
-	var body := ", ".join(parts)
-	for f in cur.firsts:
-		body += "\n• " + f
-	out.append([cur.title, body])
 
 
 # ------------------------------------------------------------------ exhibits --
@@ -206,10 +69,7 @@ static func _body_rules(mb: MeshBuilder, parent: Node, labels: Node, mats: Dicti
 		cap.position = g + Vector3(-1.0 if h > 1.5 else 1.0, h * 0.5, 0)
 		parent.add_child(cap)
 		DevKit.label(labels, cap.position + Vector3(0, h * 0.5 + 0.3, 0), "%.2f m\n%s" % [h, e[1]], 36, 0.005, 0.0, true)
-	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, 3.0), face, "THE PLAYER'S BODY",
-		"Capsule %.2f m × %.2f m radius. Walk %.1f, jog %.1f, sprint %.1f m/s. Jump %.2f m. Slopes up to 50°. Vault %.2f-%.2f m, grab %.2f-%.2f m above the feet. Swim from %.2f m of water, %.0f s of air. [scripts/player/player.gd]" % [
-		P.stand_height, P.radius, P.walk_speed, P.jog_speed, P.sprint_speed, P.jump_height, P.vault_min, P.vault_max,
-		P.grab_min, P.grab_max, P.swim_depth, P.max_oxygen], 3.6, 2.2)
+	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, 3.0), face, "THE PLAYER", "%.1f m tall, %.1f m crouched" % [P.stand_height, P.crouch_height], 2.8, 1.1)
 	P.free()
 
 
@@ -222,8 +82,7 @@ static func _boat(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary,
 	mi.mesh = PortBuilder.boat_mesh(mats, Color(0.12, 0.35, 0.62), Color(0.95, 0.85, 0.2), true)
 	bob.add_child(mi)
 	parent.add_child(bob)
-	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, 4.5), face, "BOATS BOB",
-		"BoatBob (scripts/world/boat_bob.gd) heaves, rolls and pitches each boat with a few slow sine waves, out of phase per boat. No physics: cheap enough for every boat in the port.", 3.4, 1.6)
+	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, 4.5), face, "BOATS BOB", "No physics, just waves", 2.8, 1.1)
 
 
 static func _fish_column(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, g: Vector3, face: Vector2) -> void:
@@ -250,8 +109,7 @@ static func _fish_column(mb: MeshBuilder, parent: Node, labels: Node, mats: Dict
 	for k in 5:
 		var a := TAU * k / 5.0
 		ZooBuilder._mesh(parent, UnderwaterBuilder._kelp_mesh(mats.kelp, 2.2), g + Vector3(cos(a) * 1.5, 0.3, sin(a) * 1.5), "kelp")
-	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, 3.5), face, "FISH & ALGAE ON THE GPU",
-		"Each fish circles its school's centre in the vertex shader (shaders/fish.gdshader): orbit, speed, phase and colour come per instance (INSTANCE_CUSTOM). Algae bend in shaders/sway.gdshader. The CPU does nothing per frame.", 3.6, 1.8)
+	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, 3.5), face, "FISH TANK", "Swims on the GPU", 2.8, 1.1)
 
 
 static func _alley_rule(mb: MeshBuilder, labels: Node, mats: Dictionary, g: Vector3, face: Vector2) -> void:
@@ -267,8 +125,7 @@ static func _alley_rule(mb: MeshBuilder, labels: Node, mats: Dictionary, g: Vect
 		if e[2]:
 			WallBuilder._alley(mb, {"a": Vector2(x0 + 1.4, g.z - 2.3), "b": Vector2(x0 + 1.6 + gap, g.z - 2.3), "base": g.y, "height": 3.7, "door": false}, mats)
 		DevKit.label(labels, Vector3(x0 + 1.5 + gap * 0.5, g.y + 4.4, g.z - 2.6), "gap %.0f m: %s" % [gap, "walled" if e[2] else "open (it's a lane)"], 36, 0.005, DevKit.yaw_facing(face))
-	DevKit.plaque(mb, labels, mats, Vector3(g.x + 6.0, g.y, g.z + 4.5), face, "ALLEY WALLS",
-		"tools/town.py closes gaps narrower than 4.5 m between neighbouring houses where they open onto the street (morphological closing of the footprints). Gaps a road runs through are left open.", 3.6, 1.6)
+	DevKit.plaque(mb, labels, mats, Vector3(g.x + 6.0, g.y, g.z + 4.5), face, "ALLEY WALLS", "Gaps under 4.5 m get walled", 3.2, 1.1)
 
 
 static func _culling(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, g: Vector3, face: Vector2) -> void:
@@ -301,5 +158,108 @@ static func _culling(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictiona
 		s.material_override = mats.dev_green
 		s.position = g + Vector3(1.2 + (i % 4) * 1.2, 0.4 + (i / 4) * 0.9, 1.2)
 		parent.add_child(s)
-	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, -4.0), face, "CULLING",
-		"Frustum: the world is cut into 64-96 m chunks. Distance: small things fade out (the orange posts vanish at 15/30/45/60 m; signs 90 m, roof clutter 220 m, fish 55 m). Occlusion: every chunk of houses has an occluder made of its walls; the renderer skips what they hide, like the spheres behind this wall.", 3.8, 2.2)
+	DevKit.plaque(mb, labels, mats, g + Vector3(0, 0, -4.0), face, "CULLING", "Walk away: posts vanish. The wall hides the balls.", 3.6, 1.2)
+
+
+## The whole map at 1:60 on a table: terrain (8 m grid, flat shaded), every building as a
+## white block, roads as dark strips and the sea as a flat sheet. g: floor point under the
+## table's centre.
+static func _model(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, map: MapData, g: Vector3) -> void:
+	var s := MODEL_SCALE
+	var mid := map.origin + map.size * 0.5
+	var w := map.size * s
+	var top := g.y + 0.8
+	LandmarkBuilder._box(mb, mats.dev_grey, g, Vector3(w.x + 1.0, 0.8, w.y + 1.0), Vector2.RIGHT, true)
+	var lo := map.sea_level - 8.0
+	var to_model := func(x: float, z: float, h: float) -> Vector3:
+		return Vector3(g.x + (x - mid.x) * s, top + 0.02 + (maxf(h, lo) - lo) * s * MODEL_VEX, g.z + (z - mid.y) * s)
+	# terrain
+	var k := 4
+	for r in range(0, map.rows - 1, k):
+		var r2 := mini(r + k, map.rows - 1)
+		for c in range(0, map.cols - 1, k):
+			var c2 := mini(c + k, map.cols - 1)
+			var hs := [map.h(c, r), map.h(c2, r), map.h(c2, r2), map.h(c, r2)]
+			if hs.max() < map.sea_level - 1.0:
+				continue
+			var x0 := map.origin.x + c * map.step
+			var x1 := map.origin.x + c2 * map.step
+			var z0 := map.origin.y + r * map.step
+			var z1 := map.origin.y + r2 * map.step
+			var a: Vector3 = to_model.call(x0, z0, hs[0])
+			var b: Vector3 = to_model.call(x1, z0, hs[1])
+			var cc: Vector3 = to_model.call(x1, z1, hs[2])
+			var d: Vector3 = to_model.call(x0, z1, hs[3])
+			for t in [[a, b, cc], [a, cc, d]]:
+				var n: Vector3 = (t[2] - t[0]).cross(t[1] - t[0]).normalized()
+				if n.y < 0.0:
+					n = -n
+				mb.add_tri(mats.model_ground, t[0], t[1], t[2], n)
+	# sea
+	var sy: float = to_model.call(0.0, 0.0, map.sea_level).y
+	mb.add_quad(mats.water, Vector3(g.x - w.x * 0.5, sy, g.z - w.y * 0.5), Vector3(g.x + w.x * 0.5, sy, g.z - w.y * 0.5),
+		Vector3(g.x + w.x * 0.5, sy, g.z + w.y * 0.5), Vector3(g.x - w.x * 0.5, sy, g.z + w.y * 0.5), Vector3.UP)
+	# roads
+	for rd in map.roads:
+		var pts: PackedVector3Array = rd.points
+		var hw := maxf(float(rd.width) * s * 0.5, 0.03)
+		for i in pts.size() - 1:
+			var p: Vector3 = to_model.call(pts[i].x, pts[i].z, map.height_at(pts[i].x, pts[i].z))
+			var q: Vector3 = to_model.call(pts[i + 1].x, pts[i + 1].z, map.height_at(pts[i + 1].x, pts[i + 1].z))
+			var dir := Vector3(q.x - p.x, 0, q.z - p.z)
+			if dir.length() < 0.001:
+				continue
+			var side := Vector3(-dir.z, 0, dir.x).normalized() * hw
+			var up := Vector3(0, 0.015, 0)
+			mb.add_quad(mats.model_road, p - side + up, p + side + up, q + side + up, q - side + up, Vector3.UP)
+	# buildings
+	for bld in map.buildings:
+		var fp: PackedVector2Array = bld.footprint
+		var y0: float = to_model.call(0.0, 0.0, bld.base).y - 0.02
+		var y1: float = to_model.call(0.0, 0.0, bld.top_ground).y + float(bld.height) * s * MODEL_VEX
+		var mfp := PackedVector2Array()
+		for p in fp:
+			mfp.append(Vector2(g.x + (p.x - mid.x) * s, g.z + (p.y - mid.y) * s))
+		var ccw := BuildingBuilder._signed_area(mfp) > 0.0
+		for i in mfp.size():
+			var a := mfp[i]
+			var b := mfp[(i + 1) % mfp.size()]
+			var e := b - a
+			if e.length() < 0.001:
+				continue
+			var n2 := Vector2(e.y, -e.x) if ccw else Vector2(-e.y, e.x)
+			mb.add_quad(mats.dev_plinth, Vector3(a.x, y1, a.y), Vector3(b.x, y1, b.y), Vector3(b.x, y0, b.y), Vector3(a.x, y0, a.y),
+				Vector3(n2.x, 0, n2.y).normalized())
+		var tri := Geometry2D.triangulate_polygon(mfp)
+		if tri.is_empty():
+			var hull := Geometry2D.convex_hull(mfp)
+			hull.remove_at(hull.size() - 1)
+			mfp = hull
+			tri = Geometry2D.triangulate_polygon(mfp)
+		for t in range(0, tri.size(), 3):
+			mb.add_tri(mats.dev_plinth, Vector3(mfp[tri[t]].x, y1, mfp[tri[t]].y), Vector3(mfp[tri[t + 1]].x, y1, mfp[tri[t + 1]].y),
+				Vector3(mfp[tri[t + 2]].x, y1, mfp[tri[t + 2]].y), Vector3.UP)
+	DevKit.label(labels, Vector3(g.x, top + 0.45, g.z + w.y * 0.5 + 0.75), "ESPARGOS  1:60", 64, 0.008)
+	# you are here: a red pin over the player's spot, kept up to date at run time
+	var anchor := Node3D.new()
+	anchor.name = "ModelAnchor"
+	anchor.position = g
+	parent.add_child(anchor)
+	var pin := ModelMarker.new()
+	pin.name = "YouAreHere"
+	pin.map_mid = mid
+	pin.model_scale = s
+	pin.top = top + 0.02
+	pin.low = lo
+	pin.vex = MODEL_VEX
+	var cone := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.18
+	cm.bottom_radius = 0.0
+	cm.height = 0.6
+	cm.radial_segments = 8
+	cone.mesh = cm
+	cone.position.y = 0.35
+	cone.material_override = mats.dev_red
+	pin.add_child(cone)
+	anchor.add_child(pin)

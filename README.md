@@ -119,10 +119,11 @@ so they stay up to date. Teleport pads link the islands and town.
 - **Zoo** (`zoo_builder.gd`): every vegetation variant, one character per animation clip, every
   material, houses of 1 to 5 storeys, walls, boats, port props and antennas. It also has an
   aquarium and three lighting booths.
-- **Museum** (`museum_builder.gd`): its boards are the code's own documentation (converter
-  docstrings, builder header comments, the sea shader's wave table, CHANGELOG.md). Next to them
-  are live exhibits: the player's body rules, a bobbing boat, a fish school, the alley-wall
-  rule and culling.
+- **Museum** (`museum_builder.gd`): a 1:60 scale model of the whole map (terrain, every
+  building, roads, sea) with a red pin that follows the player, plus live exhibits: the
+  player's body, a bobbing boat, a fish tank, the alley-wall rule and culling.
+
+Boards carry a short 3D title and a one-line caption; the exhibits do the explaining.
 
 ## Dev menu (Tab)
 
@@ -168,7 +169,8 @@ godot --headless --script res://tests/test_player.gd      # movement/jump/curb c
 godot --headless --script res://tests/test_coast.gd       # beaches, jetties, quay edge, place names
 godot --headless --script res://tests/test_mountain.gd    # Monte Curral can't be walked straight up from most sides
 godot --headless --script res://tests/test_gym.gd         # runs the player through every gym case + roll, swim, dive
-godot --script res://tests/capture_v07.gd -- /some/dir    # big map, 3D island text, museum boards
+godot --script res://tests/capture_v07.gd -- /some/dir    # big map, 3D island text
+godot --script res://tests/capture_v08.gd -- /some/dir    # museum scale model, island captions
 godot --script res://tests/capture_v05.gd -- /some/dir    # screenshots of the bridge, islands, antennas, walls, underwater
 godot --script res://tests/capture.gd -- /some/dir        # screenshots from several viewpoints
 godot --script res://tests/capture_landmarks.gd -- /some/dir   # screenshots of the landmarks

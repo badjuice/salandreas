@@ -9,6 +9,22 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-06
+
+### Added
+- Museum scale model: the whole map at 1:60 on a table (terrain with 2x relief, every
+  building, roads, the sea and the islets), with a red "you are here" pin that follows the
+  player (`scripts/world/devspaces/model_marker.gd`).
+- `tests/capture_v08.gd`: screenshots of the scale model and the island captions.
+
+### Removed
+- The museum's text boards: converter docstrings, builder header comments, the sea shader's
+  wave table and the changelog wall.
+
+### Changed
+- Island boards carry a 3D title and a one-line 3D caption instead of paragraphs, on the gym,
+  zoo and museum. Long labels shortened ("AQUARIUM", "fishing boats", "port props").
+
 ## [0.7.0] - 2026-12-04
 
 ### Added

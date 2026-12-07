@@ -71,8 +71,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 			_case(cases, "jump_gap_%.0f" % gap, at.call(u + 1.0 - 0.6, vrow) + Vector3(0, 1.0, 0), Vector2.RIGHT, "jump_gap",
 				{"gap": gap, "land_u": c.x + u + 2.0 + gap + 1.0, "expect": col != C_RED})
 			u += 2.0 + gap
-	DevKit.plaque(mb, labels, mats, at.call(u0 - 1.0 + 0.0, vrow + 3.6), Vector2(0, 1), "JUMP GAPS",
-		"Jump height %.2f m. Flat jump distance: sprint %.1f m, jog %.1f m (from the jump physics). Green: jog jump. Orange: sprint, take off at the edge. Red: too far. The gym test runs every gap." % [nums.jump_h, sprint_jump, jog_jump], 4.4, 1.6)
+	DevKit.plaque(mb, labels, mats, at.call(u0 - 1.0 + 0.0, vrow + 3.6), Vector2(0, 1), "JUMP GAPS", "Green jog · orange sprint · red no", 4.0, 1.1)
 
 	# --- ledge heights on thick blocks ----------------------------------------------
 	vrow = -half.y + 13.0
@@ -99,8 +98,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 				{"height": h, "top": base.y + h, "expect": col != C_RED})
 		u += 2.0
 		h += 0.25
-	DevKit.plaque(mb, labels, mats, at.call(u + 1.5, vrow + 0.5), Vector2(0, 1), "LEDGES",
-		"Space at a ledge %.2f-%.2f m high climbs onto it. Higher: jump, the hands catch ledges %.2f-%.2f m above the feet (reach %.2f m standing jump). A/D shimmy, W climb up, S let go." % [nums.vault_min, nums.vault_max, nums.grab_min, nums.grab_max, reach], 4.0, 1.7)
+	DevKit.plaque(mb, labels, mats, at.call(u + 1.5, vrow + 0.5), Vector2(0, 1), "LEDGES", "Climb, or jump and grab. A/D shimmy", 3.6, 1.1)
 
 	# --- thin walls: spinning vault ---------------------------------------------------
 	vrow = -half.y + 21.0
@@ -115,8 +113,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 			_case(cases, "vault_%.2f" % wh, base + Vector3(0, 0, 2.5), Vector2(0, -1), "vault",
 				{"height": wh, "beyond_v": base.z - 1.0, "expect": wh <= nums.vault_max})
 		u += 4.0
-	DevKit.plaque(mb, labels, mats, at.call(u + 1.0, vrow), Vector2(0, 1), "VAULT",
-		"Run at a wall up to %.2f m high and no thicker than %.1f m and press Space: spinning vault. Alley walls are %.1f m: too high to vault or grab." % [nums.vault_max, nums.vault_thick, 3.7], 3.6, 1.5)
+	DevKit.plaque(mb, labels, mats, at.call(u + 1.0, vrow), Vector2(0, 1), "VAULT", "Run at it, press Space", 3.0, 1.1)
 
 	# --- slopes ---------------------------------------------------------------------------
 	vrow = 10.0
@@ -131,8 +128,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 			_case(cases, "slope_%.0f" % ang, at.call(u + 1.25, vrow + 4.5), Vector2(0, -1), "slope",
 				{"top": y + rise, "expect": ang <= nums.slope})
 		u += 3.5
-	DevKit.plaque(mb, labels, mats, at.call(u + 1.5, vrow + 2.0), Vector2(0, 1), "SLOPES",
-		"The player walks up slopes up to %.0f° (floor_max_angle). Monte Curral's cliffs are steeper." % nums.slope, 3.2, 1.2)
+	DevKit.plaque(mb, labels, mats, at.call(u + 1.5, vrow + 2.0), Vector2(0, 1), "SLOPES", "Up to %.0f°" % nums.slope, 2.6, 1.0)
 
 	# --- crouch tunnels ----------------------------------------------------------------
 	vrow = half.y - 6.0
@@ -146,8 +142,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 			_case(cases, "tunnel_%.2f" % th, at.call(u + 1.25, vrow + 4.0), Vector2(0, -1), "tunnel",
 				{"height": th, "beyond_v": c.y + vrow - 3.0, "expect": th >= nums.crouch_h + 0.05})
 		u += 4.0
-	DevKit.plaque(mb, labels, mats, at.call(u + 1.0, vrow + 1.0), Vector2(0, 1), "CROUCH",
-		"C or Ctrl crouches (body %.1f m instead of %.1f m). Crouch while running, or Q: roll. Rolls end crouched under low ceilings." % [nums.crouch_h, nums.stand_h], 3.4, 1.3)
+	DevKit.plaque(mb, labels, mats, at.call(u + 1.0, vrow + 1.0), Vector2(0, 1), "CROUCH", "C crouch · Q roll", 2.8, 1.0)
 
 	# --- ladder tower + shimmy wall (east half) -----------------------------------------
 	var tw: Vector3 = at.call(half.x - 12.0, -half.y + 8.0)
@@ -163,7 +158,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	var sw: Vector3 = at.call(half.x - 16.0, 2.0)
 	LandmarkBuilder._box(mb, mats.dev_orange, sw, Vector3(9.0, 2.6, 0.4), Vector2.RIGHT, true)
 	LandmarkBuilder._box(mb, mats.dev_orange, sw + Vector3(10.5, 0, 0), Vector3(9.0, 2.6, 0.4), Vector2.RIGHT, true)
-	DevKit.label(labels, sw + Vector3(5.25, 3.2, 0.3), "shimmy wall 2.60 m (jump, grab, A/D)", 44, 0.006)
+	DevKit.label(labels, sw + Vector3(5.25, 3.2, 0.3), "shimmy wall 2.60 m", 44, 0.006)
 	_case(cases, "hang_2.60", sw + Vector3(-2.0, 0, 1.0), Vector2(0, -1), "hang", {"top": y + 2.6, "expect": true})
 
 	# --- depth posts out into the sea (south shore) ---------------------------------------
@@ -179,8 +174,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		AntennaBuilder.beam(mb, mats[col], Vector3(p.x, gnd - 0.2, p.y), Vector3(p.x, map.sea_level + 1.4, p.y), 0.18)
 		DevKit.label(labels, Vector3(p.x, map.sea_level + 1.8, p.y), "%.1f m\n%s" % [depth,
 			"wade" if depth < nums.swim_depth else ("swim" if depth < 2.0 else "dive")], 40, 0.006, 0.0, true)
-	DevKit.plaque(mb, labels, mats, Vector3(start.x + 3.0, y, start.y - 6.0), Vector2(0, -1), "WATER",
-		"Water deeper than %.2f m at the feet: swim. Deeper than 2 m: C dives (camera steers, Space up, C down, %.0f s of air)." % [nums.swim_depth, 30.0], 3.4, 1.3)
+	DevKit.plaque(mb, labels, mats, Vector3(start.x + 3.0, y, start.y - 6.0), Vector2(0, -1), "WATER", "C dive · Space up", 2.8, 1.0)
 
 	# --- way in: title, scale reference, pads ---------------------------------------------
 	var entry: Vector3 = at.call(half.x - 4.0, half.y - 8.0)

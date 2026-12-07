@@ -217,7 +217,8 @@ func _materials(map: MapData) -> Dictionary:
 	for spec in [["dev_green", Color(0.35, 0.72, 0.35)], ["dev_orange", Color(0.95, 0.58, 0.15)],
 			["dev_red", Color(0.82, 0.18, 0.15)], ["dev_blue", Color(0.2, 0.45, 0.85)], ["dev_grey", Color(0.55, 0.56, 0.58)],
 			["dev_panel", Color(0.13, 0.14, 0.16)], ["dev_plinth", Color(0.85, 0.84, 0.80)], ["dev_figure", Color(0.25, 0.55, 0.85)],
-			["dev_pad", Color(0.15, 0.3, 0.4)]]:
+			["dev_pad", Color(0.15, 0.3, 0.4)], ["model_ground", Color(0.80, 0.68, 0.50)],
+			["model_road", Color(0.25, 0.25, 0.27)]]:
 		m[spec[0]] = _save(_color_mat(spec[1]), spec[0])
 	var grid := ShaderMaterial.new()
 	grid.shader = load("res://shaders/grid_floor.gdshader")

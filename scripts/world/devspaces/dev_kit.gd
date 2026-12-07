@@ -91,27 +91,17 @@ static func plaque(mb: MeshBuilder, parent: Node, mats: Dictionary, ground: Vect
 	var c := Vector3(ground.x, ground.y + 0.9, ground.z)
 	LandmarkBuilder._box(mb, mats.dev_panel, c, Vector3(width, height, 0.06), right, true)
 	var front := Vector3(face.x, 0, face.y) * 0.04
-	# raised 3D title at the top; the body is printed on the board below it, sized with the
-	# real font so the wrapped text fits inside the panel
-	var font := ThemeDB.fallback_font
-	var title_px := 0.006
-	var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x * title_px
-	if tw > width - 0.7:
-		title_px *= (width - 0.7) / tw
-	text3d(parent, c + front + Vector3(0, height - 0.22, 0), title, 48, title_px, yaw, false, Color(1.0, 0.85, 0.35))
-	var room_w := width - 0.7         # clear of the two posts, which stand in front of the board
-	var room_h := height - 0.6
-	var px := 0.0045
-	while px > 0.0015:
-		var sz := font.get_multiline_string_size(body, HORIZONTAL_ALIGNMENT_LEFT, room_w / px, 24)
-		if sz.y * px <= room_h and sz.x * px <= room_w + 0.01:
-			break
-		px *= 0.93
-	# a left-aligned Label3D starts at its position: move it to the panel's left edge
-	var left := Basis(Vector3.UP, yaw).x * -room_w * 0.5
-	var l := _flat_label(parent, c + front + left + Vector3(0, height - 0.45, 0), body, 24, px, yaw, Color(0.95, 0.95, 0.95), room_w)
-	l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	# raised 3D title and caption, each shrunk to fit between the posts
+	var room_w := width - 0.7
+	text3d(parent, c + front + Vector3(0, height * 0.68, 0), title, 48, _fit(title, 48, 0.006, room_w), yaw, false, Color(1.0, 0.85, 0.35))
+	if body != "":
+		text3d(parent, c + front + Vector3(0, height * 0.3, 0), body, 32, _fit(body, 32, 0.0055, room_w), yaw, false, Color(0.92, 0.92, 0.92))
+
+
+## Pixel size for `text` at `font_size`: `px`, or smaller so it is at most `room` metres wide.
+static func _fit(text: String, font_size: int, px: float, room: float) -> float:
+	var w := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * px
+	return px * room / w if w > room else px
 
 
 static func plinth(mb: MeshBuilder, mats: Dictionary, ground: Vector3, size: Vector2, h := 0.3) -> Vector3:
