@@ -171,6 +171,7 @@ godot --headless --script res://tests/test_player.gd      # movement/jump/curb c
 godot --headless --script res://tests/test_coast.gd       # beaches, jetties, quay edge, place names
 godot --headless --script res://tests/test_mountain.gd    # Monte Curral can't be walked straight up from most sides
 godot --headless --script res://tests/test_gym.gd         # runs the player through every gym case + roll, swim, dive
+godot --headless --script res://tests/test_signs.gd       # the sign clearance check catches planted clashes
 godot --script res://tests/capture_v07.gd -- /some/dir    # big map, 3D island text
 godot --script res://tests/capture_v08.gd -- /some/dir    # museum scale model, island captions
 godot --script res://tests/capture_v05.gd -- /some/dir    # screenshots of the bridge, islands, antennas, walls, underwater
