@@ -46,7 +46,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	var jog_jump := P.jog_speed * air
 	var reach := P.jump_height + P.grab_max
 	var nums := {"jump_h": P.jump_height, "sprint_jump": sprint_jump, "jog_jump": jog_jump, "reach": reach,
-		"vault_min": P.vault_min, "vault_max": P.vault_max, "climb_max": P.climb_max, "vault_thick": P.vault_max_thickness,
+		"vault_min": P.vault_min, "vault_max": P.vault_max, "climb_max": P.climb_max, "step_max": P.step_max, "vault_thick": P.vault_max_thickness,
 		"crouch_h": P.crouch_height, "stand_h": P.stand_height, "slope": 50.0, "swim_depth": P.swim_depth,
 		"grab_min": P.grab_min, "grab_max": P.grab_max, "radius": P.radius}
 	P.free()
@@ -147,6 +147,22 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 				{"height": th, "beyond_v": c.y + vrow - 3.0, "expect": th >= nums.crouch_h + 0.05})
 		u += 4.0
 	DevKit.plaque(mb, labels, mats, at.call(u + 1.0, vrow + 1.0), Vector2(0, 1), "CROUCH", "C crouch · Q roll", 2.8, 1.0)
+
+	# --- stairs: walked up one step at a time up to the step height, taller risers need a jump
+	u += 5.0
+	for rise: float in [0.18, 0.27, 0.36, 0.45]:
+		var col := C_GREEN if rise <= nums.step_max else C_RED
+		var n := 6
+		var first: Vector3 = at.call(u + 1.25, vrow + 1.5)
+		for i in n:
+			LandmarkBuilder._box(mb, mats[col] if i % 2 == 0 else mats.dev_grey, first + Vector3(0, 0, -i * 0.3 - 0.15),
+				Vector3(2.5, (i + 1) * rise, 0.3), Vector2.RIGHT, true)
+		LandmarkBuilder._box(mb, mats.dev_grey, first + Vector3(0, 0, -n * 0.3 - 0.75), Vector3(2.5, n * rise, 1.5), Vector2.RIGHT, true)
+		DevKit.label(labels, first + Vector3(0, n * rise + 1.0, 0.4), "%.0f cm\n%s" % [rise * 100.0, "steps" if rise <= nums.step_max else "jump"], 44, 0.006)
+		_case(cases, "stairs_%.0f" % (rise * 100.0), first + Vector3(0, 0, 2.5), Vector2(0, -1), "slope",
+			{"top": y + n * rise, "expect": rise <= nums.step_max})
+		u += 4.0
+	DevKit.plaque(mb, labels, mats, at.call(u + 1.0, vrow + 1.0), Vector2(0, 1), "STAIRS", "Up to %.0f cm a step" % (nums.step_max * 100.0), 2.8, 1.0)
 
 	# --- ladder tower + shimmy wall (east half) -----------------------------------------
 	var tw: Vector3 = at.call(half.x - 12.0, -half.y + 8.0)

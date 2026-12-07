@@ -54,6 +54,9 @@ static func build(map: MapData, mats: Dictionary) -> Array:
 		var q1 := quay[j + 1]
 		mb.add_quad(mats.quay, Vector3(a0.x, H + 0.04, a0.y), Vector3(a1.x, H + 0.04, a1.y),
 			Vector3(q1.x, H + 0.04, q1.y), Vector3(q0.x, H + 0.04, q0.y), Vector3.UP)
+		# the apron is solid on its own: the ground under its last metres drops to the port floor
+		mb.add_collision_quad(Vector3(a0.x, H + 0.04, a0.y), Vector3(a1.x, H + 0.04, a1.y),
+			Vector3(q1.x, H + 0.04, q1.y), Vector3(q0.x, H + 0.04, q0.y))
 		var l := q0.distance_to(q1)
 		var n3 := Vector3(N.x, 0, N.y)
 		mb.add_quad(mats.quay_wall, Vector3(q0.x, H + 0.04, q0.y), Vector3(q1.x, H + 0.04, q1.y),

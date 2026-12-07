@@ -19,7 +19,7 @@ signal jumped
 signal landed(fall_speed: float)
 signal state_changed(state: int)
 
-enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH, KICK, ENTER_VEHICLE, DRIVE, EXIT_VEHICLE, BAIL, DEAD }
+enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH, KICK, ENTER_VEHICLE, DRIVE, EXIT_VEHICLE, BAIL, DEAD, RAGDOLL }
 
 @export_group("Speeds")
 @export var walk_speed := 2.0
@@ -48,6 +48,7 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export_group("Roll and vault")
 @export var roll_speed := 7.5
 @export var roll_time := 0.7
+@export var step_max := 0.36            # steps and curbs up to this are walked up (stairs: one step at a time)
 @export var vault_min := 0.45           # obstacle heights (above the feet) that can be vaulted
 @export var vault_max := 1.4
 @export var vault_max_thickness := 1.1  # thicker obstacles are climbed onto instead
@@ -80,6 +81,8 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export_group("Damage")
 @export var fall_damage_speed := 15.0   # landing faster than this hurts (about an 11 m drop)
 @export var fall_damage_per_ms := 6.0   # health per m/s above it
+@export var ragdoll_fall_speed := 18.0  # landing faster than this: thrown down as a ragdoll (~6 m drop)
+@export var get_up_time := 1.1          # from lying still to standing
 
 @export_group("Melee")
 @export var fight_speed := 2.4          # strafing in the stance
@@ -100,7 +103,7 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export_group("Animation")
 @export var jump_start_offset := 0.35   # skip the long crouch at the start of Jump_Start
 @export var jump_start_speed := 1.8
-@export var land_speed := 1.6
+@export var land_speed := 2.0
 @export var hard_landing_time := 0.45   # air time after which the landing animation plays
 
 var input_enabled := true
@@ -157,9 +160,13 @@ var _grab_cooldown := 0.0
 var _ladder: Node3D
 var _ladder_cooldown := 0.0
 var _spin_yaw := 0.0
+var _legs: LegPose
+var _dive := 0.0                  # 0..1: head-first dive pose while falling towards deep water
+var _step_offset := 0.0           # model drawn this far below the body after a step up, easing to 0
 var _home: Node                     # our parent outside vehicles
 var _skel: Skeleton3D
 var _hips := -1
+var _ragdoll: Ragdoll
 
 @onready var model: Node3D = $Model
 @onready var camera_rig: CameraRig = $CameraRig
@@ -185,6 +192,7 @@ func _ready() -> void:
 	_skel = model.find_child("Skeleton3D", true, false)
 	if _skel:
 		_hips = _skel.find_bone("DEF-hips")
+		_ragdoll = Ragdoll.create(_skel)
 
 
 func _physics_process(delta: float) -> void:
@@ -250,6 +258,8 @@ func _physics_process(delta: float) -> void:
 			_bail(delta)
 		State.DEAD:
 			_dead(delta)
+		State.RAGDOLL:
+			_ragdoll_update(delta)
 	_update_oxygen(delta)
 	_update_animation(delta)
 	if camera_rig:
@@ -403,6 +413,13 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 				_start_hang(ledge)
 			return
 
+	# --- high dive: falling from high up towards deep water, go in head first, hands together
+	var want_dive := 0.0
+	if not on_floor and velocity.y < -3.0 and has_water and _dive_target():
+		want_dive = 1.0
+	_dive = move_toward(_dive, want_dive, delta * (2.2 if want_dive > 0.0 else 6.0))
+	_apply_dive_pose()
+
 	# --- gravity (stronger when falling or when jump is released: variable height) ---
 	if not on_floor:
 		var scale := rise_gravity_scale if velocity.y > 0.0 and _jump_held else fall_gravity_scale
@@ -411,9 +428,22 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 
 	var fall_speed := -velocity.y
 	var air_time := _air_time
+	var pre_move := velocity
 	move_and_slide()
 	on_floor = is_on_floor()
+	if on_floor and wish.length() > 0.2:
+		_try_step_up(Vector3(pre_move.x, 0, pre_move.z), wish)
+	_step_offset = move_toward(_step_offset, 0.0, delta * maxf(2.6, horizontal_speed() * 0.6))
 
+	if on_floor and not _was_on_floor and fall_speed > ragdoll_fall_speed and not _in_water(0.5):
+		# a tall fall: no roll saves this one, the body goes down in a heap
+		_was_on_floor = true
+		_air_time = 0.0
+		landed.emit(fall_speed)
+		_fall_damage(fall_speed)
+		if state != State.DEAD:
+			start_ragdoll(Vector3(velocity.x * 0.6, -fall_speed * 0.15, velocity.z * 0.6))
+		return
 	if on_floor and not _was_on_floor:
 		if air_time > landing_roll_air_time and horizontal_speed() > jog_speed * 0.6:
 			_was_on_floor = true
@@ -429,6 +459,7 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 		_rising_from_jump = false
 	_was_on_floor = on_floor
 	_set_state(State.GROUND if on_floor else State.AIR)
+	_apply_dive_pose()        # (after _set_state, which zeroes the model height)
 
 	# --- facing -------------------------------------------------------------------
 	var flat := Vector2(velocity.x, velocity.z)
@@ -436,10 +467,85 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 		_face_towards(wish, delta)
 
 	if _in_water(swim_depth):
+		var dived := _dive > 0.5
+		var vy := velocity.y
 		_start_swim()
+		if dived:
+			# straight in, carried down by the speed, then swimming up
+			_set_state(State.DIVE)
+			velocity = Vector3(velocity.x * 0.4, maxf(vy * 0.35, -7.0), velocity.z * 0.4)
+			model.position = Vector3.ZERO
+			model.rotation.x = -1.2
+		_dive = 0.0
+		_apply_dive_pose()
+
+
+## Walking into a step no higher than step_max: up onto it, one step at a time. The body pops
+## up, the model is drawn where it was and eases up after it (each step reads as a step).
+func _try_step_up(move: Vector3, wish: Vector3) -> void:
+	var blocked := false
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		# a wall, or a low step edge (the capsule's round bottom meets it at a slant)
+		var n := c.get_normal()
+		if n.y < 0.7 and n.y > -0.3 and Vector3(n.x, 0, n.z).normalized().dot(wish.normalized()) < -0.3:
+			blocked = true
+			break
+	if not blocked:
+		return
+	var dir := wish.normalized()
+	var gt := global_transform
+	var up := Vector3.UP * (step_max + 0.02)
+	if test_move(gt, up):
+		return
+	var raised := gt.translated(up)
+	var fwd := dir * maxf(0.12, move.length() * get_physics_process_delta_time() + 0.05)
+	if test_move(raised, fwd):
+		return
+	var ahead := raised.translated(fwd)
+	var col := KinematicCollision3D.new()
+	if not test_move(ahead, -up, col) or col.get_normal().y < 0.7:
+		return
+	var land := ahead.origin + col.get_travel()
+	var rise := land.y - gt.origin.y
+	if rise < 0.04 or rise > step_max + 0.01:
+		return
+	global_position = land + Vector3.UP * 0.01
+	_step_offset -= rise
+	velocity.y = 0.0
+
+
+## Deep water below and high enough above it to dive into.
+func _dive_target() -> bool:
+	var space := get_world_3d().direct_space_state
+	var r := _ray(space, global_position, global_position + Vector3.DOWN * 80.0)
+	var bottom: float = r.position.y if not r.is_empty() else -80.0
+	return global_position.y - water_level > 3.0 and water_level - bottom > 2.5
+
+
+func _apply_dive_pose() -> void:
+	if _legs and state in [State.AIR, State.GROUND]:
+		_legs.amount = _dive
+		_legs.mirror = false
+		_legs.together = 1.0
+		_legs.thigh = Vector3(0, -1, 0.06)
+		_legs.shin = Vector3(0, -1, 0.1)
+	if state not in [State.AIR, State.GROUND]:
+		return
+	# head first: tip forward about the hips as the dive builds up (straight down at the end)
+	var e := _dive * _dive * (3.0 - 2.0 * _dive)
+	var pitch := -2.6 * e
+	model.rotation.x = pitch
+	var off := Vector3(0, 1.0, 0) - Basis(Vector3.RIGHT, pitch) * Vector3(0, 1.0, 0)
+	model.position = Basis(Vector3.UP, model.rotation.y) * off + Vector3(0, _step_offset, 0)
 
 
 func _on_landed(fall_speed: float) -> void:
+	_dive = 0.0
+	model.rotation.x = 0.0
+	model.position = Vector3.ZERO
+	if _legs:
+		_legs.amount = 0.0
 	landed.emit(fall_speed)
 	_fall_damage(fall_speed)
 	if crouching:
@@ -492,13 +598,22 @@ func _roll(delta: float) -> void:
 
 # -------------------------------------------------------------------- vault --
 
+## Speed vault: both hands go down on the wall top, the body tips onto them and both legs
+## swing over together to one side, then a step down on the far side.
 func _start_vault(ledge: Dictionary) -> void:
 	var n: Vector3 = ledge.normal
 	var top: Vector3 = ledge.point - n * (ledge.thickness * 0.5)
-	top.y = ledge.y + 0.35
-	_move = {"from": global_position, "top": top, "to": ledge.land, "yaw": atan2(n.x, n.z)}
+	# the feet (body origin) pass below the wall top: the legs go over sideways, tucked up at
+	# hip height, while the hands press on the top
+	top.y = ledge.y - 0.45
+	var along := n.cross(Vector3.UP).normalized()
+	var hand: Vector3 = ledge.point - n * minf(0.12, ledge.thickness * 0.4)
+	hand.y = ledge.y + 0.03
+	_move = {"from": global_position, "top": top, "to": ledge.land, "yaw": atan2(n.x, n.z),
+		"grips": [hand + along * 0.24, hand - along * 0.04]}
 	velocity = Vector3.ZERO
 	_spin_yaw = atan2(n.x, n.z)
+	model.rotation.y = _spin_yaw
 	_set_state(State.VAULT)
 	_travel("air")
 
@@ -512,11 +627,23 @@ func _vault(_delta: float) -> void:
 	var ctrl := b * 2.0 - (a + c) * 0.5
 	var p := a.lerp(ctrl, t).lerp(ctrl.lerp(c, t), t)
 	global_position = p
-	# the spin: a full turn around the vertical axis while going over
-	var e := t * t * (3.0 - 2.0 * t)
-	model.rotation.y = _spin_yaw + TAU * e
+	# tip sideways onto the hands (head to the right, legs swing over on the left), about the hips
+	var over := sin(PI * smoothstep(0.05, 0.9, t))
+	var roll := -0.55 * over
+	model.rotation = Vector3(-0.25 * over, _spin_yaw, roll)
+	model.position = Vector3(0, 1.0, 0) - Basis.from_euler(Vector3(-0.25 * over, 0.0, roll)) * Vector3(0, 1.0, 0)
+	model.position = Basis(Vector3.UP, _spin_yaw) * model.position
+	if _legs:
+		_legs.amount = over
+		_legs.mirror = false
+		_legs.together = 1.0
+		_legs.thigh = Vector3(-0.75, 0.05, -0.65)
+		_legs.shin = Vector3(-0.85, -0.25, -0.3)
 	if t >= 1.0:
-		model.rotation.y = _spin_yaw
+		model.rotation = Vector3(0, _spin_yaw, 0)
+		model.position = Vector3.ZERO
+		if _legs:
+			_legs.amount = 0.0
 		var dir: Vector3 = (c - a)
 		dir.y = 0.0
 		dir = dir.normalized()
@@ -789,11 +916,19 @@ func _swim(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
 	var surface_y := water_level - float_depth
 	if not diving:
 		# climb out onto a quay / jetty edge
-		if (jump_pressed or move_input.y > 0.5) and wish.length() > 0.3:
-			var ledge := probe_ledge(wish, 0.5, float_depth + 2.4)
-			if not ledge.is_empty() and ledge.room and ledge.y > water_level - 0.2:
-				_start_climb_up(ledge)
-				return
+		if (jump_pressed or move_input.y > 0.5) and (wish.length() > 0.3 or jump_pressed):
+			var dir := wish if wish.length() > 0.3 else _facing()
+			# low edges (quays, a boat's side): pull straight out; Space also kicks up out of the
+			# water to grab higher ones (jetty decks) and hang from them
+			var hi := float_depth + (3.3 if jump_pressed else 2.4)
+			var ledge := probe_ledge(dir, 0.5, hi)
+			if not ledge.is_empty() and ledge.y > water_level - 0.2:
+				if ledge.y - water_level < 1.1 and ledge.room:
+					_start_climb_up(ledge)
+					return
+				if jump_pressed:
+					_start_hang(ledge)
+					return
 		if crouch_pressed and water_level - _floor_height() > 2.0:
 			_set_state(State.DIVE)
 			_travel("swim")
@@ -851,7 +986,9 @@ func _update_oxygen(delta: float) -> void:
 			stats.damage(drown_damage * delta, "drown")
 	else:
 		oxygen = minf(max_oxygen, oxygen + delta * 4.0)
-	if state not in [State.DIVE, State.SWIM, State.DEAD, State.BAIL, State.ENTER_VEHICLE, State.DRIVE, State.EXIT_VEHICLE]:
+	# level the body again out of the water (not mid high dive or mid vault, which pitch it)
+	if state not in [State.DIVE, State.SWIM, State.DEAD, State.BAIL, State.ENTER_VEHICLE, State.DRIVE, State.EXIT_VEHICLE, State.VAULT] \
+			and _dive <= 0.0:
 		model.rotation.x = 0.0
 
 
@@ -983,6 +1120,9 @@ func _setup_kick() -> void:
 	_kick = KickLeg.new()
 	_kick.name = "KickLeg"
 	skel.add_child(_kick)
+	_legs = LegPose.new()
+	_legs.name = "LegPose"
+	skel.add_child(_legs)
 
 
 # ----------------------------------------------------------------- vehicles --
@@ -1260,16 +1400,24 @@ func _bail_out() -> void:
 	_move = {"dir": dir, "spin": 0.0}
 	_set_body_height(crouch_height)
 	_set_state(State.BAIL)
-	_travel("roll")
-	if _anim_tree:
-		var roll_len: float = _anim_tree.get_meta("roll_len", roll_time)
-		_anim_tree.set("parameters/roll/speed/scale", roll_len / 0.6)
 	vehicle_exited.emit(v)
+	if _ragdoll and spd > 9.0:
+		# fast: thrown out limp, tumbling along the ground (GTA)
+		_begin_ragdoll(velocity, side * 40.0)
+		_set_state(State.BAIL)
+	else:
+		_travel("roll")
+		if _anim_tree:
+			var roll_len: float = _anim_tree.get_meta("roll_len", roll_time)
+			_anim_tree.set("parameters/roll/speed/scale", roll_len / 0.6)
 	stats.damage(maxf(0.0, spd - 6.0) * bail_damage_per_ms, "fall")
 
 
 ## Tumbling along the ground after bailing out, until slow enough to get up.
 func _bail(delta: float) -> void:
+	if _ragdoll and _ragdoll.active:
+		_ragdoll_update(delta)
+		return
 	var on := is_on_floor()
 	velocity.y = maxf(velocity.y - _gravity * fall_gravity_scale * delta, -max_fall_speed)
 	var h := Vector3(velocity.x, 0, velocity.z)
@@ -1330,19 +1478,30 @@ func in_vehicle() -> bool:
 func _on_died() -> void:
 	if vehicle:
 		_leave_vehicle_now(true)
+	var was_limp := _ragdoll != null and _ragdoll.active
+	var vel := velocity
 	_set_state(State.DEAD)
 	_move = {"fall": 0.0}
 	crouching = false
 	velocity.x = 0.0
 	velocity.z = 0.0
-	if _anim_tree:
+	if _ragdoll and not _in_water(swim_depth):
+		# GTA: the body crumples (a limp ragdoll), already limp ones just stay down
+		if not was_limp:
+			_begin_ragdoll(vel * 0.5, -_facing() * 25.0)
+	elif _anim_tree:
 		_travel("hit")
 	if camera_rig:
 		camera_rig.set_death_cam(true)
 
 
-## Hit reaction, then the body tips over backwards and lies there until main respawns us.
+## Hit reaction, then the body tips over backwards and lies there until main respawns us
+## (or, on land, a limp ragdoll that the player body follows).
 func _dead(delta: float) -> void:
+	if _ragdoll and _ragdoll.active:
+		_ragdoll.tick(delta)
+		_follow_ragdoll()
+		return
 	if not _in_water(swim_depth):
 		velocity.y = maxf(velocity.y - _gravity * fall_gravity_scale * delta, -max_fall_speed)
 	else:
@@ -1360,6 +1519,7 @@ func _dead(delta: float) -> void:
 ## After WASTED: stand up again at pos with full health.
 func respawn(pos: Vector3, yaw := 0.0) -> void:
 	stats.revive()
+	_end_ragdoll()
 	if camera_rig:
 		camera_rig.set_death_cam(false)
 	oxygen = max_oxygen
@@ -1377,6 +1537,7 @@ func respawn(pos: Vector3, yaw := 0.0) -> void:
 func teleport(pos: Vector3, yaw := 0.0) -> void:
 	if vehicle:
 		_leave_vehicle_now(false)
+	_end_ragdoll()
 	global_position = pos
 	velocity = Vector3.ZERO
 	model.rotation = Vector3(0, yaw, 0)
@@ -1386,6 +1547,93 @@ func teleport(pos: Vector3, yaw := 0.0) -> void:
 	if camera_rig:
 		camera_rig.snap_behind(yaw)
 	reset_physics_interpolation()
+
+
+# ------------------------------------------------------------------ ragdoll --
+
+## Go limp: tall falls, fast bail-outs, death; later car hits and punches thrown hard
+## enough. `velocity` is the body's speed, `impulse` an extra push (world, N·s).
+func start_ragdoll(vel: Vector3, impulse := Vector3.ZERO, point := Vector3.INF) -> void:
+	if _ragdoll == null or state in [State.DEAD, State.DRIVE, State.ENTER_VEHICLE, State.EXIT_VEHICLE]:
+		return
+	_begin_ragdoll(vel, impulse, point)
+	_set_state(State.RAGDOLL)
+
+
+func _begin_ragdoll(vel: Vector3, impulse := Vector3.ZERO, point := Vector3.INF) -> void:
+	if _arms:
+		_arms.amount = 0.0
+	if _kick:
+		_kick.amount = 0.0
+	model.position = Vector3.ZERO
+	_ragdoll.start(vel, impulse, point)
+	_move = {"rise": -1.0}
+	velocity = Vector3.ZERO
+	_shape_node.disabled = true
+
+
+## Lying there until the body stops, then getting up: the capsule goes to where the hips
+## lie, the animation crouches and the ragdoll fades out into it, then stand.
+func _ragdoll_update(delta: float) -> void:
+	_ragdoll.tick(delta)
+	var rise: float = _move.get("rise", -1.0)
+	if rise < 0.0:
+		_follow_ragdoll()
+		if _in_water(swim_depth + 0.3):
+			_end_ragdoll()
+			_start_water_exit()
+			return
+		if _ragdoll.settled() and _ragdoll.time() > 1.2 and state != State.DEAD:
+			# face so that getting up looks right: towards the feet when on the back
+			var hips := _ragdoll.hips()
+			var head: Vector3 = _ragdoll.bodies[3].global_position if _ragdoll.bodies.size() > 3 else hips + _facing()
+			var d := (hips - head) if _ragdoll.face_up() else (head - hips)
+			d.y = 0.0
+			if d.length() > 0.05:
+				model.global_rotation.y = atan2(-d.x, -d.z)
+			_move.rise = 0.0
+			crouching = true
+			_set_body_height(crouch_height)
+			_shape_node.disabled = false
+			_travel("crouch")
+		return
+	rise += delta
+	_move.rise = rise
+	_ragdoll.sim.influence = 1.0 - smoothstep(0.0, get_up_time * 0.7, rise)
+	if rise >= get_up_time:
+		_end_ragdoll()
+		crouching = not _can_stand()
+		_set_body_height(crouch_height if crouching else stand_height)
+		_set_state(State.GROUND)
+		_travel("crouch" if crouching else "move")
+
+
+## The (invisible) capsule follows the hips on the ground, so the camera and the HUD follow.
+func _follow_ragdoll() -> void:
+	var hips := _ragdoll.hips()
+	var space := get_world_3d().direct_space_state
+	var down := _ray(space, hips + Vector3.UP * 0.5, hips + Vector3.DOWN * 3.0)
+	var feet := (down.position as Vector3) if not down.is_empty() else hips + Vector3.DOWN * 0.2
+	# keep the skeleton (child of the body) from moving the simulated bones: they live in
+	# world space, so moving the body only moves where the pose is read from
+	global_position = Vector3(hips.x, feet.y, hips.z)
+
+
+func _end_ragdoll() -> void:
+	if _ragdoll and _ragdoll.active:
+		_ragdoll.stop()
+	if _shape_node and state != State.DEAD:
+		_shape_node.disabled = false
+
+
+func is_ragdoll() -> bool:
+	return _ragdoll != null and _ragdoll.active
+
+
+## "classic" (the mannequin as it ships) or "colours" (every body part its own colour, grey
+## joints). See CharacterSkin.
+func set_skin(skin: String) -> void:
+	CharacterSkin.apply(model, skin)
 
 
 func horizontal_speed() -> float:
@@ -1507,17 +1755,19 @@ func _setup_animation() -> void:
 	_connect(sm, "jump_start", "air", 0.2, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO,
 		AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END)
 	for from in ["air", "jump_start"]:
-		_connect(sm, from, "land", 0.08)
-		_connect(sm, from, "move", 0.2)
-	var land_exit := _connect(sm, "land", "move", 0.3, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
+		_connect(sm, from, "land", 0.1)
+		_connect(sm, from, "move", 0.28)
+	var land_exit := _connect(sm, "land", "move", 0.35, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
 	land_exit.advance_expression = "land_can_exit"
-	# the new states connect to everything
+	# the new states connect to everything; longer blends between the calm ones (no snapping),
+	# short ones into the quick moves (a punch has to start now)
 	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder", "hit", "fight", "jab", "cross",
 		"drive", "sit_in", "sit_out", "interact"]
+	var quick := ["jab", "cross", "roll", "hit", "jump_start"]
 	for a in all:
 		for b in all:
 			if a != b and not sm.has_transition(a, b):
-				_connect(sm, a, b, 0.15)
+				_connect(sm, a, b, 0.12 if b in quick else 0.3)
 
 	_anim_tree = AnimationTree.new()
 	_anim_tree.name = "AnimationTree"
@@ -1624,7 +1874,7 @@ func _update_animation(delta: float) -> void:
 			_anim_tree.set("parameters/ladder/speed/scale", absf(_move.get("climb", 0.0)) / ladder_speed * 1.4)
 	if current == "land":
 		_land_time += delta
-		land_can_exit = _land_time > 0.45 or move_input.length() > 0.1
+		land_can_exit = _land_time > 0.3 or move_input.length() > 0.1
 	# arms up for ledges and ladders; hand-over-hand while shimmying
 	if _arms:
 		_arms.shimmy_dir = _move.get("dir", 0.0) if state == State.HANG else 0.0
@@ -1639,10 +1889,23 @@ func _update_animation(delta: float) -> void:
 		if state == State.LADDER:
 			_arms.phase += _move.get("climb", 0.0) * delta * 3.0
 		_arms.target_world = (Vector3.UP * 1.0 + _facing() * 0.25).normalized()
-		# on a quad or a bike: each hand on its own grip (two-bone IK), not together in the middle
-		_arms.use_grips = on_bars
+		# hands on fixed points (two-bone IK): the grips of a quad or a bike, the wall top in a
+		# vault, together above the head in a dive
+		var grips := []
 		if on_bars:
-			_arms.grips = vehicle.grips()
+			grips = vehicle.grips()
+		elif state == State.VAULT:
+			grips = _move.get("grips", [])
+			var t := clampf(_t / vault_time, 0.0, 1.0)
+			_arms.amount = smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.55, 0.85, t))
+		elif _dive > 0.02 and state == State.AIR:
+			var tip := model.global_transform * Vector3(0, 2.3, -0.1)
+			var side := model.global_basis.x * 0.03
+			grips = [tip - side, tip + side]
+			_arms.amount = _dive
+		_arms.use_grips = not grips.is_empty()
+		if _arms.use_grips:
+			_arms.grips = grips
 		_arms.spread = 0.06
 
 

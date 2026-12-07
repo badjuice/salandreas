@@ -13,6 +13,38 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.13.0] - 2026-12-07
+
+### Added
+- Ragdoll (11 capsule bodies with cone and hinge joints): a fall from about 6 m or more drops
+  the player in a heap, bailing out of a vehicle above 9 m/s throws them out limp, and death
+  on land crumples the body. Once it stops, the player turns the right way, crouches out of
+  the ragdoll pose and stands up.
+- High dive: falling from more than 3 m towards deep water, the body tips head first, arms
+  straight with the hands together, legs together, and goes in under the surface.
+- Coloured skin: every body part in its own colour (red, blue, green, yellow, orange, purple)
+  with grey joints. Dev menu → Player → Skin; remembered between runs.
+- Stairs: steps up to 36 cm are walked up one at a time. The body steps up and the model eases
+  after it, so each step reads. The gym has a stairs exhibit (18, 27, 36 and 45 cm risers).
+- From the water: Space jumps up and grabs ledges up to about 1.9 m above the surface (the
+  quay, jetty decks) and hangs from them; low edges (a boat's side) are pulled out onto
+  straight away.
+
+### Changed
+- Vault: a speed vault instead of the spin. Both hands go down on the wall top, the body
+  tips onto them and both legs swing over together to one side.
+- Smoother animation: longer crossfades between calm states (0.3 s), short ones into quick
+  moves (punches, rolls).
+- A normal hard landing recovers sooner (the landing clip plays faster and can be left after
+  0.3 s).
+
+### Fixed
+- The ground in front of the quay wall ramped up out of the water (the heightmap's 2 m cells
+  straddled the edge), so a swimmer could never reach the wall. The ground now drops to the
+  port floor under the apron, which has its own collision.
+- A high dive kept the body upright: the oxygen update levelled the model every frame out of
+  the water.
+
 ## [0.12.0] - 2026-12-07
 
 ### Added

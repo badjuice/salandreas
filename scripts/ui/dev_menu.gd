@@ -5,7 +5,8 @@ extends CanvasLayer
 ##   Graphics: sun, shadows, ambient, fog, render distance, detail distance, render scale,
 ##             anti-aliasing, glow, occlusion culling, vsync, fps cap, debug draw modes
 ##   Layers:   show/hide each part of the world (terrain, buildings, vegetation, sea life...)
-##   Player:   speeds, jump, gravity, camera field of view and mouse sensitivity
+##   Player:   skin (classic or coloured parts), speeds, jump, gravity, camera field of view
+##             and mouse sensitivity
 ##   Cheats:   teleports (town, gym, zoo, museum, summit, port, bridge), noclip, infinite
 ##             air, time scale, HUD values (money, wanted stars, health, armour, god mode, kill)
 ##   Stats:    fps, frame/process/physics time, draw calls, objects, triangles, video memory
@@ -318,6 +319,9 @@ func _layers_tab(t: VBoxContainer) -> void:
 
 
 func _player_tab(t: VBoxContainer) -> void:
+	_header(t, "Look")
+	_option(t, "Skin", ["Classic", "Colours (parts in colour, grey joints)"], 0,
+		func(i: int) -> void: player.set_skin("colours" if i == 1 else "classic"), "skin")
 	_header(t, "Movement (not saved; edit player.gd to keep)")
 	for spec in [["Walk speed", "walk_speed", 0.5, 5.0], ["Jog speed", "jog_speed", 2.0, 14.0],
 			["Sprint speed", "sprint_speed", 4.0, 20.0], ["Crouch speed", "crouch_speed", 0.5, 5.0],

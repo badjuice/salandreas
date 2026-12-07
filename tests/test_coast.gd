@@ -68,6 +68,30 @@ func _run() -> void:
 	_check(player.state == Player.State.SWIM and player.global_position.y > map.sea_level - player.float_depth - 0.3,
 		"running off the quay lands in the sea, swimming (y=%.2f, state %s)" % [player.global_position.y, Player.State.keys()[player.state]])
 
+	# 4. from the water: swim back to the quay, Space jumps up and grabs the edge (2 m above
+	# the water), W climbs onto it
+	player.move_input = Vector2.ZERO
+	await _frames(30)
+	var b2 := player.camera_rig.yaw_basis()
+	var back := Vector3(-N.x, 0, -N.y)
+	player.move_input = Vector2(back.dot(b2.x), back.dot(-b2.z))
+	for i in 600:
+		await physics_frame
+		var at2 := Vector2(player.global_position.x, player.global_position.z)
+		if (at2 - map.port.quay_mid).dot(N) < 0.55:
+			break
+	player.jump_input = true
+	await _frames(3)
+	player.jump_input = false
+	await _frames(10)
+	_check(player.state in [Player.State.HANG, Player.State.CLIMB_UP], "Space in the water by the quay: grabs the edge (state %s)" % Player.State.keys()[player.state])
+	player.move_input = Vector2(0, 1)
+	await _frames(90)
+	player.move_input = Vector2.ZERO
+	await _frames(20)
+	_check(player.global_position.y > H - 0.3 and player.state == Player.State.GROUND,
+		"climbs out of the water onto the quay (y=%.2f, quay %.2f)" % [player.global_position.y, H])
+
 	# 4. location names
 	var info: LocationInfo = main.find_children("LocationInfo", "LocationInfo", true, false)[0]
 	var ring_pt: Vector2 = map.coast_loop[map.coast_loop.size() / 3].pos

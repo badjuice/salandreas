@@ -1,67 +1,31 @@
 {
  "districts": [
   {
-   "name": "Murdeira",
+   "name": "Zona Industrial",
    "real": true,
    "centroid": [
-    -601.5,
-    384.4
+    529.4,
+    267.0
    ],
-   "area": 109572
+   "area": 79176
   },
   {
    "name": "Pedra de Lume",
    "real": true,
    "centroid": [
-    795.9,
-    157.8
+    588.6,
+    -349.5
    ],
-   "area": 112676
+   "area": 100828
   },
   {
-   "name": "Alta Santa Cruz",
+   "name": "Fontona",
    "real": true,
    "centroid": [
-    -365.0,
-    -248.5
+    354.0,
+    125.3
    ],
-   "area": 105548
-  },
-  {
-   "name": "Monte Curral",
-   "real": true,
-   "centroid": [
-    -55.0,
-    -252.0
-   ],
-   "area": 105740
-  },
-  {
-   "name": "Chã Matia",
-   "real": true,
-   "centroid": [
-    509.6,
-    -343.8
-   ],
-   "area": 100032
-  },
-  {
-   "name": "Hortelã de Cima",
-   "real": true,
-   "centroid": [
-    179.5,
-    -342.1
-   ],
-   "area": 98804
-  },
-  {
-   "name": "Bairro Novo II",
-   "real": true,
-   "centroid": [
-    557.4,
-    -76.6
-   ],
-   "area": 89928
+   "area": 71364
   },
   {
    "name": "Alto Santa Cruz",
@@ -73,94 +37,130 @@
    "area": 113756
   },
   {
-   "name": "Ponta Preta",
+   "name": "Murdeira",
    "real": true,
    "centroid": [
-    3.3,
-    454.2
+    -706.3,
+    288.9
    ],
-   "area": 117448
-  },
-  {
-   "name": "Alto São João",
-   "real": true,
-   "centroid": [
-    357.7,
-    348.4
-   ],
-   "area": 90292
-  },
-  {
-   "name": "Bairro Novo I",
-   "real": true,
-   "centroid": [
-    -3.6,
-    172.6
-   ],
-   "area": 79024
-  },
-  {
-   "name": "Bairro Novo I & II",
-   "real": true,
-   "centroid": [
-    -308.5,
-    290.0
-   ],
-   "area": 81140
-  },
-  {
-   "name": "Fontona",
-   "real": true,
-   "centroid": [
-    416.9,
-    157.6
-   ],
-   "area": 82568
-  },
-  {
-   "name": "Terra Boa",
-   "real": true,
-   "centroid": [
-    -712.4,
-    -61.7
-   ],
-   "area": 94704
+   "area": 103516
   },
   {
    "name": "Preguiça",
    "real": true,
    "centroid": [
-    -235.1,
-    11.5
+    63.3,
+    -95.9
    ],
-   "area": 86248
+   "area": 76156
   },
   {
-   "name": "Chã de Fraqueza",
+   "name": "Chã Matia",
    "real": true,
    "centroid": [
-    788.1,
-    -195.6
+    73.9,
+    163.8
    ],
-   "area": 85336
+   "area": 90860
   },
   {
-   "name": "Zona Industrial",
+   "name": "Terra Boa",
    "real": true,
    "centroid": [
-    186.3,
-    7.6
+    -719.0,
+    -59.7
    ],
-   "area": 81636
+   "area": 93236
+  },
+  {
+   "name": "Monte Curral",
+   "real": true,
+   "centroid": [
+    -131.4,
+    -195.0
+   ],
+   "area": 107016
+  },
+  {
+   "name": "Bairro Novo I & II",
+   "real": true,
+   "centroid": [
+    -455.1,
+    375.1
+   ],
+   "area": 77584
+  },
+  {
+   "name": "Bairro Novo I",
+   "real": true,
+   "centroid": [
+    -183.0,
+    348.3
+   ],
+   "area": 95456
+  },
+  {
+   "name": "Bairro Novo II",
+   "real": true,
+   "centroid": [
+    464.6,
+    -97.3
+   ],
+   "area": 88720
   },
   {
    "name": "África 70",
    "real": true,
    "centroid": [
-    -625.2,
-    143.9
+    -391.8,
+    78.8
    ],
-   "area": 79988
+   "area": 100096
+  },
+  {
+   "name": "Alto São João",
+   "real": true,
+   "centroid": [
+    809.6,
+    142.7
+   ],
+   "area": 102864
+  },
+  {
+   "name": "Hortelã de Cima",
+   "real": true,
+   "centroid": [
+    194.3,
+    -345.2
+   ],
+   "area": 107832
+  },
+  {
+   "name": "Alta Santa Cruz",
+   "real": true,
+   "centroid": [
+    -360.5,
+    -252.8
+   ],
+   "area": 103572
+  },
+  {
+   "name": "Ponta Preta",
+   "real": true,
+   "centroid": [
+    166.1,
+    430.7
+   ],
+   "area": 118812
+  },
+  {
+   "name": "Chã de Fraqueza",
+   "real": true,
+   "centroid": [
+    777.7,
+    -149.7
+   ],
+   "area": 83276
   }
  ],
  "spots": [

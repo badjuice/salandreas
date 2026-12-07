@@ -43,6 +43,7 @@ PORT_HALF = 32.0               # port length along the coast = 2 * PORT_HALF
 PORT_BLEND = 14.0
 PORT_APRON = 18.0              # boat yard / quay depth from the road edge
 PORT_DEPTH = 2.8               # water depth at the quay
+PORT_CUT = 3.0                 # the ground drops to the port floor this far behind the quay edge
 BUILDING_MAX_CHANGE = 1.5      # remove buildings whose ground moved more than this (m)
 SEED = 20261203
 
@@ -347,9 +348,13 @@ def apply(hm_in, meta, buildings, roads, trees, landmarks, green, sidewalk_width
     beach = BEACH_TOP + (sea - 0.3 - BEACH_TOP) * np.clip((v - Ee) / We, 0, 1) ** 1.15
     bed = sea - 0.3 - np.minimum((v - Ee - We) * 0.12, SEA_BED_DEPTH - 0.3)
     normal = np.where(v <= Ee, emb, np.where(v <= Ee + We, beach, bed))
-    port = np.where(v <= PORT_APRON, He, np.where(v <= PORT_APRON + 1.0,
-                    He + (sea - PORT_DEPTH - He) * (v - PORT_APRON),
-                    sea - PORT_DEPTH - np.minimum((v - PORT_APRON - 1.0) * 0.08, SEA_BED_DEPTH - PORT_DEPTH)))
+    # the ground drops to the port floor already under the last metres of the apron: the
+    # heightmap's 2 m cells would otherwise ramp up out of the water in front of the quay wall
+    # (a 68° slope a swimmer bumps into), hidden under the apron's own deck instead
+    cut = PORT_APRON - PORT_CUT
+    port = np.where(v <= cut, He, np.where(v <= cut + 1.0,
+                    He + (sea - PORT_DEPTH - He) * (v - cut),
+                    sea - PORT_DEPTH - np.minimum(np.maximum(v - PORT_APRON - 1.0, 0.0) * 0.08, SEA_BED_DEPTH - PORT_DEPTH)))
     prof = normal * (1 - Pp[s]) + port * Pp[s]
     hn[s] = np.where(v <= 0, He, prof)
     hm[:, :] = hn.reshape(rows, cols).astype(np.float32)

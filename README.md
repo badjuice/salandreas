@@ -13,12 +13,13 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Mouse | Look around |
 | Shift (hold) | Sprint |
 | Alt (hold) | Walk |
-| Space | Jump (hold for a full jump, tap for a hop). At a low wall: spinning vault (thin walls) or climb onto it (thick ones) |
+| Space | Jump (hold for a full jump, tap for a hop). At a low wall: speed vault, hands on top (thin walls) or climb onto it (thick ones). Steps up to 36 cm are just walked up |
 | C / Ctrl | Crouch (toggle). While running: roll |
 | Q | Roll |
 | Jump at a wall | Under 2.5 m: climb straight up. Up to about 3.5 m: grab the ledge and hang; A/D shimmy, W or Space climb up, S or C let go, S+Space kick off |
 | Walk into a ladder | Climb it (W/S), Space jumps off |
-| In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air (then health drains) |
+| In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air (then health drains). At a quay or a boat: Space jumps up and grabs the edge |
+| Fall towards deep water | High dive, head first. A fall of about 6 m onto anything else: ragdoll, then get up |
 | Right mouse (hold) | Fighting stance with fists: face the camera, strafe |
 | Left mouse (in stance) | Punch: jab and cross in turn |
 | F (in stance) | Kick |
@@ -208,11 +209,14 @@ best graphics settings for a machine and to see what costs what:
 
 ## Player, camera, minimap
 
-- `scripts/player/player.gd`: movement, jumping, crouch, roll, spinning vault, ledge hang and
-  shimmy, climbing up, ladders, swimming and diving (a small state machine), and the animation
-  state machine (built in code from the Quaternius animation library). The library has no
-  climbing clips, so `scripts/player/arm_reach.gd` (a SkeletonModifier3D) raises the arms for
-  ledges and ladders. `WeaponHolder` on the right hand. Speeds and jump feel are
+- `scripts/player/player.gd`: movement, jumping, crouch, roll, stepping up stairs, speed vault,
+  ledge hang and shimmy, climbing up, ladders, swimming, diving and high dives, ragdoll falls
+  (a small state machine), and the animation state machine (built in code from the Quaternius
+  animation library). The library has no climbing, vault or dive clips, so SkeletonModifier3Ds
+  pose on top of it: `arm_reach.gd` (arms up for ledges and ladders; two-bone IK for hands on
+  fixed points: handlebars, a wall top, together over the head), `leg_pose.gd` (legs tucked
+  over a wall, straight in a dive) and `kick_leg.gd`. `scripts/characters/ragdoll.gd` builds
+  the ragdoll at runtime, `character_skin.gd` colours the mannequin per body part. `WeaponHolder` on the right hand. Speeds and jump feel are
   exported, so you can tune them in the inspector on `scenes/player/player.tscn`.
   `input_enabled` / `use_device_input` let vehicles, cutscenes or AI take over later.
 - `scripts/player/camera_rig.gd`: SpringArm orbit camera, with a wider field of view when sprinting.
