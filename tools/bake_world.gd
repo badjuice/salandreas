@@ -211,6 +211,7 @@ func _materials(map: MapData) -> Dictionary:
 			["crate", Color(0.62, 0.45, 0.25)], ["barrel", Color(0.15, 0.35, 0.65)],
 			["boat_inside", Color(0.93, 0.92, 0.88)], ["motor", Color(0.15, 0.15, 0.17)]]:
 		m[spec[0]] = _save(_color_mat(spec[1]), "port_" + spec[0])
+	m.crate = _save(_tex_mat(GRID + "crate.png", Color.WHITE, 1.0, true), "port_crate")
 	# vegetation
 	m.palm_trunk = _save(_color_mat(Color(0.52, 0.42, 0.30)), "palm_trunk")
 	var frond := _color_mat(Color(0.30, 0.50, 0.18))
@@ -256,8 +257,8 @@ func _materials(map: MapData) -> Dictionary:
 			["model_road", Color(0.25, 0.25, 0.27)], ["dev_yellow", Color(0.95, 0.82, 0.15)],
 			["dev_purple", Color(0.55, 0.3, 0.75)], ["dev_white", Color(0.95, 0.95, 0.95)]]:
 		m[spec[0]] = _save(_color_mat(spec[1]), spec[0])
-	var grid := ShaderMaterial.new()
-	grid.shader = load("res://shaders/grid_floor.gdshader")
+	# blockout floor (2 m tiles with 1 m lines, so the gym stays measurable)
+	var grid := _tex_mat(GRID + "floor_orange.png", Color.WHITE, 0.5, true)
 	m.dev_grid = _save(grid, "dev_grid")
 	var ghost := _color_mat(Color(0.3, 0.7, 1.0, 0.35))
 	ghost.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

@@ -13,6 +13,17 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.15.1] - 2026-12-07
+
+### Changed
+- The texture pack looks much more like the level-blockout reference: stronger colours (teal,
+  mint, orange, terracotta, lavender...), a soft vertical gradient, a fine sub-grid with dots at
+  the crossings, a thick dark tile edge with a solid square at every corner and mid-edge, a
+  slanted size label, a framed window; the plinth bands are the lighter/darker tone of the wall
+  (mint under teal).
+- The gym, zoo and museum floors are orange blockout tiles (2 m, with 1 m lines, so the gym
+  stays measurable) instead of the grey grid; port crates use a blockout crate texture.
+
 ## [0.15.0] - 2026-12-07
 
 ### Added

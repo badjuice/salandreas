@@ -23,16 +23,16 @@ SEED = 1505
 
 # name: wall colour (the band along the bottom is derived from it)
 PALETTES = {
-    "teal": (92, 158, 140),
-    "mint": (150, 204, 168),
-    "orange": (236, 158, 52),
-    "terracotta": (200, 108, 78),
-    "sand": (220, 192, 140),
-    "cream": (236, 224, 192),
-    "lavender": (150, 148, 206),
-    "sky": (140, 184, 214),
-    "ochre": (206, 162, 72),
-    "rose": (214, 150, 150),
+    "teal": (58, 148, 136),
+    "mint": (138, 212, 172),
+    "orange": (242, 166, 40),
+    "terracotta": (206, 98, 72),
+    "sand": (222, 178, 118),
+    "cream": (232, 222, 196),
+    "lavender": (128, 128, 204),
+    "sky": (112, 176, 216),
+    "ochre": (214, 150, 52),
+    "rose": (218, 128, 120),
 }
 LINE = (22, 22, 24)
 
@@ -75,35 +75,71 @@ def _grain(arr, rng, amount):
     return np.clip(arr + noise, 0, 255)
 
 
-def wall(name, base, rng, size=512):
-    img = Image.new("RGB", (size, size), base)
-    # sub-grid: thin lines in a slightly darker shade, 4 per tile side (75 cm)
-    _grid(img, 4, _shade(base, 0.82), 2)
-    # main grid: the tile edge (one storey, 3 m) thick and dark, + marks at the corners
-    _grid(img, 1, LINE, 7, cross=26, cross_w=7)
+def _nodes(img, cells, half, color):
+    """Solid squares on every crossing of a `cells` grid (wrapping at the edges)."""
     d = ImageDraw.Draw(img)
-    # window: dark glass in a light frame, upper middle of the storey, with a sill
-    wx0, wx1 = int(size * 0.34), int(size * 0.66)
-    wy0, wy1 = int(size * 0.22), int(size * 0.62)
-    d.rectangle([wx0 - 10, wy0 - 10, wx1 + 10, wy1 + 10], fill=_shade(base, 1.18))
-    d.rectangle([wx0, wy0, wx1, wy1], fill=(46, 62, 74))
-    d.rectangle([(wx0 + wx1) // 2 - 3, wy0, (wx0 + wx1) // 2 + 3, wy1], fill=_shade(base, 1.18))
-    d.rectangle([wx0, (wy0 + wy1) // 2 - 3, wx1, (wy0 + wy1) // 2 + 3], fill=_shade(base, 1.18))
-    d.rectangle([wx0 - 18, wy1 + 10, wx1 + 18, wy1 + 20], fill=_shade(base, 0.7))
-    # sky reflection on the glass
-    d.polygon([(wx0 + 6, wy0 + 6), (wx0 + 40, wy0 + 6), (wx0 + 6, wy0 + 60)], fill=(78, 98, 112))
-    # size label, as blockout textures have
-    d.text((18, size - 44), "300", fill=LINE, font=_font(26))
-    arr = _grain(np.asarray(img, np.float32), rng, 3.0)
+    n = img.size[0]
+    step = n / cells
+    for i in range(cells + 1):
+        for j in range(cells + 1):
+            x, y = round(i * step), round(j * step)
+            for ox in (-n, 0, n):
+                for oy in (-n, 0, n):
+                    d.rectangle([x + ox - half, y + oy - half, x + ox + half, y + oy + half], fill=color)
+
+
+def _blockout(base, size, sub=4, label="256", window=False):
+    """The level-blockout tile: flat colour with a soft vertical gradient, a fine sub-grid
+    with dots at its crossings, the tile edge in a dark line with a solid square at each
+    corner, and a size label in the corner."""
+    img = Image.new("RGB", (size, size), base)
+    arr = np.asarray(img, np.float32)
+    grad = np.linspace(0.93, 1.06, size)[:, None, None]     # lighter towards the bottom
+    img = Image.fromarray(np.clip(arr * grad, 0, 255).astype(np.uint8))
+    _grid(img, sub, _shade(base, 0.72), 2)
+    _nodes(img, sub, 4, _shade(base, 0.45))
+    _grid(img, 1, LINE, 5)
+    _nodes(img, 1, 17, LINE)
+    # mid-edge marks, as on the big blockout squares
+    d = ImageDraw.Draw(img)
+    for t in (size // 2,):
+        for q in (0, size):
+            d.rectangle([t - 8, q - 8, t + 8, q + 8], fill=LINE)
+            d.rectangle([q - 8, t - 8, q + 8, t + 8], fill=LINE)
+    if window:
+        wx0, wx1 = int(size * 0.36), int(size * 0.64)
+        wy0, wy1 = int(size * 0.24), int(size * 0.6)
+        d.rectangle([wx0 - 8, wy0 - 8, wx1 + 8, wy1 + 8], fill=LINE)
+        d.rectangle([wx0, wy0, wx1, wy1], fill=(40, 56, 70))
+        d.rectangle([(wx0 + wx1) // 2 - 3, wy0, (wx0 + wx1) // 2 + 3, wy1], fill=LINE)
+        d.polygon([(wx0 + 5, wy0 + 5), (wx0 + 38, wy0 + 5), (wx0 + 5, wy0 + 56)], fill=(70, 92, 108))
+    # the size label, slanted like the blockout numbers
+    lab = Image.new("L", (160, 60), 0)
+    ImageDraw.Draw(lab).text((6, 4), label, fill=255, font=_font(40))
+    lab = lab.transform(lab.size, Image.AFFINE, (1, 0.35, -10, 0, 1, 0))
+    img.paste(Image.new("RGB", lab.size, LINE), (int(size * 0.62), int(size * 0.84)), lab)
+    return img
+
+
+def wall(name, base, rng, size=512):
+    img = _blockout(base, size, window=True)
+    arr = _grain(np.asarray(img, np.float32), rng, 2.0)
     Image.fromarray(arr.astype(np.uint8)).save(OUT / f"wall_{name}.png")
-    # band: same grid, the colour pushed lighter for dark walls and darker for light ones
+    # band: the lighter (or, for light walls, darker) strip along the bottom of the walls
     lum = sum(base) / 3
-    band = _shade(base, 1.22 if lum < 150 else 0.78)
-    img = Image.new("RGB", (size, size), band)
-    _grid(img, 4, _shade(band, 0.85), 2)
-    _grid(img, 1, LINE, 7, cross=26, cross_w=7)
-    arr = _grain(np.asarray(img, np.float32), rng, 3.0)
+    band = _shade(base, 1.32 if lum < 150 else 0.8)
+    if name == "teal":
+        band = PALETTES["mint"]
+    img = _blockout(band, size, label="")
+    arr = _grain(np.asarray(img, np.float32), rng, 2.0)
     Image.fromarray(arr.astype(np.uint8)).save(OUT / f"band_{name}.png")
+
+
+def floor(name, base, rng, size=512):
+    """Blockout floor (orange, terracotta...): big squares only, no sub-grid dots."""
+    img = _blockout(base, size, sub=2, label="200")      # 2 m tile, 1 m lines (dev floors are metric)
+    arr = _grain(np.asarray(img, np.float32), rng, 2.0)
+    Image.fromarray(arr.astype(np.uint8)).save(OUT / f"floor_{name}.png")
 
 
 def roof(rng, size=512):
@@ -222,6 +258,10 @@ def main():
     for name, c in PALETTES.items():
         wall(name, c, rng)
     roof(rng)
+    for name in ("orange", "terracotta", "sand"):
+        floor(name, PALETTES[name], rng)
+    crate = _blockout((214, 160, 108), 512, sub=2, label="128")
+    crate.save(OUT / "crate.png")
     asphalt(rng)
     calcada(rng)
     cobble(rng)
