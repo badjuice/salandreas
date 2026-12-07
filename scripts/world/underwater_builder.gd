@@ -3,7 +3,8 @@ extends RefCounted
 ## Life on the sea bed around the island and the islets: swaying algae (kelp-like ribbons),
 ## sea-grass meadows, rocks with weed, starfish, and schools of fish that circle on the GPU
 ## (shaders/fish.gdshader). Placed by water depth on a jittered grid, with noise patches so
-## meadows and rocky spots alternate.
+## meadows and rocky spots alternate. Big boulders (2.5-9 m, with collision) are scattered
+## over the irregular sea bed (tools/seabed.py).
 ## Culling: everything is chunked (CHUNK m) with short visibility ranges; nothing here casts
 ## shadows.
 
@@ -12,7 +13,10 @@ const STEP := 2.5
 const SEED := 9001
 const PLANT_RANGE := 70.0
 const FISH_RANGE := 55.0
-const MAX_DEPTH := 13.0
+const MAX_DEPTH := 18.0
+const BOULDER_STEP := 16.0
+const BOULDER_CHANCE := 0.16
+const BOULDER_RANGE := 140.0
 
 # type: [min depth, max depth, density inside a patch]
 const TYPES := {
@@ -90,7 +94,8 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 			meshes[gk[0]][gk[1]], groups[gk], PLANT_RANGE, false)
 		root.add_child(mmi)
 	var n_fish := _fish(root, map, mats, rng)
-	print("[bake] underwater: ", counts, ", %d fish" % n_fish)
+	var n_boulders := _boulders(root, map, mats, rng)
+	print("[bake] underwater: ", counts, ", %d fish, %d boulders" % [n_fish, n_boulders])
 	return root
 
 
@@ -135,6 +140,88 @@ static func _fish(root: Node3D, map: MapData, mats: Dictionary, rng: RandomNumbe
 		root.add_child(mmi)
 		total += n
 	return total
+
+
+## Big rocks on a coarse jittered grid, more of them on ridges, half buried in the sand.
+## One static body per chunk holds a sphere per boulder (you swim and drive around them).
+static func _boulders(root: Node3D, map: MapData, mats: Dictionary, rng: RandomNumberGenerator) -> int:
+	var meshes := [_boulder_mesh(mats.sea_rock, 11), _boulder_mesh(mats.sea_rock, 23), _boulder_mesh(mats.sea_rock, 37)]
+	var groups := {}
+	var bodies := {}
+	var count := 0
+	var noise := FastNoiseLite.new()
+	noise.seed = SEED + 1
+	noise.frequency = 0.012
+	var z := map.origin.y
+	while z < map.origin.y + map.size.y:
+		var x := map.origin.x
+		while x < map.origin.x + map.size.x:
+			var p := Vector2(x, z) + Vector2(rng.randf(), rng.randf()) * BOULDER_STEP
+			x += BOULDER_STEP
+			var ground := map.height_at(p.x, p.y)
+			var depth := map.sea_level - ground
+			if depth < 3.0 or map.in_port(p, 25.0) or map.near_bridge(p, 6.0):
+				continue
+			var chance := BOULDER_CHANCE * (1.0 + 1.5 * maxf(0.0, noise.get_noise_2d(p.x, p.y)))
+			if rng.randf() > chance:
+				continue
+			# never poke out of the water
+			var size := minf(rng.randf_range(3.0, 10.0), (depth - 0.8) * 1.4)
+			if size < 1.5:
+				continue
+			var v := rng.randi() % meshes.size()
+			var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.3, 0.3))
+			basis = basis.scaled(Vector3(size, size * rng.randf_range(0.75, 1.1), size * rng.randf_range(0.7, 1.0)))
+			var pos := Vector3(p.x, ground - size * 0.08, p.y)
+			var ck := Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK))
+			var gk := [v, ck]
+			if not groups.has(gk):
+				groups[gk] = []
+			groups[gk].append(Transform3D(basis, pos))
+			if not bodies.has(ck):
+				var sb := StaticBody3D.new()
+				sb.name = "BoulderBody_%d_%d" % [ck.x, ck.y]
+				root.add_child(sb)
+				bodies[ck] = sb
+			var col := CollisionShape3D.new()
+			var sph := SphereShape3D.new()
+			sph.radius = size * 0.36
+			col.shape = sph
+			col.position = pos + Vector3.UP * size * 0.15
+			(bodies[ck] as StaticBody3D).add_child(col)
+			count += 1
+		z += BOULDER_STEP
+	for gk in groups:
+		var mmi := VegetationBuilder._multimesh("Boulder%d_%d_%d" % [gk[0], gk[1].x, gk[1].y],
+			meshes[gk[0]], groups[gk], BOULDER_RANGE, false)
+		root.add_child(mmi)
+	return count
+
+
+## A lumpy unit rock (about 1 m across): a sphere pushed in and out by noise, flat shaded.
+static func _boulder_mesh(mat: Material, seed: int) -> ArrayMesh:
+	var sph := SphereMesh.new()
+	sph.radius = 0.5
+	sph.height = 1.0
+	sph.radial_segments = 10
+	sph.rings = 6
+	var arr := sph.get_mesh_arrays()
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var noise := FastNoiseLite.new()
+	noise.seed = seed
+	noise.frequency = 1.6
+	for i in verts.size():
+		var v := verts[i]
+		var k := 1.0 + 0.32 * noise.get_noise_3dv(v * 2.0)
+		verts[i] = v * k
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(mat)
+	for i in idx.size():
+		st.add_vertex(verts[idx[i]])
+	st.generate_normals()
+	return st.commit()
 
 
 # ------------------------------------------------------------------ meshes --

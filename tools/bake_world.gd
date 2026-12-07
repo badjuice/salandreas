@@ -48,6 +48,16 @@ func _init() -> void:
 	dev.add_child(GymBuilder.build(map, mats))
 	dev.add_child(ZooBuilder.build(map, mats))
 	dev.add_child(MuseumBuilder.build(map, mats))
+	# minimap / big map icons for the three islets
+	for isl in map.islands:
+		var mk := Marker3D.new()
+		mk.name = "Blip_" + isl.kind
+		var c: Vector2 = isl.center
+		mk.position = Vector3(c.x, isl.plateau, c.y)
+		mk.set_meta("blip", isl.kind)
+		mk.set_meta("label", isl.name)
+		mk.add_to_group("map_blip", true)
+		dev.add_child(mk)
 	root.add_child(dev)
 	print("[bake] bridges, gym, zoo, museum done (%d ms)" % (Time.get_ticks_msec() - t0))
 	root.set_meta("sea_level", map.sea_level)
@@ -165,6 +175,7 @@ func _materials(map: MapData) -> Dictionary:
 		e.emission_energy_multiplier = spec[2]
 		m[spec[0]] = _save(e, "lm_" + spec[0])
 	m.plaza = _save(_planar(_tex_mat(TEX + "Light/texture_07.png", Color(1.0, 0.93, 0.82), 1.0, false), 0.35), "plaza")
+	m.tartan = _save(_planar(_tex_mat(TEX + "Light/texture_01.png", Color(0.70, 0.27, 0.20), 1.0, false), 0.1), "tartan")
 	m.track = _save(_planar(_tex_mat(TEX + "Light/texture_01.png", Color(0.78, 0.66, 0.52), 1.0, false), 0.1), "track")
 	# port (PortBuilder)
 	m.quay = _save(_planar(_tex_mat(TEX + "Light/texture_07.png", Color(0.86, 0.86, 0.84), 1.0, false), 0.3), "quay")

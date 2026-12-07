@@ -21,6 +21,7 @@ var _viewport: SubViewport
 var _cam: Camera3D
 var _overlay: Control
 var _map: MapData
+var _borders := PackedVector2Array()   # neighbourhood borders, world XZ segment pairs
 var _center := Vector2.ZERO     # world x, z at the middle of the screen
 var _size := 500.0
 var _dragging := false
@@ -92,6 +93,7 @@ func show_map() -> void:
 	if _map == null:
 		_map = MapData.new()
 		_map.load_dir("res://data/espargos")
+		_borders = _district_borders(_map)
 	open = true
 	_root.visible = true
 	_viewport.size = get_viewport().get_visible_rect().size
@@ -186,17 +188,25 @@ func _to_world(s: Vector2) -> Vector2:
 
 func _draw_overlay() -> void:
 	var font := ThemeDB.fallback_font
-	# place names: big for the town and the islets, smaller for districts
 	if _map:
+		# neighbourhood borders, dashed (every other cell edge), GTA map style
+		if not _borders.is_empty():
+			var segs := PackedVector2Array()
+			segs.resize(_borders.size())
+			for i in _borders.size():
+				segs[i] = _to_screen(_borders[i])
+			_overlay.draw_multiline(segs, Color(0, 0, 0, 0.55), 3.0)
+			_overlay.draw_multiline(segs, Color(1, 0.95, 0.8, 0.8), 1.5)
+		# neighbourhood names in the HUD font; local names (islets, summit, bridge) too
+		var hf := HudFont.get_font()
+		for d in _map.districts:
+			_label(hf, d.centroid, d.name, 26 if _size < 1100.0 else 20, Color(1.0, 0.97, 0.88))
 		for pl in _map.places:
-			var big: bool = pl.type in ["town", "islet", "volcano"]
-			if not big and _size > 1100.0:
-				continue
-			var fs := 22 if big else 15
-			var s := _to_screen(pl.pos)
-			var w := font.get_string_size(pl.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			_overlay.draw_string_outline(font, s - Vector2(w * 0.5, 0), pl.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0, 0, 0, 0.85))
-			_overlay.draw_string(font, s - Vector2(w * 0.5, 0), pl.name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.95))
+			if pl.type in ["islet", "volcano", "bridge"] and not _map.districts.any(func(d: Dictionary) -> bool: return d.name == pl.name):
+				_label(font, pl.pos + (Vector2(0, 40) if pl.type == "volcano" else Vector2.ZERO), pl.name, 18, Color(0.85, 0.92, 1.0))
+		if _size < 700.0:
+			for sp in _map.spots:
+				_label(font, sp.pos, sp.name, 13, Color(1, 1, 1, 0.85))
 	for b in get_tree().get_nodes_in_group("map_blip"):
 		var n := b as Node3D
 		Minimap.draw_icon(_overlay, _to_screen(Vector2(n.global_position.x, n.global_position.z)), String(n.get_meta("blip", "")), 1.2)
@@ -223,3 +233,35 @@ func _draw_overlay() -> void:
 	_overlay.draw_string(font, o + Vector2(0, -8), "%d m" % bar_m, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 	_overlay.draw_string_outline(font, Vector2(_root.size.x - 50, 50), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, 6, Color.BLACK)
 	_overlay.draw_string(font, Vector2(_root.size.x - 50, 50), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color.WHITE)
+
+
+func _label(font: Font, world_pos: Vector2, text: String, fs: int, col: Color) -> void:
+	var s := _to_screen(world_pos)
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_overlay.draw_string_outline(font, s - Vector2(w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 7, Color(0, 0, 0, 0.9))
+	_overlay.draw_string(font, s - Vector2(w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+## Cell edges where the neighbourhood changes, as world-space segments; every other one is
+## dropped so the line reads as dashed.
+static func _district_borders(map: MapData) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var m := map.district_mask
+	if m.is_empty():
+		return out
+	var h := map.step * 0.5
+	for r in map.rows - 1:
+		for c in map.cols - 1:
+			var v := m[r * map.cols + c]
+			if v == 0:
+				continue
+			var p := map.origin + Vector2(c, r) * map.step
+			var right := m[r * map.cols + c + 1]
+			if right != 0 and right != v and r % 3 != 0:
+				out.append(p + Vector2(h, -h))
+				out.append(p + Vector2(h, h))
+			var down := m[(r + 1) * map.cols + c]
+			if down != 0 and down != v and c % 3 != 0:
+				out.append(p + Vector2(-h, h))
+				out.append(p + Vector2(h, h))
+	return out

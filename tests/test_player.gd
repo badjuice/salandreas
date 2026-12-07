@@ -115,6 +115,55 @@ func _run() -> void:
 		_check(state in [&"move", &"land"], "animation back on the ground state (%s)" % state)
 	_check(player.weapon_holder != null, "weapon holder attached to right hand")
 
+	# fists: stance, punch, kick, dodge
+	player.move_input = Vector2.ZERO
+	await _frames(30)
+	player.lock_input = true
+	await _frames(20)
+	_check(player.locked_on, "RMB: fighting stance")
+	var cam_fwd := -player.camera_rig.yaw_basis().z
+	_check((-player.model.global_basis.z).dot(cam_fwd) > 0.95, "stance faces where the camera looks")
+	player.attack_input = true
+	await _frames(3)
+	player.attack_input = false
+	_check(player.state == Player.State.PUNCH, "LMB: punch")
+	await _frames(40)
+	_check(player.state == Player.State.GROUND and player.locked_on, "back in the stance after the punch")
+	player.use_input = true
+	await _frames(3)
+	player.use_input = false
+	_check(player.state == Player.State.KICK, "F in the stance: kick")
+	await _frames(60)
+	_check(player.state == Player.State.GROUND, "kick finishes")
+	var before := player.global_position
+	player.move_input = Vector2(1, 0)
+	player.jump_input = true
+	await _frames(3)
+	player.jump_input = false
+	_check(player.state == Player.State.ROLL, "Space in the stance: dodge")
+	await _frames(40)
+	_check(_flat(player.global_position - before) > 2.0, "dodge moves sideways (%.1f m)" % _flat(player.global_position - before))
+	player.move_input = Vector2.ZERO
+	player.lock_input = false
+	await _frames(20)
+	_check(not player.locked_on, "releasing RMB leaves the stance")
+
+	# health: falls hurt, drowning hurts, death and respawn
+	var hp := player.stats.health
+	player.stats.damage(30.0)
+	_check(is_equal_approx(player.stats.health, hp - 30.0), "damage takes health")
+	player.stats.set_armor(50.0)
+	player.stats.damage(20.0)
+	_check(is_equal_approx(player.stats.armor, 30.0) and is_equal_approx(player.stats.health, hp - 30.0), "armour soaks damage first")
+	player.stats.damage(10.0, "drown")
+	_check(is_equal_approx(player.stats.health, hp - 40.0), "drowning bypasses armour")
+	player.stats.set_health(0.0)
+	await _frames(5)
+	_check(player.state == Player.State.DEAD, "zero health: dead")
+	player.respawn(player.global_position + Vector3.UP)
+	await _frames(30)
+	_check(player.state != Player.State.DEAD and player.stats.health == 100.0, "respawn brings full health")
+
 	print("\n%s: %d failure(s)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures else 0)
 

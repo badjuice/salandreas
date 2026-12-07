@@ -18,6 +18,10 @@ const MINIMAP_LAYER := 1 << 19
 @export var sprint_fov := 78.0
 
 var sprinting := false
+## WASTED camera (GTA SA): rises above the body and sways side to side, looking down.
+var death_cam := false
+var _death_t := 0.0
+var _death_yaw := 0.0
 
 @onready var yaw_node: Node3D = $Yaw
 @onready var pitch_node: Node3D = $Yaw/Pitch
@@ -40,7 +44,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not death_cam:
 		rotate_by(event.relative * mouse_sensitivity)
 	elif event.is_action_pressed("toggle_mouse"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
@@ -58,6 +62,13 @@ func rotate_by(delta: Vector2) -> void:
 func _process(delta: float) -> void:
 	var goal := target.get_global_transform_interpolated().origin + Vector3.UP * height
 	global_position = global_position.lerp(goal, 1.0 - exp(-follow_sharpness * delta))
+	if death_cam:
+		_death_t += delta / maxf(0.05, Engine.time_scale)     # real time: WASTED slows the game
+		var k := 1.0 - exp(-0.9 * _death_t)
+		var rd := delta / maxf(0.05, Engine.time_scale)
+		arm.spring_length = lerpf(arm.spring_length, distance + 7.0 * k, 1.0 - exp(-2.0 * rd))
+		pitch_node.rotation.x = lerp_angle(pitch_node.rotation.x, deg_to_rad(-62.0), 1.0 - exp(-1.5 * rd))
+		yaw_node.rotation.y = _death_yaw + sin(_death_t * 1.1) * 0.45 * k
 	var fov_goal := sprint_fov if sprinting else base_fov
 	camera.fov = lerpf(camera.fov, fov_goal, 1.0 - exp(-4.0 * delta))
 
@@ -75,3 +86,11 @@ func snap_behind(target_yaw: float) -> void:
 	yaw_node.rotation.y = target_yaw
 	pitch_node.rotation.x = deg_to_rad(default_pitch_deg)
 	global_position = target.global_position + Vector3.UP * height
+
+
+func set_death_cam(on: bool) -> void:
+	death_cam = on
+	_death_t = 0.0
+	_death_yaw = yaw_node.rotation.y
+	if not on:
+		arm.spring_length = distance

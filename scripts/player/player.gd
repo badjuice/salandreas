@@ -8,6 +8,8 @@ extends CharacterBody3D
 ##   jump at a wall: grab the ledge, A/D shimmy, W/Space climb up, S/C let go
 ##   walk into a ladder: climb it with W/S, Space jumps off
 ##   deep water: swim on the surface; C dives, then the camera steers, Space rises, C sinks
+##   fists: hold RMB for the fighting stance (face the camera, strafe), LMB punches (jab and
+##   cross in turn), F kicks, Space dodges (a quick roll)
 ##
 ## Future hooks: `input_enabled` (vehicles/cutscenes take over), `weapon_holder`
 ## (a BoneAttachment3D on the right hand), and `move_input`/`sprint_input`/... which tests or
@@ -17,7 +19,7 @@ signal jumped
 signal landed(fall_speed: float)
 signal state_changed(state: int)
 
-enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE }
+enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH, KICK, ENTER_VEHICLE, DRIVE, EXIT_VEHICLE, BAIL, DEAD }
 
 @export_group("Speeds")
 @export var walk_speed := 2.0
@@ -71,6 +73,22 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE }
 @export var dive_speed := 2.6
 @export var dive_sprint_speed := 4.0
 @export var max_oxygen := 30.0          # seconds under water
+@export var drown_damage := 10.0        # health per second once the air is gone
+
+@export_group("Damage")
+@export var fall_damage_speed := 15.0   # landing faster than this hurts (about an 11 m drop)
+@export var fall_damage_per_ms := 6.0   # health per m/s above it
+
+@export_group("Melee")
+@export var fight_speed := 2.4          # strafing in the stance
+@export var punch_time := 0.42
+@export var kick_time := 0.75
+@export var dodge_speed := 8.5
+@export var dodge_time := 0.5
+@export var punch_damage := 8.0
+@export var kick_damage := 14.0
+@export var melee_reach := 1.0
+@export var melee_push := 6.0           # impulse on loose physics objects (N·s)
 
 @export_group("Animation")
 @export var jump_start_offset := 0.35   # skip the long crouch at the start of Jump_Start
@@ -86,12 +104,19 @@ var walk_input := false
 var jump_input := false
 var crouch_input := false           # held state; crouch toggles on press
 var roll_input := false
+var lock_input := false             # RMB: fighting stance with fists
+var attack_input := false           # LMB: punch
+var use_input := false              # F: kick in the stance (enter vehicles otherwise)
 
 var state := State.GROUND
 var crouching := false
 var oxygen := 30.0
 var land_can_exit := false          # read by the AnimationTree's advance expression
 var weapon_holder: BoneAttachment3D
+var stats: PlayerStats
+var head_underwater := false        # set by the swim code, or by a vehicle sunk with us inside
+var locked_on := false              # in the fighting stance
+signal melee_hit(target: Object, damage: float, kind: String)
 var noclip := false                 # dev menu: fly through everything (Space up, C down, Shift fast)
 var noclip_speed := 20.0
 
@@ -101,6 +126,11 @@ var _jump_buffer := 0.0
 var _jump_held := false
 var _crouch_held := false
 var _roll_held := false
+var _attack_held := false
+var _use_held := false
+var _attack_buffer := 0.0
+var _combo := 0                     # 0 jab, 1 cross
+var _kick: KickLeg
 var _rising_from_jump := false
 var _air_time := 0.0
 var _land_time := 0.0
@@ -130,9 +160,14 @@ func _ready() -> void:
 	_shape_node.shape = _shape
 	_set_body_height(stand_height)
 	oxygen = max_oxygen
+	stats = PlayerStats.new()
+	stats.name = "Stats"
+	add_child(stats)
+	stats.died.connect(_on_died)
 	_setup_animation()
 	_setup_weapon_holder()
 	_setup_arms()
+	_setup_kick()
 
 
 func _physics_process(delta: float) -> void:
@@ -143,6 +178,14 @@ func _physics_process(delta: float) -> void:
 		jump_input = false
 		crouch_input = false
 		roll_input = false
+		lock_input = false
+		attack_input = false
+		use_input = false
+	var attack_pressed := attack_input and not _attack_held
+	var use_pressed := use_input and not _use_held
+	_attack_held = attack_input
+	_use_held = use_input
+	_attack_buffer = 0.2 if attack_pressed else _attack_buffer - delta
 	var jump_pressed := jump_input and not _jump_held
 	var crouch_pressed := crouch_input and not _crouch_held
 	var roll_pressed := roll_input and not _roll_held
@@ -158,7 +201,14 @@ func _physics_process(delta: float) -> void:
 
 	match state:
 		State.GROUND, State.AIR:
-			_locomotion(delta, jump_pressed, crouch_pressed, roll_pressed)
+			if _fight_stance(delta, jump_pressed, use_pressed):
+				pass
+			else:
+				_locomotion(delta, jump_pressed, crouch_pressed, roll_pressed)
+		State.PUNCH:
+			_punch(delta)
+		State.KICK:
+			_kick_move(delta)
 		State.ROLL:
 			_roll(delta)
 		State.VAULT:
@@ -171,6 +221,8 @@ func _physics_process(delta: float) -> void:
 			_ladder_climb(delta, jump_pressed)
 		State.SWIM, State.DIVE:
 			_swim(delta, jump_pressed, crouch_pressed)
+		State.DEAD:
+			_dead(delta)
 	_update_oxygen(delta)
 	_update_animation(delta)
 	if camera_rig:
@@ -208,6 +260,10 @@ func _read_device_input() -> void:
 	jump_input = Input.is_action_pressed("jump")
 	crouch_input = Input.is_action_pressed("crouch")
 	roll_input = Input.is_action_pressed("roll")
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	lock_input = captured and Input.is_action_pressed("lock_on")
+	attack_input = captured and Input.is_action_pressed("attack")
+	use_input = Input.is_action_pressed("vehicle_enter")
 
 
 # --------------------------------------------------------------- locomotion --
@@ -328,6 +384,7 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 			_was_on_floor = true
 			_air_time = 0.0
 			landed.emit(fall_speed)
+			_fall_damage(fall_speed * 0.7)    # rolling out of it softens the landing
 			_start_roll(Vector3(velocity.x, 0, velocity.z).normalized())
 			return
 		_on_landed(fall_speed)
@@ -349,6 +406,7 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 
 func _on_landed(fall_speed: float) -> void:
 	landed.emit(fall_speed)
+	_fall_damage(fall_speed)
 	if crouching:
 		_travel("crouch")
 	elif _air_time > hard_landing_time:
@@ -361,6 +419,11 @@ func _on_landed(fall_speed: float) -> void:
 
 # --------------------------------------------------------------------- roll --
 
+func _fall_damage(fall_speed: float) -> void:
+	if fall_speed > fall_damage_speed and not _in_water(0.5):
+		stats.damage((fall_speed - fall_damage_speed) * fall_damage_per_ms, "fall")
+
+
 func _start_roll(dir: Vector3) -> void:
 	dir.y = 0.0
 	dir = dir.normalized() if dir.length() > 0.01 else _facing()
@@ -369,17 +432,22 @@ func _start_roll(dir: Vector3) -> void:
 	_set_body_height(crouch_height)
 	_set_state(State.ROLL)
 	_travel("roll")
+	if _anim_tree:
+		var roll_len: float = _anim_tree.get_meta("roll_len", roll_time)
+		_anim_tree.set("parameters/roll/speed/scale", roll_len / roll_time)
 
 
 func _roll(delta: float) -> void:
 	var dir: Vector3 = _move.dir
-	var k := 1.0 - smoothstep(0.6, 1.0, _t / roll_time)
-	velocity.x = dir.x * roll_speed * maxf(k, 0.35)
-	velocity.z = dir.z * roll_speed * maxf(k, 0.35)
+	var length: float = _move.get("time", roll_time)
+	var speed: float = _move.get("speed", roll_speed)
+	var k := 1.0 - smoothstep(0.6, 1.0, _t / length)
+	velocity.x = dir.x * speed * maxf(k, 0.35)
+	velocity.z = dir.z * speed * maxf(k, 0.35)
 	if not is_on_floor():
 		velocity.y = maxf(velocity.y - _gravity * fall_gravity_scale * delta, -max_fall_speed)
 	move_and_slide()
-	if _t >= roll_time:
+	if _t >= length:
 		# stay crouched if there's no room to stand (rolled under something)
 		crouching = not _can_stand()
 		_set_body_height(crouch_height if crouching else stand_height)
@@ -730,12 +798,186 @@ func _floor_height() -> float:
 
 
 func _update_oxygen(delta: float) -> void:
-	if state == State.DIVE:
+	var under := head_underwater or state == State.DIVE
+	if under and state != State.DEAD:
 		oxygen = maxf(0.0, oxygen - delta)
+		if oxygen <= 0.0:
+			stats.damage(drown_damage * delta, "drown")
 	else:
 		oxygen = minf(max_oxygen, oxygen + delta * 4.0)
-	if state != State.DIVE and state != State.SWIM:
+	if state not in [State.DIVE, State.SWIM, State.DEAD, State.BAIL]:
 		model.rotation.x = 0.0
+
+
+## True while the O2 bar should show (GTA: only in the water, or in a sinking car).
+func needs_air_bar() -> bool:
+	return state in [State.SWIM, State.DIVE] or head_underwater or oxygen < max_oxygen - 0.05
+
+
+# -------------------------------------------------------------------- melee --
+
+## The fighting stance (hold RMB with fists): face where the camera looks, strafe slowly,
+## LMB punch, F kick, Space dodge. Returns false when not in the stance (normal locomotion).
+func _fight_stance(delta: float, jump_pressed: bool, use_pressed: bool) -> bool:
+	var can := lock_input and stats.weapon == "fists" and is_on_floor() and not crouching and state == State.GROUND
+	if not can:
+		if locked_on:
+			locked_on = false
+			_travel("move")
+		return false
+	if not locked_on:
+		locked_on = true
+		_travel("fight")
+	var wish := _wish_dir()
+	var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(wish.x, wish.z) * fight_speed, ground_accel * delta)
+	velocity.x = hv.x
+	velocity.z = hv.y
+	velocity.y = -1.0
+	move_and_slide()
+	var cam_fwd := -camera_rig.yaw_basis().z if camera_rig else _facing()
+	_face_towards(cam_fwd, delta)
+	if jump_pressed:
+		_dodge(wish if wish.length() > 0.2 else -cam_fwd)
+	elif _attack_buffer > 0.0:
+		_start_punch()
+	elif use_pressed:
+		_start_kick()
+	return true
+
+
+func _start_punch() -> void:
+	_attack_buffer = 0.0
+	_move = {"hit": false, "combo": _combo}
+	_set_state(State.PUNCH)
+	_travel("jab" if _combo == 0 else "cross")
+	_combo = 1 - _combo
+
+
+func _punch(delta: float) -> void:
+	_melee_step(delta, 1.2 if _t < punch_time * 0.4 else 0.0)
+	if not _move.hit and _t > punch_time * 0.45:
+		_move.hit = true
+		_melee_strike(1.35, punch_damage, "punch")
+	if _t >= punch_time:
+		_end_melee()
+
+
+func _start_kick() -> void:
+	_move = {"hit": false}
+	_set_state(State.KICK)
+	_travel("fight")
+
+
+func _kick_move(delta: float) -> void:
+	var p := clampf(_t / kick_time, 0.0, 1.0)
+	if _kick:
+		_kick.phase = p
+		_kick.amount = 1.0
+	_melee_step(delta, 0.0)
+	if not _move.hit and KickLeg.extension(p) > 0.9:
+		_move.hit = true
+		_melee_strike(0.75, kick_damage, "kick")
+	if _t >= kick_time:
+		if _kick:
+			_kick.amount = 0.0
+		_end_melee()
+
+
+func _dodge(dir: Vector3) -> void:
+	_start_roll(dir)
+	_move.time = dodge_time
+	_move.speed = dodge_speed
+	if _anim_tree:
+		_anim_tree.set("parameters/roll/speed/scale", 1.45833 / dodge_time * 0.7)
+
+
+## Keep the feet planted during a strike, with a small step forward.
+func _melee_step(delta: float, push: float) -> void:
+	var f := _facing()
+	var target := f * push
+	var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(target.x, target.z), ground_decel * delta)
+	velocity.x = hv.x
+	velocity.z = hv.y
+	velocity.y = -1.0 if is_on_floor() else velocity.y - _gravity * fall_gravity_scale * delta
+	move_and_slide()
+
+
+func _end_melee() -> void:
+	_set_state(State.GROUND if is_on_floor() else State.AIR)
+	_travel("fight" if lock_input else "move")
+	locked_on = lock_input
+
+
+## What a punch or kick connects with: a sphere in front of the body at `height`. Loose
+## physics objects get a shove; anything with `take_hit(damage, from, kind)` gets hurt.
+func _melee_strike(height: float, damage: float, kind: String) -> void:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = 0.45
+	q.shape = sph
+	q.transform = Transform3D(Basis(), global_position + Vector3.UP * height + _facing() * melee_reach)
+	q.collision_mask = 0xFFFFFFFF
+	q.exclude = [get_rid()]
+	for hit in get_world_3d().direct_space_state.intersect_shape(q, 8):
+		var c: Object = hit.collider
+		if c is RigidBody3D:
+			(c as RigidBody3D).apply_impulse(_facing() * melee_push + Vector3.UP * melee_push * 0.3)
+		if c.has_method("take_hit"):
+			c.call("take_hit", damage, self, kind)
+		melee_hit.emit(c, damage, kind)
+
+
+func _setup_kick() -> void:
+	var skel: Skeleton3D = model.find_child("Skeleton3D", true, false)
+	if skel == null:
+		return
+	_kick = KickLeg.new()
+	_kick.name = "KickLeg"
+	skel.add_child(_kick)
+
+
+# -------------------------------------------------------------------- death --
+
+func _on_died() -> void:
+	_set_state(State.DEAD)
+	_move = {"fall": 0.0}
+	crouching = false
+	velocity.x = 0.0
+	velocity.z = 0.0
+	if _anim_tree:
+		_travel("hit")
+	if camera_rig:
+		camera_rig.set_death_cam(true)
+
+
+## Hit reaction, then the body tips over backwards and lies there until main respawns us.
+func _dead(delta: float) -> void:
+	if not _in_water(swim_depth):
+		velocity.y = maxf(velocity.y - _gravity * fall_gravity_scale * delta, -max_fall_speed)
+	else:
+		velocity.y = move_toward(velocity.y, 0.0, 8.0 * delta)
+	velocity.x = move_toward(velocity.x, 0.0, 10.0 * delta)
+	velocity.z = move_toward(velocity.z, 0.0, 10.0 * delta)
+	move_and_slide()
+	if _t > 0.35:
+		_move.fall = minf(1.0, _move.fall + delta * 2.2)
+		var k: float = _move.fall
+		model.rotation.x = -PI * 0.5 * k * k
+		model.position.y = 0.25 * k
+
+
+## After WASTED: stand up again at pos with full health.
+func respawn(pos: Vector3, yaw := 0.0) -> void:
+	stats.revive()
+	if camera_rig:
+		camera_rig.set_death_cam(false)
+	oxygen = max_oxygen
+	head_underwater = false
+	model.rotation.x = 0.0
+	model.position = Vector3.ZERO
+	_shape_node.disabled = false
+	teleport(pos, yaw)
+	_travel("move")
 
 
 # ------------------------------------------------------------------ helpers --
@@ -855,6 +1097,10 @@ func _setup_animation() -> void:
 	sm.add_node("hang", _anim_node("Jump"), Vector2(900, 100))
 	sm.add_node("climb", _scaled(_anim_node("Crouch_Fwd")), Vector2(900, 300))
 	sm.add_node("ladder", _scaled(_anim_node("Walk")), Vector2(900, 500))
+	sm.add_node("hit", _anim_node("Hit_Chest"), Vector2(1100, 100))
+	sm.add_node("fight", _fight_tree(ap), Vector2(1100, 300))
+	sm.add_node("jab", _scaled(_anim_node("Punch_Jab")), Vector2(1300, 200))
+	sm.add_node("cross", _scaled(_anim_node("Punch_Cross")), Vector2(1300, 400))
 
 	_connect(sm, "Start", "move", 0.0, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
 	for from in ["move", "land", "air", "crouch"]:
@@ -869,7 +1115,7 @@ func _setup_animation() -> void:
 	var land_exit := _connect(sm, "land", "move", 0.3, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
 	land_exit.advance_expression = "land_can_exit"
 	# the new states connect to everything
-	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder"]
+	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder", "hit", "fight", "jab", "cross"]
 	for a in all:
 		for b in all:
 			if a != b and not sm.has_transition(a, b):
@@ -885,9 +1131,40 @@ func _setup_animation() -> void:
 	_anim_tree.set("parameters/land/speed/scale", land_speed)
 	var roll_len := ap.get_animation("Roll").length if ap.has_animation("Roll") else roll_time
 	_anim_tree.set("parameters/roll/speed/scale", roll_len / roll_time)
+	_anim_tree.set_meta("roll_len", roll_len)
 	_anim_tree.set("parameters/climb/speed/scale", 1.6)
+	_anim_tree.set("parameters/jab/speed/scale", ap.get_animation("Punch_Jab").length / punch_time * 0.75)
+	_anim_tree.set("parameters/cross/speed/scale", ap.get_animation("Punch_Cross").length / punch_time * 0.75)
 	_anim_tree.active = true
 	_playback = _anim_tree.get("parameters/playback")
+
+
+## Fighting stance: legs from idle/walk (strafing), upper body in the guard of Punch_Enter
+## (which ends with the fists up and holds there).
+func _fight_tree(ap: AnimationPlayer) -> AnimationNodeBlendTree:
+	var bt := AnimationNodeBlendTree.new()
+	var legs := AnimationNodeBlendSpace1D.new()
+	legs.min_space = 0.0
+	legs.max_space = fight_speed
+	legs.add_blend_point(_anim_node("Idle"), 0.0)
+	legs.add_blend_point(_anim_node("Walk"), fight_speed)
+	bt.add_node("legs", legs, Vector2(0, 0))
+	bt.add_node("guard", _anim_node("Punch_Enter"), Vector2(0, 200))
+	var blend := AnimationNodeBlend2.new()
+	blend.filter_enabled = true
+	var anim := ap.get_animation("Punch_Enter")
+	for i in anim.get_track_count():
+		var path := anim.track_get_path(i)
+		var bone := String(path.get_concatenated_subnames())
+		for key in ["spine", "neck", "head", "shoulder", "arm", "hand", "f_", "thumb"]:
+			if key in bone:
+				blend.set_filter_path(path, true)
+				break
+	bt.add_node("blend", blend, Vector2(200, 100))
+	bt.connect_node("blend", 0, "legs")
+	bt.connect_node("blend", 1, "guard")
+	bt.connect_node("output", 0, "blend")
+	return bt
 
 
 func _anim_node(anim_name: String) -> AnimationNodeAnimation:
@@ -932,6 +1209,8 @@ func _update_animation(delta: float) -> void:
 	_anim_tree.set("parameters/move/speed/scale", clampf(hs / pos, 1.0, 1.8) if pos > 0.6 else 1.0)
 	_anim_tree.set("parameters/crouch/blend_position", minf(hs, crouch_speed))
 	_anim_tree.set("parameters/swim/blend_position", minf(velocity.length(), swim_speed))
+	_anim_tree.set("parameters/fight/blend/blend_amount", 1.0)
+	_anim_tree.set("parameters/fight/legs/blend_position", minf(hs, fight_speed))
 	var current := _playback.get_current_node()
 	match state:
 		State.GROUND:

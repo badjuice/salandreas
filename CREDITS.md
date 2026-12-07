@@ -24,3 +24,8 @@ apply to them.
   (glTF copy from github.com/J-Ponzo/gltf-universal-animation-library). See `assets/characters/ual/LICENSE.txt`.
 - Skybox: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal and Jarod Guest, Poly Haven,
   CC0 1.0. https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+- Weapon icon (fists): "Fist" by Lorc, https://game-icons.net/1x1/lorc/fist.html, CC BY 3.0
+  (https://creativecommons.org/licenses/by/3.0/). Recoloured (`assets/ui/weapon_fists.svg`).
+- HUD font: Pricedown by Typodermic Fonts (Ray Larabie), free for commercial use, if
+  `assets/fonts/pricedown.otf` is present (https://typodermicfonts.com/pricedown/). Without it
+  the HUD falls back to a heavy system font.

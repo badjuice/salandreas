@@ -23,10 +23,16 @@ SEED = 5150
 
 # name, kind, offset from the zoo island centre (x, z), radii (along x, along z)
 ISLANDS = [
-    ("Ilhéu do Ginásio", "gym", (-178.0, 22.0), (72.0, 58.0)),
+    ("Ilhéu do Ginásio", "gym", (-300.0, 95.0), (72.0, 58.0)),
     ("Ilhéu do Zoo", "zoo", (0.0, 0.0), (82.0, 64.0)),
-    ("Ilhéu do Museu", "museum", (178.0, 22.0), (68.0, 56.0)),
+    ("Ilhéu do Museu", "museum", (285.0, 150.0), (68.0, 56.0)),
 ]
+# shoreline: harmonics (order, amplitude) plus one headland or spit per island, so no two
+# islets look alike; the plateau edge only ever grows outwards from the clean ellipse (the
+# builders rely on its inscribed square)
+SHORE_HARMONICS = ((2, 0.10), (3, 0.11), (4, 0.07), (5, 0.07), (7, 0.05), (9, 0.035), (13, 0.02))
+HEADLAND = (0.45, 0.55)        # extra reach (× radius) and angular width (rad) of the headland
+SHORE_MIN = 0.92               # never closer to the centre than this (keeps the beach)
 
 
 def _smoothstep(e0, e1, x):
@@ -62,7 +68,7 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
     zoo_c = start + n * (BRIDGE_LEN + zoo_r[1])
 
     # --- grow the heightmap southwards so the islands and some sea around them fit
-    need_z = max(zoo_c[1] + off[1] + r[1] + SEA_SLOPE for _, _, off, r in ISLANDS) + MARGIN
+    need_z = max(zoo_c[1] + off[1] + r[1] * (1.0 + HEADLAND[0] + 0.3) + SEA_SLOPE for _, _, off, r in ISLANDS) + MARGIN
     extra = max(0, int(math.ceil((need_z - (oz + (rows - 1) * step)) / step)))
     if extra:
         hm = np.vstack([hm, np.full((extra, cols), sea - SEA_BED_DEPTH, np.float32)])
@@ -76,15 +82,32 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
         c = zoo_c + np.array(off)
         dx, dz = (gx - c[0]) / rx, (gz - c[1]) / rz
         ang = np.arctan2(dz, dx)
-        # irregular shoreline: a few low harmonics (the plateau itself stays a clean ellipse)
-        wob = np.zeros_like(ang)
-        for m, a in ((2, 0.05), (3, 0.06), (5, 0.04), (7, 0.025)):
-            wob += a * np.sin(m * ang + rng.uniform(0, math.tau))
+        # bridges land towards the zoo (and the town for the zoo): keep the headland away
+        to_bridges = [math.atan2((zoo_c[1] - c[1]) / rz, (zoo_c[0] - c[0]) / rx)] if kind != "zoo" else \
+            [math.atan2(-1.0, 0.0)] + [math.atan2(o[1] / rz, o[0] / rx) for _, k_, o, _ in ISLANDS if k_ != "zoo"]
+        for _ in range(50):
+            head_at = rng.uniform(-math.pi, math.pi)
+            if all(abs((head_at - b + math.pi) % math.tau - math.pi) > 1.1 for b in to_bridges):
+                break
+
+        def shore_of(a):
+            w = np.zeros_like(a)
+            for m, amp in SHORE_HARMONICS:
+                w += amp * np.sin(m * a + phases[m])
+            da = (a - head_at + np.pi) % (2 * np.pi) - np.pi
+            w += HEADLAND[0] * np.exp(-(da / HEADLAND[1]) ** 2)
+            # the bridge landings stay close to the plain ellipse
+            for b in to_bridges:
+                db = (a - b + np.pi) % (2 * np.pi) - np.pi
+                w *= 1.0 - 0.8 * np.exp(-(db / 0.35) ** 2)
+            return np.maximum(1.0 + w, SHORE_MIN)
+        phases = {m: rng.uniform(0, math.tau) for m, _ in SHORE_HARMONICS}
         rel = np.hypot(dx, dz)
-        shore = 1.0 + wob
+        shore = shore_of(ang)
+        plateau_edge_rel = PLATEAU_REL * (1.0 + np.maximum(0.0, (shore - 1.0) * 0.7))
         rad_m = min(rx, rz)
-        h = np.where(rel <= PLATEAU_REL, PLATEAU,
-                     PLATEAU - (PLATEAU - 1.2) * _smoothstep(PLATEAU_REL, BEACH_REL * shore, rel))
+        h = np.where(rel <= plateau_edge_rel, PLATEAU,
+                     PLATEAU - (PLATEAU - 1.2) * _smoothstep(plateau_edge_rel, BEACH_REL * shore, rel))
         # beach down to the waterline, then the sea bed
         beach = 1.2 - 1.2 * _smoothstep(BEACH_REL * shore, shore, rel)
         h = np.where(rel < BEACH_REL * shore, h, beach)
@@ -97,7 +120,7 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
         th = np.linspace(0, math.tau, 96, endpoint=False)
         outline = []
         for t in th:
-            lo, hi = 0.2, 1.6      # waterline along the ray (bisection on the heightmap)
+            lo, hi = 0.2, 2.2      # waterline along the ray (bisection on the heightmap)
             for _ in range(24):
                 mid = (lo + hi) / 2
                 p = c + np.array([math.cos(t) * rx, math.sin(t) * rz]) * mid

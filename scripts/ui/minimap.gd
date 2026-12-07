@@ -121,6 +121,12 @@ static func draw_icon(ci: CanvasItem, at: Vector2, kind: String, k: float) -> vo
 			fill = Color(0.95, 0.45, 0.05)
 		"port":
 			fill = Color(0.05, 0.35, 0.65)
+		"gym":
+			fill = Color(0.92, 0.55, 0.10)
+		"zoo":
+			fill = Color(0.10, 0.55, 0.50)
+		"museum":
+			fill = Color(0.50, 0.25, 0.65)
 		_:
 			fill = Color(0.2, 0.55, 0.25)
 	ci.draw_circle(at, r + 1.5, Color(0, 0, 0, 0.8))
@@ -146,6 +152,21 @@ static func draw_icon(ci: CanvasItem, at: Vector2, kind: String, k: float) -> vo
 			ci.draw_line(at + Vector2(-r * 0.32, -r * 0.25), at + Vector2(r * 0.32, -r * 0.25), w, 1.6 * k, true)
 			ci.draw_arc(at + Vector2(0, r * 0.05), r * 0.5, 0.15, PI - 0.15, 10, w, 1.6 * k, true)
 			ci.draw_circle(at + Vector2(0, -r * 0.62), r * 0.14, w)
+		"gym":  # dumbbell
+			ci.draw_line(at - Vector2(r * 0.4, 0), at + Vector2(r * 0.4, 0), w, 1.8 * k, true)
+			for s in [-1.0, 1.0]:
+				ci.draw_rect(Rect2(at + Vector2(s * r * 0.42 - r * 0.12, -r * 0.4), Vector2(r * 0.24, r * 0.8)), w)
+				ci.draw_rect(Rect2(at + Vector2(s * r * 0.66 - r * 0.07, -r * 0.24), Vector2(r * 0.14, r * 0.48)), w)
+		"zoo":  # paw print
+			ci.draw_circle(at + Vector2(0, r * 0.22), r * 0.3, w)
+			for t in [[-0.42, -0.12], [-0.16, -0.42], [0.16, -0.42], [0.42, -0.12]]:
+				ci.draw_circle(at + Vector2(t[0], t[1]) * r, r * 0.13, w)
+		"museum":  # columns under a pediment
+			ci.draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.62, -r * 0.3), at + Vector2(0, -r * 0.66),
+				at + Vector2(r * 0.62, -r * 0.3)]), w)
+			for i in 3:
+				ci.draw_rect(Rect2(at + Vector2(-r * 0.46 + i * r * 0.36, -r * 0.24), Vector2(r * 0.18, r * 0.62)), w)
+			ci.draw_rect(Rect2(at + Vector2(-r * 0.6, r * 0.4), Vector2(r * 1.2, r * 0.16)), w)
 		_:  # stadium: ball
 			ci.draw_arc(at, r * 0.5, 0, TAU, 16, w, 1.6 * k, true)
 			ci.draw_line(at - Vector2(r * 0.5, 0), at + Vector2(r * 0.5, 0), w, 1.2 * k, true)

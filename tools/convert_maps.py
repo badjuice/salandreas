@@ -14,6 +14,8 @@ Outputs in data/espargos/ — all coordinates already in Godot space:
   - coast.json + coast_mask.png: coastline, beaches, ring road and port (coast.py), which also
     reshapes the heightmap and removes what ends up in the sea
   - debug_layout.png (for eyeballing)
+  - irregular sea bed (seabed.py)
+  - districts.png/json + street names (districts.py, run at the end)
 
 Usage:  tools/.venv/bin/python tools/convert_maps.py [--topo ZIP] [--cad ZIP] [--out DIR]
 """
@@ -542,6 +544,8 @@ def main():
     import islands as islands_mod
     hm, coast_mask, rock_mask, islands = islands_mod.apply(hm, (ox, oz), GRID_STEP, coast, coast_mask,
                                                            rock_mask, landmarks, log)
+    import seabed
+    hm = seabed.apply(hm, (ox, oz), GRID_STEP, coast["sea_level"], coast.get("port"), log)
     rows, cols = hm.shape
     size_z = (rows - 1) * GRID_STEP
 
@@ -564,6 +568,10 @@ def main():
     write_green_mask(out / "green_mask.png", meta, green)
     write_debug_png(out / "debug_layout.png", hm, meta, buildings, roads, trees, green)
     log(f"wrote {out}")
+    if out.resolve() == (Path(__file__).resolve().parent.parent / "data" / "espargos"):
+        import districts     # neighbourhoods + fictional street names on top of the output
+        sys.argv = sys.argv[:1]
+        districts.main()
 
 
 def h_grid(hm, ox, oz, gx, gz):

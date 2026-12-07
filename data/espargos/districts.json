@@ -1,0 +1,186 @@
+{
+ "districts": [
+  {
+   "name": "Fontona",
+   "real": true,
+   "centroid": [
+    334.3,
+    181.7
+   ],
+   "area": 96656
+  },
+  {
+   "name": "Hortelã de Cima",
+   "real": true,
+   "centroid": [
+    -254.3,
+    -345.8
+   ],
+   "area": 106480
+  },
+  {
+   "name": "Bairro Novo II",
+   "real": true,
+   "centroid": [
+    16.7,
+    -50.0
+   ],
+   "area": 82356
+  },
+  {
+   "name": "Preguiça",
+   "real": true,
+   "centroid": [
+    -281.4,
+    123.3
+   ],
+   "area": 92556
+  },
+  {
+   "name": "Monte Curral",
+   "real": true,
+   "centroid": [
+    -332.0,
+    -115.2
+   ],
+   "area": 94064
+  },
+  {
+   "name": "Ponta Preta",
+   "real": true,
+   "centroid": [
+    96.8,
+    324.4
+   ],
+   "area": 79360
+  },
+  {
+   "name": "Chã Matia",
+   "real": true,
+   "centroid": [
+    189.0,
+    -326.7
+   ],
+   "area": 101752
+  },
+  {
+   "name": "Chã de Fraqueza",
+   "real": true,
+   "centroid": [
+    286.7,
+    -75.9
+   ],
+   "area": 85328
+  },
+  {
+   "name": "Bairro Novo I",
+   "real": true,
+   "centroid": [
+    -191.8,
+    308.7
+   ],
+   "area": 100268
+  }
+ ],
+ "spots": [
+  {
+   "name": "Estádio Marcelo Leitão",
+   "kind": "stadium",
+   "pos": [
+    9.94,
+    310.06
+   ],
+   "radius": 60.0
+  },
+  {
+   "name": "Campo do Bairro",
+   "kind": "pitch",
+   "pos": [
+    -2.68,
+    311.0
+   ],
+   "radius": 60.0
+  },
+  {
+   "name": "Largo do Mercado",
+   "kind": "plaza",
+   "pos": [
+    -75.87,
+    -343.5
+   ],
+   "radius": 25.8
+  },
+  {
+   "name": "Praça da Morabeza",
+   "kind": "plaza",
+   "pos": [
+    -41.1,
+    -331.14
+   ],
+   "radius": 21.7
+  },
+  {
+   "name": "Largo da Igreja Velha",
+   "kind": "plaza",
+   "pos": [
+    -89.67,
+    -50.71
+   ],
+   "radius": 14.9
+  },
+  {
+   "name": "Praça dos Pescadores",
+   "kind": "plaza",
+   "pos": [
+    -240.22,
+    39.17
+   ],
+   "radius": 17.7
+  },
+  {
+   "name": "Largo do Coreto",
+   "kind": "plaza",
+   "pos": [
+    -34.28,
+    -118.87
+   ],
+   "radius": 39.7
+  },
+  {
+   "name": "Praça 5 de Julho",
+   "kind": "plaza",
+   "pos": [
+    -127.88,
+    136.94
+   ],
+   "radius": 12.4
+  },
+  {
+   "name": "Polidesportivo da Juventude",
+   "kind": "pitch",
+   "pos": [
+    -285.52,
+    397.66
+   ],
+   "radius": 39.8
+  },
+  {
+   "name": "Piscina Municipal",
+   "kind": "pool",
+   "pos": [
+    -319.66,
+    338.45
+   ],
+   "radius": 17.6
+  },
+  {
+   "name": "Piscina do Hotel Morabeza",
+   "kind": "pool",
+   "pos": [
+    -315.9,
+    354.12
+   ],
+   "radius": 7.7
+  }
+ ]
+}

@@ -7,10 +7,11 @@ extends CanvasLayer
 ##   Layers:   show/hide each part of the world (terrain, buildings, vegetation, sea life...)
 ##   Player:   speeds, jump, gravity, camera field of view and mouse sensitivity
 ##   Cheats:   teleports (town, gym, zoo, museum, summit, port, bridge), noclip, infinite
-##             air, time scale
+##             air, time scale, HUD values (money, wanted stars, health, armour, god mode, kill)
 ##   Stats:    fps, frame/process/physics time, draw calls, objects, triangles, video memory
 ## Graphics settings are saved to user://dev_menu.cfg and loaded on start (not in headless
-## runs, so tests always see the defaults). The stats can also stay on screen as an overlay.
+## runs, so tests always see the defaults). The on-screen stats (right side) can show extra
+## render counters.
 
 const CFG_PATH := "user://dev_menu.cfg"
 
@@ -24,7 +25,6 @@ var sun: DirectionalLight3D
 
 var _panel: PanelContainer
 var _stats: Label
-var _overlay: Label
 var _cfg := ConfigFile.new()
 var _appliers := {}           # key -> Callable(value) for saved settings
 var _controls := {}           # key -> control, to show loaded values
@@ -81,11 +81,10 @@ func _process(delta: float) -> void:
 	if _infinite_air:
 		player.oxygen = player.max_oxygen
 	_stat_timer -= delta
-	if _stat_timer <= 0.0 and (_panel.visible or _overlay.visible):
+	if _stat_timer <= 0.0 and _panel.visible:
 		_stat_timer = 0.25
 		var t := _stats_text()
 		_stats.text = t
-		_overlay.text = t
 
 
 # --- building the UI --------------------------------------------------------------------
@@ -117,17 +116,6 @@ func _build() -> void:
 	_player_tab(_tab(tabs, "Player"))
 	_cheats_tab(_tab(tabs, "Cheats"))
 	_stats_tab(_tab(tabs, "Stats"))
-
-	_overlay = Label.new()
-	_overlay.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_overlay.offset_left = -300
-	_overlay.offset_top = 12
-	_overlay.offset_right = -12
-	_overlay.add_theme_color_override("font_outline_color", Color.BLACK)
-	_overlay.add_theme_constant_override("outline_size", 4)
-	_overlay.add_theme_font_size_override("font_size", 13)
-	_overlay.visible = false
-	add_child(_overlay)
 
 
 func _tab(tabs: TabContainer, name: String) -> VBoxContainer:
@@ -360,13 +348,27 @@ func _cheats_tab(t: VBoxContainer) -> void:
 	_slider(t, "Fly speed", 5, 100, 1, player.noclip_speed, func(v: float) -> void: player.noclip_speed = v, "", "%.0f m/s")
 	_check(t, "Infinite air under water", false, func(on: bool) -> void: _infinite_air = on)
 	_slider(t, "Time scale", 0.1, 3.0, 0.05, 1.0, func(v: float) -> void: Engine.time_scale = v, "", "%.2f×")
+	_header(t, "HUD")
+	var st := player.stats
+	_slider(t, "Health", 0, 100, 1, st.health, func(v: float) -> void: st.set_health(maxf(v, 1.0)), "", "%.0f")
+	_slider(t, "Armour", 0, 100, 1, st.armor, func(v: float) -> void: st.set_armor(v), "", "%.0f")
+	_slider(t, "Wanted level", 0, 5, 1, st.wanted, func(v: float) -> void: st.set_wanted(int(v)), "", "%.0f ★")
+	var row := HBoxContainer.new()
+	t.add_child(row)
+	_button(row, "+$1000", func() -> void: st.add_money(1000))
+	_button(row, "+$100k", func() -> void: st.add_money(100000))
+	_button(row, "-$500", func() -> void: st.add_money(-500))
+	_button(row, "Hurt 20", func() -> void: st.damage(20.0))
+	_button(row, "Kill", func() -> void: st.set_health(0.0))
+	_check(t, "God mode (no damage)", false, func(on: bool) -> void: st.god_mode = on)
 
 
 func _stats_tab(t: VBoxContainer) -> void:
 	_stats = Label.new()
 	_stats.add_theme_font_size_override("font_size", 14)
 	t.add_child(_stats)
-	_check(t, "Keep stats on screen (overlay)", false, func(on: bool) -> void: _overlay.visible = on, "overlay")
+	_check(t, "Extra render counters in the on-screen stats", false, func(on: bool) -> void:
+		if main.stats_panel: main.stats_panel.extra = on, "overlay")
 	var tip := Label.new()
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size.x = 380

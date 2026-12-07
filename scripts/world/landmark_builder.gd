@@ -40,7 +40,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	blips.name = "Blips"
 	root.add_child(blips)
 	var ctx := {"map": map, "m": mats, "chunks": {}, "signs": signs, "blips": blips, "panel_mats": {},
-		"planar": {mats.plaza: true, mats.track: true}}
+		"planar": {mats.plaza: true, mats.track: true, mats.tartan: true}}
 
 	for b in map.buildings:
 		match b.feature:
@@ -341,18 +341,23 @@ static func _stadium(ctx: Dictionary, a: Dictionary) -> void:
 	for other in map.areas:
 		if other.kind == "pitch" and Geometry2D.is_point_in_polygon(other.center, poly):
 			pitch = other
+	var lay := StadiumBuilder.layout(map)
 	if not pitch.is_empty():
 		ctx.done[pitch.center] = true
 		_pitch(ctx, pitch, true)
 		var U := Vector2.from_angle(pitch.angle)
 		var V := Vector2(-U.y, U.x)
+		# floodlights in the corners, outside the running track
 		for su in [-1.0, 1.0]:
 			for sv in [-1.0, 1.0]:
-				var q: Vector2 = pitch.center + U * su * (pitch.size.x * 0.5 + 7.0) + V * sv * (pitch.size.y * 0.5 + 7.0)
-				if map.inside_building(q, 1.0) or map.road_clearance(q, true) < 1.0:
+				var q: Vector2 = pitch.center + U * su * (pitch.size.x * 0.5 + 12.0) + V * sv * (pitch.size.y * 0.5 + 15.0)
+				if map.inside_building(q, 1.0) or map.road_clearance(q, true) < 1.0 or not Geometry2D.is_point_in_polygon(q, poly):
 					continue
 				_floodlight(ctx, q, pitch.center)
-	# perimeter wall, with gaps where roads or buildings meet it
+	if not lay.is_empty():
+		StadiumBuilder.build(ctx, lay)
+	# perimeter wall (too tall to jump or climb), with gaps where roads or buildings meet it,
+	# a small pedestrian gate by the nearest road and the players' entrance behind the stand
 	var mb := _chunk(ctx, poly[0])
 	var pieces := []
 	for i in poly.size():
@@ -374,16 +379,21 @@ static func _stadium(ctx: Dictionary, a: Dictionary) -> void:
 		var a0: Vector2 = pieces[i][0]
 		var a1: Vector2 = pieces[i][1]
 		var mid := (a0 + a1) * 0.5
-		if map.road_clearance(mid, true) < 0.6 or map.inside_building(mid, 0.4) or absi(i - gate) <= 2:
+		if map.road_clearance(mid, true) < 0.6 or map.inside_building(mid, 0.4) or i == gate:
 			continue
+		if not lay.is_empty():
+			# players' entrance: the wall opens where the corridor under the stand points
+			var rel: Vector2 = mid - lay.c
+			if absf(rel.dot(lay.U)) < 3.6 and rel.dot(lay.V) * lay.side > lay.d_back:
+				continue
 		var y := _ground(ctx, mid)
-		_box(_chunk(ctx, mid), m.stadium_wall, Vector3(mid.x, y - 0.4, mid.y),
-			Vector3(a0.distance_to(a1) + 0.06, 3.0, 0.3), (a1 - a0).normalized(), true)
+		_box(_chunk(ctx, mid), m.stadium_wall, Vector3(mid.x, y - 0.6, mid.y),
+			Vector3(a0.distance_to(a1) + 0.06, StadiumBuilder.WALL_H + 0.6, 0.3), (a1 - a0).normalized(), true)
 		built += 1
-	# name over the gate, on a frame across the opening
+	# small gate: one wall piece wide, posts and a lintel, the name on the wall above it
 	if gate >= 0 and a.name != "":
-		var g0: Vector2 = pieces[maxi(gate - 2, 0)][0]
-		var g1: Vector2 = pieces[mini(gate + 2, pieces.size() - 1)][1]
+		var g0: Vector2 = pieces[gate][0]
+		var g1: Vector2 = pieces[gate][1]
 		var dir := (g1 - g0).normalized()
 		var out := Vector2(dir.y, -dir.x)
 		var centroid := Vector2.ZERO
@@ -396,10 +406,10 @@ static func _stadium(ctx: Dictionary, a: Dictionary) -> void:
 		var gy := maxf(_ground(ctx, g0), _ground(ctx, g1))
 		var mbg := _chunk(ctx, gm)
 		for q in [g0, g1]:
-			_box(mbg, m.stadium_wall, Vector3(q.x, _ground(ctx, q) - 0.4, q.y), Vector3(0.6, gy - _ground(ctx, q) + 5.4, 0.6), dir, true)
-		_box(mbg, m.stadium_wall, Vector3(gm.x, gy + 3.9, gm.y), Vector3(g0.distance_to(g1) + 0.6, 1.1, 0.4), dir, false)
-		_sign(ctx, gm + out * 0.2, gy + 4.45, out, a.name.to_upper(), "stadium", 80, 0.0065,
-			g0.distance_to(g1), FEATURE_RANGE)
+			_box(mbg, m.stadium_wall, Vector3(q.x, _ground(ctx, q) - 0.6, q.y), Vector3(0.6, gy - _ground(ctx, q) + StadiumBuilder.WALL_H + 1.4, 0.6), dir, true)
+		_box(mbg, m.stadium_wall, Vector3(gm.x, gy + 2.5, gm.y), Vector3(g0.distance_to(g1) + 0.6, StadiumBuilder.WALL_H - 2.5, 0.4), dir, true)
+		_sign(ctx, gm + out * 0.25, gy + 3.5, out, a.name.to_upper(), "stadium", 80, 0.0065,
+			10.0, FEATURE_RANGE)
 	var blip := Marker3D.new()
 	blip.name = "Blip_stadium"
 	var cpos: Vector2 = pitch.center if not pitch.is_empty() else poly[0]

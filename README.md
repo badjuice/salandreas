@@ -18,13 +18,32 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Q | Roll |
 | Jump at a wall | Grab the ledge. A/D shimmy, W or Space climb up, S or C let go, S+Space kick off |
 | Walk into a ladder | Climb it (W/S), Space jumps off |
-| In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air |
+| In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air (then health drains) |
+| Right mouse (hold) | Fighting stance with fists: face the camera, strafe |
+| Left mouse (in stance) | Punch: jab and cross in turn |
+| F (in stance) | Kick |
+| Space (in stance) | Dodge |
 | Esc | Free / recapture the mouse |
 | M | Big map (wheel zoom, drag or WASD pan, C centre on player, M/Esc close) |
 | Tab | Dev menu: graphics, layers, player tuning, cheats (teleports, noclip), stats |
-| F1 | Hide / show help and debug line |
+| F1 | Hide / show the controls (left) and stats (right) |
 
-`E` (interact) and `F` (vehicle_enter) are already in the input map for later.
+`E` (interact), `F` (enter vehicle), `H` (horn) are in the input map for the vehicles.
+
+### HUD
+
+GTA San Andreas layout in the top-right corner (`scripts/ui/game_hud.gd`): the equipped weapon
+(fists for now), health and armour bars, the O2 bar in the water, money in Cape Verdean
+escudos written the local way (`00017438$00`, the cifrão is the decimal separator) and the
+wanted stars. Text is Pricedown when `assets/fonts/pricedown.otf` (or `.ttf`) is present,
+otherwise a heavy system font (`scripts/ui/hud_font.gd`). Armour absorbs damage first,
+except drowning and falls. At zero health: WASTED (the picture drains to grey, the camera
+rises and sways), then you wake up outside the hospital without $100. The dev menu's Cheats
+tab sets money, wanted level, health and armour.
+
+Controls are listed one per line on the left (the driving list in a vehicle); stats one per
+line on the right: fps, frame time, CPU % of this process (`/proc/self/stat`), RAM, VRAM,
+draw calls, triangles, position, speed, state, neighbourhood.
 
 ## How the world is made
 
@@ -85,6 +104,7 @@ builders change; the results are saved in the project.
 | Buildings | `scripts/world/building_builder.gd` |
 | Trees + wild vegetation | `scripts/world/vegetation_builder.gd`, `scripts/world/instanced_chunk.gd` |
 | Landmarks, signs, stadium, pitches, minimap blips | `scripts/world/landmark_builder.gd` |
+| Stadium: running track, grandstand, commentary booth, players' entrance, tunnel, locker rooms | `scripts/world/stadium_builder.gd` |
 | Sea (wavy water, two-sided so it shows from below) | `scripts/world/sea_builder.gd`, `shaders/sea.gdshader` |
 | Sea bed life: algae, sea grass, rocks, starfish, fish schools | `scripts/world/underwater_builder.gd`, `shaders/fish.gdshader`, `shaders/sway.gdshader` |
 | Alley walls, summit road wall, roof ladders | `scripts/world/wall_builder.gd` |
@@ -101,8 +121,18 @@ builders change; the results are saved in the project.
   centre), recessed top floors, parapets, roof clutter (water tanks, stair huts, rebar of
   unfinished floors); walls that close the gaps narrower than 4.5 m between houses where they
   open onto a street; the wall along the downhill side of the track up Monte Curral.
-- `tools/islands.py` (runs last): grows the heightmap 344 m south and shapes three islets with
-  flat plateaus and beaches, plus `islands.json` (outlines, plateaus, bridge ends).
+- `tools/islands.py`: grows the heightmap south and shapes three islets about 300 m apart
+  with irregular coastlines (harmonics plus a headland each, kept away from the bridge
+  landings), flat plateaus and beaches, plus `islands.json` (outlines, plateaus, bridge ends).
+- `tools/seabed.py`: rolling dunes, rocky ridges and hollows on the sea bed, faded out
+  towards the beaches; the underwater builder scatters big boulders (with collision) on it.
+- `tools/districts.py` (runs last): neighbourhoods of about the same size, bordered by roads
+  wherever there is one (the land minus the road ribbons is split into blocks, which an
+  area-balanced, connectivity-keeping grouping assigns to districts). Names are the real
+  neighbourhoods of Espargos from OSM, then other real Sal place names. Unnamed streets get
+  fictional Cape Verdean names (streets passing a landmark take its name, e.g. *Rua do
+  Estádio*), plazas and pitches get names too. Output: `districts.png/json`, names in
+  `roads.json`. It can run on its own after the converter.
 
 ## Gym, zoo and museum
 
@@ -155,12 +185,17 @@ best graphics settings for a machine and to see what costs what:
 - `scripts/player/camera_rig.gd`: SpringArm orbit camera, with a wider field of view when sprinting.
 - `scripts/ui/minimap.gd`: an orthographic camera in a SubViewport renders only layer 20,
   coloured like the GTA San Andreas radar (`MinimapGeometry.COLORS`).
-  The map turns with the camera, like in GTA. Police, hospital, fire station and stadium show
+  The map turns with the camera, like in GTA. Police, hospital, fire station, stadium, port, gym, zoo and museum show
   as blips, pinned to the rim when they're out of range.
-- Bottom-right: street and district name when they change (GTA-style).
+- Bottom-right: street and neighbourhood name in Pricedown when they change (GTA-style),
+  and the vehicle name when getting in.
 - `scripts/ui/big_map.gd`: the full-screen map on M. A second orthographic camera over the
-  same layer-20 geometry, north-up, with blips, place names and a scale bar. It pauses the
-  game while open.
+  same layer-20 geometry, north-up, with blips, dashed neighbourhood borders and names, plaza
+  names close up, and a scale bar. It pauses the game while open.
+- Melee: `RMB` stance (legs walk, upper body holds the guard of `Punch_Enter`), `Punch_Jab` /
+  `Punch_Cross` in turn, a procedural front kick (`scripts/player/kick_leg.gd`, the library has
+  no kick clip) and a dodge roll. Hits shove loose physics bodies and call `take_hit()` on
+  anything that has it (for enemies later).
 
 The character asset also has `Pistol_*`, `Punch_*` and `Driving` animations for later.
 
@@ -172,6 +207,10 @@ godot --headless --script res://tests/test_coast.gd       # beaches, jetties, qu
 godot --headless --script res://tests/test_mountain.gd    # Monte Curral can't be walked straight up from most sides
 godot --headless --script res://tests/test_gym.gd         # runs the player through every gym case + roll, swim, dive
 godot --headless --script res://tests/test_signs.gd       # the sign clearance check catches planted clashes
+godot --headless --script res://tests/test_districts.gd   # neighbourhoods cover the town, similar sizes, every road named
+godot --headless --script res://tests/test_stadium.gd     # walk in through the players' entrance and tunnel; wall out of reach
+godot --script res://tests/capture_v10.gd -- /some/dir    # HUD, stance/punch/kick, diving, big map, WASTED, islets, sea bed
+godot --script res://tests/capture_stadium.gd -- /some/dir   # stadium: stand, tunnel, entrance, locker rooms, booth
 godot --script res://tests/capture_v07.gd -- /some/dir    # big map, 3D island text
 godot --script res://tests/capture_v08.gd -- /some/dir    # museum scale model, island captions
 godot --script res://tests/capture_v09.gd -- /some/dir    # fog and render distance, before/after, timed

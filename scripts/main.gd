@@ -1,7 +1,8 @@
 extends Node3D
-## Game entry point: puts the player on the spawn marker baked into the world and runs the HUD
-## (help line, debug line, breath bar) and the underwater look (blue fog and tint when the
-## camera is below the sea surface).
+## Game entry point: puts the player on the spawn marker baked into the world, builds the HUD
+## (GTA-style money/health/armour/O2/wanted block, controls on the left, stats on the right,
+## WASTED screen) and runs the underwater look (blue fog and tint when the camera is below
+## the sea surface).
 
 const UNDERWATER_FOG := Color(0.06, 0.32, 0.42)
 const UNDERWATER_FOG_DENSITY := 0.07
@@ -14,15 +15,17 @@ const FOG_BEGIN := 30.0
 
 @onready var world: Node3D = $World
 @onready var player: Player = $Player
-@onready var help: Label = $HUD/Help
-@onready var debug_label: Label = $HUD/Debug
 @onready var env: Environment = $WorldEnvironment.environment
 
 var sea_level := 0.0
 var _underwater := false
 var _fog := {}
 var _tint: ColorRect
-var _breath: ProgressBar
+var hud: GameHud
+var help: HelpPanel
+var stats_panel: StatsPanel
+var wasted: WastedScreen
+var _map: MapData
 
 
 func _ready() -> void:
@@ -42,15 +45,22 @@ func _ready() -> void:
 	_tint.visible = false
 	$HUD.add_child(_tint)
 	$HUD.move_child(_tint, 0)
-	_breath = ProgressBar.new()
-	_breath.max_value = player.max_oxygen
-	_breath.show_percentage = false
-	_breath.custom_minimum_size = Vector2(220, 12)
-	_breath.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_breath.position = Vector2(-110, -60)
-	_breath.modulate = Color(0.6, 0.9, 1.0)
-	_breath.visible = false
-	$HUD.add_child(_breath)
+	hud = GameHud.new()
+	hud.name = "GameHud"
+	hud.setup(player)
+	$HUD.add_child(hud)
+	help = HelpPanel.new()
+	help.name = "Help"
+	help.setup(player)
+	$HUD.add_child(help)
+	stats_panel = StatsPanel.new()
+	stats_panel.name = "Stats"
+	stats_panel.setup(player, world.get_node_or_null("LocationInfo"))
+	$HUD.add_child(stats_panel)
+	wasted = WastedScreen.new()
+	wasted.name = "Wasted"
+	$HUD.add_child(wasted)
+	player.stats.died.connect(_on_player_died)
 	var dev := DevMenu.new()
 	dev.name = "DevMenu"
 	dev.setup(self)
@@ -64,7 +74,7 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_help"):
 		help.visible = not help.visible
-		debug_label.visible = help.visible
+		stats_panel.visible = help.visible
 
 
 func _process(_delta: float) -> void:
@@ -77,12 +87,6 @@ func _process(_delta: float) -> void:
 		env.fog_light_color = UNDERWATER_FOG if under else _fog.color
 		env.fog_density = UNDERWATER_FOG_DENSITY if under else _fog.density
 		env.fog_sky_affect = 1.0 if under else _fog.sky
-	_breath.visible = player.oxygen < player.max_oxygen - 0.05
-	_breath.value = player.oxygen
-	if debug_label.visible:
-		var p := player.global_position
-		debug_label.text = "v%s   %d fps   pos %.0f, %.1f, %.0f   speed %.1f m/s   %s" % [
-			ProjectSettings.get_setting("application/config/version", "?"), Engine.get_frames_per_second(), p.x, p.y, p.z, player.horizontal_speed(), Player.State.keys()[player.state]]
 
 
 ## Camera far plane and the end of the depth fog together (the dev menu's Render distance).
@@ -90,3 +94,38 @@ func set_view_distance(d: float) -> void:
 	env.fog_depth_end = d * 0.96
 	if player.camera_rig:
 		player.camera_rig.camera.far = d
+
+
+# ------------------------------------------------------------------- WASTED --
+
+func _on_player_died() -> void:
+	await get_tree().create_timer(0.6 * Engine.time_scale).timeout
+	wasted.play(_respawn_at_hospital)
+
+
+## GTA: you wake up outside the hospital, a bit poorer.
+func _respawn_at_hospital() -> void:
+	var at := hospital_spawn()
+	player.respawn(at.origin, at.basis.get_euler().y)
+
+
+## Standing spot on the street in front of the hospital (or the spawn marker if there is none).
+func hospital_spawn() -> Transform3D:
+	if _map == null:
+		_map = MapData.new()
+		_map.load_dir("res://data/espargos")
+	for b in _map.buildings:
+		if b.kind != "hospital":
+			continue
+		var c: Vector2 = b.center
+		var out := Vector2.ZERO
+		var front: Variant = b.get("front")
+		if front is Dictionary:
+			c = front.pos
+			out = (front.normal as Vector2).normalized()
+		var p := c + out * 4.0
+		var pos := Vector3(p.x, _map.height_at(p.x, p.y) + 0.4, p.y)
+		var yaw := atan2(-out.x, -out.y) if out != Vector2.ZERO else 0.0
+		return Transform3D(Basis(Vector3.UP, yaw), pos)
+	var sp := world.get_node_or_null("PlayerSpawn") as Marker3D
+	return Transform3D(Basis(Vector3.UP, sp.global_rotation.y), sp.global_position + Vector3.UP * 0.3) if sp else Transform3D()

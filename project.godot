@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Salandreas"
 config/description="Open-world prototype set in Espargos, Sal."
-config/version="0.9.1"
+config/version="0.10.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
@@ -67,6 +67,22 @@ interact={
 vehicle_enter={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":70)]
+}
+lock_on={
+"deadzone": 0.2,
+"events": [Object(InputEventMouseButton,"button_index":2,"pressed":false,"double_click":false)]
+}
+attack={
+"deadzone": 0.2,
+"events": [Object(InputEventMouseButton,"button_index":1,"pressed":false,"double_click":false)]
+}
+handbrake={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":32)]
+}
+horn={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":72)]
 }
 toggle_mouse={
 "deadzone": 0.2,

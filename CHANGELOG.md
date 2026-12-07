@@ -9,6 +9,63 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-07
+
+### Added
+- GTA San Andreas-style HUD in the top-right corner, scaled with the window: weapon icon
+  (fists, "Fist" by Lorc from game-icons.net, CC BY 3.0) and name, health and armour bars,
+  O2 bar only in the water, money in Cape Verdean escudos (`00017438$00`, counting up and down
+  to the real value), and five wanted stars (gold when wanted, flashing after a change). Bars
+  flash when hit and health blinks under 25 %.
+- Health, armour, money, wanted level (`scripts/player/player_stats.gd`). Armour soaks
+  damage first, except drowning and falls. Out of air: 10 health a second. Landing faster
+  than 15 m/s (about an 11 m drop) hurts; a landing roll softens it.
+- WASTED: hit reaction, the body falls over, the picture drains to grey in slow motion, the
+  camera rises over the body and sways side to side, "WASTED" in red, then a fade and you
+  wake up outside the hospital with full health, $100 less and no wanted stars.
+- Fists: hold RMB for the fighting stance (face the camera, strafe), LMB punches (jab and
+  cross in turn), F kicks (procedural leg, `scripts/player/kick_leg.gd`), Space dodges.
+  Hits shove physics objects and call `take_hit()` on anything that has it.
+- Neighbourhoods (`tools/districts.py`): nine of about the same size (85-114 % of the
+  target), bordered by roads wherever there is one, named after the real neighbourhoods of
+  Espargos (Preguiça, Bairro Novo I and II, Hortelã de Cima, Chã Matia, Chã de Fraqueza,
+  Monte Curral) and other real Sal places (Fontona, Ponta Preta). The location text and the
+  stats show them; the big map draws dashed borders and names.
+- Fictional street names for every unnamed road (116 streets, Cape Verdean flavour; streets
+  passing a landmark take its name) and names for plazas, pitches and pools.
+- Stadium (`scripts/world/stadium_builder.gd`): 6-lane running track around the pitch; a
+  grandstand along one long side with seats in flag colours, aisles and side stairs; the
+  commentary booth ("Rádio Morabeza") on the very top, reached by a ladder up the back; under
+  the stand, the players' entrance from outside, a corridor to the tunnel onto the pitch, and
+  home and away locker rooms (lockers, benches, tactics board, lights).
+- Sea bed relief (`tools/seabed.py`): dunes, rocky ridges and hollows, plus about 700 big
+  boulders (3-10 m, with collision).
+- Gym, zoo and museum icons on the minimap and the big map.
+- Input actions: `lock_on` (RMB), `attack` (LMB), `handbrake` (Space), `horn` (H).
+- Dev menu Cheats: money, wanted level, health, armour, hurt, kill, god mode.
+- Tests: `test_districts.gd`, `test_stadium.gd`, melee/health/death checks in
+  `test_player.gd`; captures `capture_v10.gd`, `capture_stadium.gd`.
+
+### Changed
+- Controls are listed one per line on the left (driving controls in a vehicle), and the stats
+  one per line on the right, under the HUD: fps, frame time, CPU % of the game process, RAM,
+  VRAM, draw calls, triangles, position, speed, state, neighbourhood. They replace the old
+  debug line and the dev menu's stats overlay (the dev menu option now adds extra render
+  counters).
+- Location text (street, neighbourhood) in the HUD font, larger, GTA-style.
+- Stadium walls 3 m → 4.5 m, too tall to jump or climb; the entrance by the road is a small
+  pedestrian gate under the stadium name. The houses the map data had inside the stadium are
+  gone.
+- The gym, zoo and museum islets are about 300 m apart (was 180 m), with irregular coastlines:
+  stronger shoreline harmonics and a headland or spit on each, plateau edges that follow them.
+
+### Removed
+- The breath bar under the crosshair (now the HUD's O2 bar) and the old one-line debug text.
+
+### Notes
+- Pricedown (Typodermic, free for commercial use) is not bundled. Put `pricedown.otf` or
+  `.ttf` in `assets/fonts/` and the HUD uses it.
+
 ## [0.9.1] - 2026-12-07
 
 ### Changed

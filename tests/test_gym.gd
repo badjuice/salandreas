@@ -167,7 +167,13 @@ func _roll_and_water(main: Node) -> void:
 	await _frames(10)
 	_check(player.state == Player.State.GROUND and not player.crouching, "roll ends standing")
 	# deep water south of the gym
+	# (the shore and the sea bed are irregular: look for 4+ m of water off the south side)
 	var p := c + Vector2(0, isl.radii.y + 40.0)
+	for k in 60:
+		var q: Vector2 = c + Vector2.from_angle(PI * (0.2 + 0.6 * (k % 10) / 9.0)) * (isl.radii.y + 35.0 + 6.0 * (k / 10))
+		if map.sea_level - map.height_at(q.x, q.y) > 4.5:
+			p = q
+			break
 	_check(map.sea_level - map.height_at(p.x, p.y) > 4.0, "deep water for the swim test (%.1f m)" % (map.sea_level - map.height_at(p.x, p.y)))
 	player.teleport(Vector3(p.x, map.sea_level - 0.5, p.y), 0.0)
 	await _frames(120)
@@ -195,7 +201,14 @@ func _roll_and_water(main: Node) -> void:
 	await _frames(30)
 	_check(player.state == Player.State.SWIM, "Space brings the player back to the surface (state %s)" % Player.State.keys()[player.state])
 	# swim back to the island and walk out
-	player.teleport(Vector3(c.x, map.sea_level - 0.5, c.y + isl.radii.y + 8.0), 0.0)
+	# a spot just off the beach, swimming straight at the island centre
+	var off := c + Vector2(0, isl.radii.y + 8.0)
+	for r in range(0, 120, 2):
+		var q := c + Vector2(0, isl.radii.y * 0.8 + r)
+		if map.sea_level - map.height_at(q.x, q.y) > 1.6:
+			off = q + Vector2(0, 4.0)
+			break
+	player.teleport(Vector3(off.x, map.sea_level - 0.5, off.y), 0.0)
 	await _frames(30)
 	_hold(Vector2(0, -1), false)
 	await _frames(600)

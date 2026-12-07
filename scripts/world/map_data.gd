@@ -20,6 +20,12 @@ var green_mask_path: String
 var areas: Array = []        # landmarks: {kind, name, polygon: PackedVector2Array, ...} (pitch/stadium/plaza/pool)
 var points: Array = []       # landmarks: {kind, name, pos: Vector2} (obelisk/statue/fuel)
 var places: Array = []       # district / hill names: {name, pos: Vector2, type}
+# neighbourhoods (tools/districts.py): {name, real, centroid: Vector2, area}; the mask is one
+# byte per heightmap sample (0 = none, i + 1 = district i); spots = small named places
+# {name, kind, pos: Vector2, radius} (plazas, pitches, pools)
+var districts: Array = []
+var district_mask: PackedByteArray
+var spots: Array = []
 
 # coast (coast.json): sea level, ring road loop, beach palms and the fishing port
 var sea_level := 0.0
@@ -127,6 +133,18 @@ func load_dir(dir: String) -> Error:
 				"pos": Vector2(pt.pos[0], pt.pos[1])})
 		for pl in lm.get("places", []):
 			places.append({"name": String(pl.name), "type": String(pl.type), "pos": Vector2(pl.pos[0], pl.pos[1])})
+	if FileAccess.file_exists(dir.path_join("districts.json")):
+		var dj: Dictionary = _read_json(dir.path_join("districts.json"))
+		for d in dj.get("districts", []):
+			districts.append({"name": String(d.name), "real": bool(d.get("real", true)),
+				"centroid": Vector2(d.centroid[0], d.centroid[1]), "area": float(d.area)})
+		for sp in dj.get("spots", []):
+			spots.append({"name": String(sp.name), "kind": String(sp.kind),
+				"pos": Vector2(sp.pos[0], sp.pos[1]), "radius": float(sp.radius)})
+		var img := Image.load_from_file(ProjectSettings.globalize_path(dir.path_join("districts.png")))
+		if img and img.get_width() == cols and img.get_height() == rows:
+			img.convert(Image.FORMAT_L8)
+			district_mask = img.get_data()
 	if FileAccess.file_exists(dir.path_join("coast.json")):
 		_load_coast(_read_json(dir.path_join("coast.json")))
 		coast_mask_path = dir.path_join("coast_mask.png")
@@ -152,6 +170,7 @@ func load_dir(dir: String) -> Error:
 		for b in isl.bridges:
 			bridges.append({"name": String(b.name), "kind": String(b.kind), "width": float(b.width),
 				"a": Vector3(b.a[0], b.a[2], b.a[1]), "b": Vector3(b.b[0], b.b[2], b.b[1])})
+	StadiumBuilder.prepare(self)    # no houses inside the stadium, level ground under the stand
 	_build_hashes()
 	return OK
 
@@ -364,3 +383,14 @@ static func _read_json(path: String) -> Variant:
 		push_error("missing map file: " + path)
 		return {}
 	return JSON.parse_string(txt)
+
+
+## Index of the neighbourhood at p, or -1 (sea, islets).
+func district_at(p: Vector2) -> int:
+	if district_mask.is_empty():
+		return -1
+	var c := int(round((p.x - origin.x) / step))
+	var r := int(round((p.y - origin.y) / step))
+	if c < 0 or r < 0 or c >= cols or r >= rows:
+		return -1
+	return district_mask[r * cols + c] - 1

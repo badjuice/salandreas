@@ -1,15 +1,26 @@
 class_name LocationInfo
 extends Node
-## Street and district names for any point of the map, baked from OpenStreetMap data.
-## The HUD asks it where the player is (GTA-style location text).
+## Street and neighbourhood names for any point of the map, baked from tools/districts.py
+## (neighbourhoods of about the same size, bordered by roads, with real Sal names) and the
+## road names (real OSM names plus fictional ones). The HUD asks it where the player is
+## (GTA-style location text).
 
-## Local names only count within a radius: hill tops (Monte Curral) and the harbour.
+## Local names win within a radius: hill tops (Monte Curral), the harbour, islets, the bridge.
 const LOCAL_RADIUS := {"peak": 160.0, "volcano": 160.0, "harbour": 90.0, "islet": 110.0, "bridge": 120.0}
 
 @export var default_zone := "Espargos"
 @export var place_names: PackedStringArray
 @export var place_pos: PackedVector2Array
-@export var place_radius: PackedFloat32Array   # 0 = nearest place wins
+@export var place_radius: PackedFloat32Array
+@export var district_names: PackedStringArray
+@export var district_mask: PackedByteArray
+@export var mask_cols := 0
+@export var mask_rows := 0
+@export var mask_origin := Vector2.ZERO
+@export var mask_step := 2.0
+@export var spot_names: PackedStringArray
+@export var spot_pos: PackedVector2Array
+@export var spot_radius: PackedFloat32Array
 @export var street_names: PackedStringArray
 @export var seg_a: PackedVector2Array
 @export var seg_b: PackedVector2Array
@@ -24,9 +35,22 @@ static func build(map: MapData) -> LocationInfo:
 		if pl.type == "town":
 			info.default_zone = pl.name
 			continue
+		if not LOCAL_RADIUS.has(pl.type):
+			continue      # suburbs: the neighbourhood mask covers them
 		info.place_names.append(pl.name)
 		info.place_pos.append(pl.pos)
-		info.place_radius.append(LOCAL_RADIUS.get(pl.type, 0.0))
+		info.place_radius.append(LOCAL_RADIUS[pl.type])
+	for d in map.districts:
+		info.district_names.append(d.name)
+	info.district_mask = map.district_mask
+	info.mask_cols = map.cols
+	info.mask_rows = map.rows
+	info.mask_origin = map.origin
+	info.mask_step = map.step
+	for sp in map.spots:
+		info.spot_names.append(sp.name)
+		info.spot_pos.append(sp.pos)
+		info.spot_radius.append(sp.radius)
 	var ids := {}
 	for road in map.roads:
 		if road.name == "":
@@ -43,24 +67,39 @@ static func build(map: MapData) -> LocationInfo:
 	return info
 
 
-## District name: the nearest named place (hill tops and the harbour win close to them).
+## Neighbourhood name (local names such as the summit or an islet win close to them).
 func zone_at(p: Vector2) -> String:
-	var best := default_zone
-	var best_d := INF
 	for i in place_names.size():
-		var d := p.distance_to(place_pos[i])
-		if place_radius[i] > 0.0:
-			if d < place_radius[i]:
-				return place_names[i]
-			continue
-		if d < best_d:
-			best_d = d
-			best = place_names[i]
-	return best
+		if p.distance_to(place_pos[i]) < place_radius[i]:
+			return place_names[i]
+	var d := district_index(p)
+	if d < 0:
+		# in the sea just off the coast: the nearest neighbourhood within 60 m
+		for r in [10.0, 25.0, 40.0, 60.0]:
+			for k in 8:
+				d = district_index(p + Vector2.from_angle(k * TAU / 8.0) * r)
+				if d >= 0:
+					return district_names[d]
+		return default_zone
+	return district_names[d]
 
 
-## Name of the street at p, or "" when not on a named street.
+func district_index(p: Vector2) -> int:
+	if district_mask.is_empty():
+		return -1
+	var c := int(round((p.x - mask_origin.x) / mask_step))
+	var r := int(round((p.y - mask_origin.y) / mask_step))
+	if c < 0 or r < 0 or c >= mask_cols or r >= mask_rows:
+		return -1
+	var v := district_mask[r * mask_cols + c]
+	return v - 1 if v > 0 and v <= district_names.size() else -1
+
+
+## Name of the street (or plaza / pitch) at p, or "" when not on a named one.
 func street_at(p: Vector2) -> String:
+	for i in spot_names.size():
+		if p.distance_to(spot_pos[i]) < spot_radius[i] * 0.7:
+			return spot_names[i]
 	var best := ""
 	var best_d := INF
 	for i in seg_a.size():
