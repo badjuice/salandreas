@@ -13,6 +13,34 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.15.3] - 2026-12-07
+
+### Added
+- 3-hit fist combo, as in San Andreas: LMB three times in a row is jab, cross, then a slower
+  hook with a longer step in (20 damage) that knocks people down. Wait more than 0.6 s between
+  punches and it starts over at the jab.
+
+### Changed
+- Wall textures start at the bottom-left corner of every wall: a whole row of squares sits on
+  the lowest ground in front of each wall (on slopes, the low end) and every wall starts with a
+  whole column at its left end, instead of running on round the corner from the last wall and
+  down from the roof line. The plinth band follows the wall's own ground.
+- Where a sidewalk runs along a plaza, the sidewalk is cobbled and the plaza keeps the
+  calçada, so two calçada patterns never sit side by side.
+- Where two roads run close together (side by side, or meeting at a narrow angle) the strip of
+  ground between them is paved: each road's sidewalk reaches half way across, in cobbles, so
+  no bare sand is left between them and no two calçada patterns meet. Roads without
+  sidewalks pave such a strip too (up to 2.4 m).
+- A punched pedestrian staggers on the spot (long enough for the rest of a combo) and runs off
+  once the hits stop, instead of running after the first jab; a jab or cross knocks them down
+  less often (8%, was 25%).
+
+### Fixed
+- Pieces of sidewalk were missing opposite T-junctions: the round end of the side road just
+  reached the far edge of the main road and counted as a junction there; only a real overlap
+  (over 30 cm) does now.
+- Sidewalks between two close roads were dropped whole, leaving strips and wedges of bare sand.
+
 ## [0.15.2] - 2026-12-07
 
 ### Added

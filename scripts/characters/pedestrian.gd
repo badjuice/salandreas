@@ -125,6 +125,9 @@ func _lod(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	_t += delta
 	_lod(delta)
+	if _stun > 0.0 and mode not in [Mode.RAGDOLL, Mode.DEAD, Mode.DRIVE]:
+		_stun -= delta           # staggering from a punch: rooted to the spot
+		return
 	match mode:
 		Mode.WALK:
 			_walk(delta, walk_speed)
@@ -255,6 +258,10 @@ func hit_by_vehicle(v: Node3D, vel: Vector3) -> void:
 
 
 ## Called by the player's punches and kicks (Player._melee_strike).
+var _stun := 0.0
+var _hit_token := 0     # the latest hit; a stagger only ends in flight if no hit came after
+
+
 func take_hit(damage: float, by: Node3D, kind: String) -> void:
 	var from := by.global_position
 	if mode == Mode.DRIVE or is_down():
@@ -265,13 +272,19 @@ func take_hit(damage: float, by: Node3D, kind: String) -> void:
 	var away := global_position - from
 	away.y = 0.0
 	away = away.normalized()
-	if health <= 0.0 or kind == "kick" or _rng.randf() < 0.25:
-		_go_limp(away * 2.5 + Vector3.UP * 1.0, away * (90.0 if kind == "kick" else 50.0))
+	var heavy := kind == "kick" or kind == "hook"
+	if health <= 0.0 or heavy or _rng.randf() < 0.08:
+		_go_limp(away * (3.2 if kind == "hook" else 2.5) + Vector3.UP * 1.0, away * (90.0 if heavy else 50.0))
 	else:
+		# stagger: rocked back, rooted to the spot long enough for the next hit of a combo;
+		# runs off once the hits stop
 		_play("Hit_Chest")
 		_clip = ""
-		get_tree().create_timer(0.5).timeout.connect(func() -> void:
-			if is_instance_valid(self) and not is_down():
+		_hit_token += 1
+		_stun = 0.9
+		var token := _hit_token
+		get_tree().create_timer(0.9).timeout.connect(func() -> void:
+			if is_instance_valid(self) and not is_down() and token == _hit_token:
 				_flee_from(from))
 
 

@@ -321,6 +321,27 @@ func road_clearance(p: Vector2, include_sidewalk := true, exclude := -1) -> floa
 	return best
 
 
+## Index of the road whose surface is nearest to p (or -1 when none is within a cell).
+func nearest_road(p: Vector2, exclude := -1) -> int:
+	var best := INF
+	var out := -1
+	var cell := _cell(p)
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			for e in _road_hash.get(cell + Vector2i(dx, dz), []):
+				if e.x == exclude:
+					continue
+				var road: Dictionary = roads[e.x]
+				var a: Vector3 = road.points[e.y]
+				var b: Vector3 = road.points[e.y + 1]
+				var q := Geometry2D.get_closest_point_to_segment(p, Vector2(a.x, a.z), Vector2(b.x, b.z))
+				var c: float = p.distance_to(q) - float(road.width) * 0.5
+				if c < best:
+					best = c
+					out = e.x
+	return out
+
+
 # ---------------------------------------------------------------- buildings --
 
 func buildings_near(p: Vector2, radius: float) -> Array:

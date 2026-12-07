@@ -91,6 +91,9 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export var dodge_speed := 8.5
 @export var dodge_time := 0.5
 @export var punch_damage := 8.0
+@export var hook_time := 0.6            # the third hit of the combo: slower, heavier
+@export var hook_damage := 20.0
+@export var combo_window := 0.6         # LMB again within this after a punch: next hit of the combo
 @export var kick_damage := 14.0
 @export var melee_reach := 1.0
 @export var melee_push := 6.0           # impulse on loose physics objects (N·s)
@@ -152,7 +155,8 @@ var _roll_held := false
 var _attack_held := false
 var _use_held := false
 var _attack_buffer := 0.0
-var _combo := 0                     # 0 jab, 1 cross
+var _combo := 0                     # next hit: 0 jab, 1 cross, 2 hook (GTA SA 3-hit combo)
+var _combo_left := 0.0               # time left to chain the next hit
 var _kick: KickLeg
 var _rising_from_jump := false
 var _air_time := 0.0
@@ -221,6 +225,8 @@ func _physics_process(delta: float) -> void:
 	_attack_held = attack_input
 	_use_held = use_input
 	_attack_buffer = 0.2 if attack_pressed else _attack_buffer - delta
+	if state != State.PUNCH:
+		_combo_left -= delta
 	var jump_pressed := jump_input and not _jump_held
 	var crouch_pressed := crouch_input and not _crouch_held
 	var roll_pressed := roll_input and not _roll_held
@@ -1040,20 +1046,31 @@ func _fight_stance(delta: float, jump_pressed: bool, use_pressed: bool) -> bool:
 	return true
 
 
+## GTA SA fists: LMB, LMB, LMB = jab, cross, then a big hook that knocks people down. Wait
+## too long between presses and it starts over at the jab.
 func _start_punch() -> void:
 	_attack_buffer = 0.0
+	if _combo_left <= 0.0:
+		_combo = 0
 	_move = {"hit": false, "combo": _combo}
 	_set_state(State.PUNCH)
-	_travel("jab" if _combo == 0 else "cross")
-	_combo = 1 - _combo
+	_travel(["jab", "cross", "hook"][_combo])
+	_combo = (_combo + 1) % 3
 
 
 func _punch(delta: float) -> void:
-	_melee_step(delta, 1.2 if _t < punch_time * 0.4 else 0.0)
-	if not _move.hit and _t > punch_time * 0.45:
+	var hook: bool = _move.combo == 2
+	var dur := hook_time if hook else punch_time
+	# the hook steps in further, with the weight behind it
+	_melee_step(delta, (2.2 if hook else 1.2) if _t < dur * 0.4 else 0.0)
+	if not _move.hit and _t > dur * 0.45:
 		_move.hit = true
-		_melee_strike(1.35, punch_damage, "punch")
-	if _t >= punch_time:
+		if hook:
+			_melee_strike(1.4, hook_damage, "hook")
+		else:
+			_melee_strike(1.35, punch_damage, "punch")
+	if _t >= dur:
+		_combo_left = 0.0 if hook else combo_window
 		_end_melee()
 
 
@@ -1823,6 +1840,7 @@ func _setup_animation() -> void:
 	sm.add_node("fight", _fight_tree(ap), Vector2(1100, 300))
 	sm.add_node("jab", _scaled(_anim_node("Punch_Jab")), Vector2(1300, 200))
 	sm.add_node("cross", _scaled(_anim_node("Punch_Cross")), Vector2(1300, 400))
+	sm.add_node("hook", _scaled(_anim_node("Punch_Cross")), Vector2(1300, 500))
 	sm.add_node("drive", _anim_node("Driving"), Vector2(1500, 100))
 	sm.add_node("sit_in", _scaled(_anim_node("Sitting_Enter")), Vector2(1500, 300))
 	sm.add_node("sit_out", _scaled(_anim_node("Sitting_Exit")), Vector2(1500, 500))
@@ -1843,8 +1861,8 @@ func _setup_animation() -> void:
 	# the new states connect to everything; longer blends between the calm ones (no snapping),
 	# short ones into the quick moves (a punch has to start now)
 	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder", "hit", "fight", "jab", "cross",
-		"drive", "sit_in", "sit_out", "interact"]
-	var quick := ["jab", "cross", "roll", "hit", "jump_start"]
+		"hook", "drive", "sit_in", "sit_out", "interact"]
+	var quick := ["jab", "cross", "hook", "roll", "hit", "jump_start"]
 	for a in all:
 		for b in all:
 			if a != b and not sm.has_transition(a, b):
@@ -1864,6 +1882,7 @@ func _setup_animation() -> void:
 	_anim_tree.set("parameters/climb/speed/scale", 1.6)
 	_anim_tree.set("parameters/jab/speed/scale", ap.get_animation("Punch_Jab").length / punch_time * 0.75)
 	_anim_tree.set("parameters/cross/speed/scale", ap.get_animation("Punch_Cross").length / punch_time * 0.75)
+	_anim_tree.set("parameters/hook/speed/scale", ap.get_animation("Punch_Cross").length / hook_time * 0.8)
 	_anim_tree.set("parameters/interact/speed/scale", 2.4)
 	_anim_tree.active = true
 	_playback = _anim_tree.get("parameters/playback")

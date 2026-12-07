@@ -57,7 +57,7 @@ static func build(map: MapData, wall_mats: Array, roof_mat: Material, kind_walls
 			band = mats.band_by[pal]
 		if kind_walls.has(b.kind):
 			wall = kind_walls[b.kind]
-		_building(chunks[key], b, wall, roof_mat, occ[key], band)
+		_building(chunks[key], b, wall, roof_mat, occ[key], band, map)
 		if not b.roof.is_empty() and not mats.is_empty():
 			_roof_details(details[key], b, wall, mats)
 	for key in chunks:
@@ -99,7 +99,9 @@ static func _signed_area(fp: PackedVector2Array) -> float:
 	return a * 0.5
 
 
-static func _building(mb: MeshBuilder, b: Dictionary, wall: Material, roof: Material, occ: Array, band: Material = null) -> void:
+static func _building(mb: MeshBuilder, b: Dictionary, wall: Material, roof: Material, occ: Array,
+		band: Material = null, map: MapData = null) -> void:
+	var foot := float(b.base)
 	var fp: PackedVector2Array = b.footprint
 	var y0: float = b.base - SINK
 	var y1: float = b.top_ground + b.height
@@ -107,18 +109,25 @@ static func _building(mb: MeshBuilder, b: Dictionary, wall: Material, roof: Mate
 	if b.has("upper"):
 		# recessed top floor: the main block stops one storey lower, with a roof terrace
 		var y_low: float = y1 - b.upper_height
-		_prism(mb, fp, y0, y_low, parapet, wall, roof, occ, band, float(b.base) + BAND_H)
-		_prism(mb, b.upper, y_low, y1, 0.25, wall, roof, [])
+		_prism(mb, fp, y0, y_low, parapet, wall, roof, occ, band, foot + BAND_H, foot, map)
+		_prism(mb, b.upper, y_low, y1, 0.25, wall, roof, [], null, -INF, foot)
 	else:
-		_prism(mb, fp, y0, y1, parapet, wall, roof, occ, band, float(b.base) + BAND_H)
+		_prism(mb, fp, y0, y1, parapet, wall, roof, occ, band, foot + BAND_H, foot, map)
 
 
 ## Walls from y0 to y1 around fp, a parapet of height `parapet` and a flat roof at y1.
 ## occ: [vertices, indices] of the chunk occluder (or empty to skip).
+## The texture starts at the bottom-left corner of every wall: a whole tile sits on `foot` (the
+## ground floor level, default y0), so tiles are never cut at the bottom (only at the top and
+## the right end), and windows line up storey by storey on every wall of the building.
 static func _prism(mb: MeshBuilder, fp: PackedVector2Array, y0: float, y1: float, parapet: float,
-		wall: Material, roof: Material, occ: Array, band: Material = null, band_top := -INF) -> void:
+		wall: Material, roof: Material, occ: Array, band: Material = null, band_top := -INF, foot := NAN,
+		map: MapData = null) -> void:
 	var ccw := _signed_area(fp) > 0.0
-	var u := 0.0
+	if is_nan(foot):
+		foot = y0
+	var foot0 := foot
+	var band_h := band_top - foot0
 	var oy0 := y0 + SINK + 0.3
 	var oy1 := y1 - 0.2
 	var occ_ok := not occ.is_empty() and oy1 - oy0 > OCCLUDER_MIN_HEIGHT
@@ -131,14 +140,26 @@ static func _prism(mb: MeshBuilder, fp: PackedVector2Array, y0: float, y1: float
 		var d := (c - a) / len
 		var n2 := Vector2(d.y, -d.x) if ccw else Vector2(-d.y, d.x)
 		var n := Vector3(n2.x, 0, n2.y)
-		var u1 := u + len / WALL_TILE
-		# v measured down from the roof line so window rows line up on every wall
-		var v_top := 0.0
-		var v_bot := (y1 - y0) / WALL_TILE
+		# with the map: each wall starts at the lowest ground in front of it, so its bottom
+		# row of squares is whole where it meets the ground (slopes: the low end)
+		if map != null:
+			foot = INF
+			for k in 5:
+				var g := a.lerp(c, k / 4.0) + n2 * 0.4
+				foot = minf(foot, map.height_at(g.x, g.y))
+			foot = clampf(foot, y0 + 0.05, foot0 + 2.0)
+			band_top = foot + band_h
+		# texture v grows downwards: v = 0 (a tile's bottom edge) at the foot, negative going up
+		var vy := func(y: float) -> float: return -(y - foot) / WALL_TILE
+		# texture u = 0 at the left end seen from outside (c), growing to the right (a)
+		var u := -len / WALL_TILE      # so a gets texture u = len / WALL_TILE, c gets 0
+		var u1 := 0.0
+		var v_top: float = vy.call(y1)
+		var v_bot: float = vy.call(y0)
 		# u runs against the edge direction so textures read correctly from outside
 		if band != null and band_top > y0 and band_top < y1 - 1.0:
 			# the plinth band from the foot of the wall up to band_top, the wall above it
-			var v_b := (y1 - band_top) / WALL_TILE
+			var v_b: float = vy.call(band_top)
 			mb.add_quad(wall,
 				Vector3(a.x, y1, a.y), Vector3(c.x, y1, c.y), Vector3(c.x, band_top, c.y), Vector3(a.x, band_top, a.y), n,
 				Vector2(-u, v_top), Vector2(-u1, v_top), Vector2(-u1, v_b), Vector2(-u, v_b), true)
@@ -160,7 +181,7 @@ static func _prism(mb: MeshBuilder, fp: PackedVector2Array, y0: float, y1: float
 		var yp := y1 + parapet
 		mb.add_quad(wall,
 			Vector3(a.x, yp, a.y), Vector3(c.x, yp, c.y), Vector3(c.x, y1, c.y), Vector3(a.x, y1, a.y), n,
-			Vector2(-u, -parapet / WALL_TILE), Vector2(-u1, -parapet / WALL_TILE), Vector2(-u1, 0), Vector2(-u, 0), true)
+			Vector2(-u, vy.call(yp)), Vector2(-u1, vy.call(yp)), Vector2(-u1, v_top), Vector2(-u, v_top), true)
 		var inset := n2 * -0.2
 		var ai2 := a + inset
 		var ci2 := c + inset
@@ -170,7 +191,6 @@ static func _prism(mb: MeshBuilder, fp: PackedVector2Array, y0: float, y1: float
 		mb.add_quad(roof,
 			Vector3(ai2.x, yp, ai2.y), Vector3(ci2.x, yp, ci2.y), Vector3(ci2.x, y1, ci2.y), Vector3(ai2.x, y1, ai2.y), -n,
 			Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, true)
-		u = u1
 	# flat roof
 	var tri := Geometry2D.triangulate_polygon(fp)
 	if tri.is_empty():

@@ -129,6 +129,36 @@ func _run() -> void:
 	_check(player.state == Player.State.PUNCH, "LMB: punch")
 	await _frames(40)
 	_check(player.state == Player.State.GROUND and player.locked_on, "back in the stance after the punch")
+	# 3-hit combo: jab, cross, hook; pressed in time each one chains, the hook is last
+	var hits := []
+	var on_hit := func(_c: Object, dmg: float, kind: String) -> void: hits.append(kind)
+	player.melee_hit.connect(on_hit)
+	var dummy := StaticBody3D.new()
+	var dcs := CollisionShape3D.new()
+	var dbox := BoxShape3D.new()
+	dbox.size = Vector3(0.6, 1.8, 0.6)
+	dcs.shape = dbox
+	dummy.add_child(dcs)
+	root.add_child(dummy)
+	dummy.global_position = player.global_position + (-player.model.global_basis.z) * 1.3 + Vector3.UP * 0.9
+	await _frames(60)      # let the window from the punch above run out
+	var seq := []
+	for k in 3:
+		player.attack_input = true
+		await _frames(3)
+		player.attack_input = false
+		seq.append(player._move.get("combo", -1))
+		await _frames(40)
+	_check(seq == [0, 1, 2], "LMB x3: jab, cross, hook (%s)" % [seq])
+	_check(hits.size() == 3 and hits[2] == "hook", "the third hit is the heavy hook (%s)" % [hits])
+	await _frames(60)
+	player.attack_input = true
+	await _frames(3)
+	player.attack_input = false
+	_check(player._move.get("combo", -1) == 0, "after a pause the combo starts over")
+	await _frames(40)
+	player.melee_hit.disconnect(on_hit)
+	dummy.queue_free()
 	player.use_input = true
 	await _frames(3)
 	player.use_input = false

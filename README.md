@@ -21,7 +21,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air (then health drains). At a quay or a boat: Space jumps up and grabs the edge |
 | Fall towards deep water | High dive, head first. A fall of about 6 m onto anything else: ragdoll, then get up |
 | Right mouse (hold) | Fighting stance with fists: face the camera, strafe |
-| Left mouse (in stance) | Punch: jab and cross in turn |
+| Left mouse (in stance) | Punch. Three in a row: jab, cross, then a hook that knocks people down; pause and it starts over at the jab |
 | F (in stance) | Kick |
 | Space (in stance) | Dodge |
 | F | Get in / out of a vehicle (at speed: jump out); on a teleport pad: teleport |
