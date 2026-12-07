@@ -9,6 +9,19 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-07
+
+### Changed
+- The HUD font loader finds Pricedown under the name Typodermic ships it
+  (`assets/fonts/Pricedown Bl.otf`), so the file can be dropped in without renaming.
+- `assets/fonts/*.otf`, `*.ttf` and their `.import` files are git-ignored.
+
+### Fixed
+- CREDITS, README and the 0.10.0 notes called Pricedown "free for commercial use". The
+  current Typodermic Desktop EULA (v260817) only covers static work: it forbids
+  redistributing the font and embedding it in games, so it stays out of the repo and a
+  shipped build needs a separate licence.
+
 ## [0.11.0] - 2026-12-07
 
 ### Added

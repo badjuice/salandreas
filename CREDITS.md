@@ -26,6 +26,9 @@ apply to them.
   CC0 1.0. https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
 - Weapon icon (fists): "Fist" by Lorc, https://game-icons.net/1x1/lorc/fist.html, CC BY 3.0
   (https://creativecommons.org/licenses/by/3.0/). Recoloured (`assets/ui/weapon_fists.svg`).
-- HUD font: Pricedown by Typodermic Fonts (Ray Larabie), free for commercial use, if
-  `assets/fonts/pricedown.otf` is present (https://typodermicfonts.com/pricedown/). Without it
-  the HUD falls back to a heavy system font.
+- HUD font: Pricedown by Typodermic Fonts (Ray Larabie), https://typodermicfonts.com/pricedown/.
+  **Not included in this repository.** The free Typodermic Desktop EULA (v260817) forbids sharing
+  the font file and embedding it in games or software, so each developer drops their own copy
+  (`Pricedown Bl.otf` as downloaded, or `pricedown.otf`/`.ttf`) into `assets/fonts/`, which git
+  ignores. Shipping a build with it needs a game/app licence from Typodermic. Without it the HUD
+  falls back to a heavy system font.

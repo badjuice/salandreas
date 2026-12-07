@@ -37,8 +37,8 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 GTA San Andreas layout in the top-right corner (`scripts/ui/game_hud.gd`): the equipped weapon
 (fists for now), health and armour bars, the O2 bar in the water, money in Cape Verdean
 escudos written the local way (`00017438$00`, the cifrão is the decimal separator) and the
-wanted stars. Text is Pricedown when `assets/fonts/pricedown.otf` (or `.ttf`) is present,
-otherwise a heavy system font (`scripts/ui/hud_font.gd`). Armour absorbs damage first,
+wanted stars. Text is Pricedown when your own copy is in `assets/fonts/` (`Pricedown Bl.otf` as
+Typodermic ships it; the font is not in the repo, see CREDITS.md), otherwise a heavy system font (`scripts/ui/hud_font.gd`). Armour absorbs damage first,
 except drowning and falls. At zero health: WASTED (the picture drains to grey, the camera
 rises and sways), then you wake up outside the hospital without $100. The dev menu's Cheats
 tab sets money, wanted level, health and armour.

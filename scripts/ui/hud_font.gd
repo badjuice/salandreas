@@ -1,10 +1,11 @@
 class_name HudFont
 extends RefCounted
-## The GTA HUD font. Pricedown (Typodermic, free incl. commercial use) when
-## assets/fonts/pricedown.otf (or .ttf) is present, otherwise a heavy condensed system font.
+## The GTA HUD font. Pricedown (Typodermic) when a copy sits in assets/fonts/, otherwise a
+## heavy condensed system font. The font file is never committed: Typodermic's free desktop
+## licence forbids sharing it or embedding it in a game (see CREDITS.md).
 
-const PATHS := ["res://assets/fonts/pricedown.otf", "res://assets/fonts/pricedown.ttf",
-	"res://assets/fonts/pricedown bl.otf", "res://assets/fonts/pricedown bl.ttf"]
+const PATHS := ["res://assets/fonts/Pricedown Bl.otf", "res://assets/fonts/pricedown.otf",
+	"res://assets/fonts/pricedown.ttf", "res://assets/fonts/pricedown bl.otf"]
 
 static var _font: Font
 

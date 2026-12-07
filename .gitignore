@@ -3,3 +3,7 @@ tools/.venv/
 __pycache__/
 *.tmp
 /movie/
+# Pricedown: Typodermic's licence forbids redistributing it, keep local copies out of git
+/assets/fonts/*.otf
+/assets/fonts/*.ttf
+/assets/fonts/*.import
