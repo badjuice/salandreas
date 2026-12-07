@@ -26,6 +26,8 @@ func _run() -> void:
 	root.add_child(main)
 	(main.get_node("Player") as Player).use_device_input = false
 	env = main.get_node("WorldEnvironment").environment
+	for k in ["fog_mode", "fog_density", "fog_light_color", "fog_sky_affect", "fog_light_energy", "fog_sun_scatter", "fog_depth_end"]:
+		_saved[k] = env.get(k)
 	await _frames(30)
 	main.get_node("HUD").visible = false
 	cam = Camera3D.new()
@@ -63,17 +65,16 @@ func _old() -> void:
 	env.fog_light_color = Color(0.84, 0.85, 0.86)
 	env.fog_sky_affect = 0.1
 	env.fog_light_energy = 1.0
+	env.fog_sun_scatter = 0.0
 	cam.far = 1500.0
 
 
+var _saved := {}
+
 func _new() -> void:
-	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_density = 1.0
-	env.fog_light_color = Color(0.80, 0.84, 0.88)
-	env.fog_sky_affect = 0.0
-	env.fog_light_energy = 1.7
+	for k in _saved:
+		env.set(k, _saved[k])
 	cam.far = main.VIEW_DISTANCE
-	env.fog_depth_end = main.VIEW_DISTANCE * 0.96
 
 
 func _frames(n: int) -> void:

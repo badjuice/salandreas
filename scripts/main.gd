@@ -7,9 +7,10 @@ const UNDERWATER_FOG := Color(0.06, 0.32, 0.42)
 const UNDERWATER_FOG_DENSITY := 0.07
 ## How far the camera draws. Depth fog thickens from FOG_BEGIN and is opaque just before this
 ## distance, so whatever the far plane cuts off is already hidden in the haze (no popping).
-## Shorter is faster; the haze also makes the town read bigger than it is.
+## Shorter is faster; the haze also makes the town read bigger than it is. The look is the
+## dry-season Saharan dust haze of Cape Verde (bruma seca): warm beige, low contrast far off.
 const VIEW_DISTANCE := 520.0
-const FOG_BEGIN := 70.0
+const FOG_BEGIN := 30.0
 
 @onready var world: Node3D = $World
 @onready var player: Player = $Player

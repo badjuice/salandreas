@@ -9,6 +9,17 @@ debug line in game (F1).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-07
+
+### Changed
+- The haze is now Saharan dust, like Cape Verde's *bruma seca*. The fog is warm beige
+  (0.88, 0.79, 0.65) with a little sun scatter, starts at 30 m and thickens sooner (curve
+  0.85). The sky is washed milky by the same dust overhead (`dust` 0.45) and much more toward
+  the horizon (`haze_height`, `haze_curve`). It has a glow around the sun (`sun_glow`) and a
+  dimmer sun disc (`sun_dim`). Sunlight is a little warmer.
+- `tests/capture_v09.gd` restores the scene's own fog for the "after" shots instead of
+  hard-coded values.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added

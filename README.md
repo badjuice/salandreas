@@ -212,9 +212,11 @@ saves almost nothing.
 
 Culling:
 - **Render distance and haze**: the camera draws 520 m (`VIEW_DISTANCE` in `scripts/main.gd`).
-  Depth fog starts at 70 m and is opaque just before 520 m, in the same colour as the sky's
-  horizon band (`haze_*` in `shaders/sky_panorama.gdshader`), so whatever the far plane cuts off
-  is already lost in the haze. Wide views over town draw 40-70% fewer draw calls and run 15-30%
+  Depth fog starts at 30 m and is opaque just before 520 m, so whatever the far plane cuts off
+  is already lost in the haze. It looks like Cape Verde's dry-season Saharan dust haze (*bruma
+  seca*): warm beige fog, and a sky washed milky by the same colour, thickest at the horizon,
+  with a glow around a dimmed sun (`haze_*`, `dust`, `sun_glow`, `sun_dim` in
+  `shaders/sky_panorama.gdshader`; the fog colour and the sky's `ground_color` must match). Wide views over town draw 40-70% fewer draw calls and run 15-30%
   faster than with the old 1500 m. The dev menu's *Render distance* moves both together;
   *Fog start*, *Fog curve* and *Fog thickness* shape the haze.
 - **Frustum culling**: everything is split into 64 to 96 m chunks, so the renderer skips what is
