@@ -3,8 +3,8 @@
 Style: the "prototype grid" look of level-blockout shooters (flat colour, thick dark grid lines
 with cross marks where they meet, thin sub-grid, a small size label in the corner, a lighter
 or darker band along the bottom of walls), plus the street surfaces of a Cape Verdean town:
-  - wall_<palette>.png       3 m x 3 m wall tile (one storey): 12 x 12 squares of 25 cm ("256"
-                             units, 4 to the metre) + one window
+  - wall_<palette>.png       3 m x 3 m wall tile (one storey): 6 x 6 squares of 50 cm ("512"
+                             units, 2 x 2 = 4 to the square metre) + one window
   - band_<palette>.png       the plinth band along the bottom of a wall (same palette, shifted)
   - roof_grid.png            flat roofs, 4 m tile
   - asphalt.png              road surface, 4 m tile: grey aggregate, fine cracks, tar patches
@@ -114,11 +114,11 @@ def _blocky(d, x, y, text, px, color):
     return x
 
 
-CELL = 96            # px per 25 cm square (the "256" unit: 4 of them make a metre)
+CELL = 192           # px per 50 cm square (the "512" unit: 2 x 2 of them make a square metre)
 
 
-def _blockout(base, cells, major=4, label="256", window=None):
-    """The level-blockout tile, `cells` squares of 25 cm a side: flat colour with a soft
+def _blockout(base, cells, major=2, label="512", window=None):
+    """The level-blockout tile, `cells` squares of 50 cm a side: flat colour with a soft
     vertical gradient, a thick dark line between squares, a thicker one every metre (`major`
     squares) with solid blocks where they cross, and the size label in blocky digits in the
     top-left and bottom-right corner of every square. window = (col0, row0, col1, row1) in
@@ -136,20 +136,20 @@ def _blockout(base, cells, major=4, label="256", window=None):
         for i in range(cells):
             for j in range(cells):
                 x0, y0 = i * CELL, j * CELL
-                _blocky(d, x0 + 10, y0 + 10, label, 3, _shade(base, 0.55))
-                _blocky(d, x0 + CELL - 10 - 44, y0 + CELL - 10 - 15, label, 3, _shade(base, 0.55))
-    _grid(img, cells, line, 7)
-    _nodes(img, cells, 7, line)
-    _grid(img, max(1, cells // major), LINE, 12)
-    _nodes(img, max(1, cells // major), 16, LINE)
+                _blocky(d, x0 + 18, y0 + 18, label, 5, _shade(base, 0.55))
+                _blocky(d, x0 + CELL - 18 - 74, y0 + CELL - 18 - 25, label, 5, _shade(base, 0.55))
+    _grid(img, cells, line, 10)
+    _nodes(img, cells, 10, line)
+    _grid(img, max(1, cells // major), LINE, 16)
+    _nodes(img, max(1, cells // major), 22, LINE)
     if window:
         c0, r0, c1, r1 = window
-        wx0, wy0, wx1, wy1 = c0 * CELL, r0 * CELL, c1 * CELL, r1 * CELL
+        wx0, wy0, wx1, wy1 = int(c0 * CELL), int(r0 * CELL), int(c1 * CELL), int(r1 * CELL)
         d.rectangle([wx0 - 10, wy0 - 10, wx1 + 10, wy1 + 10], fill=LINE)
         d.rectangle([wx0, wy0, wx1, wy1], fill=(40, 56, 70))
         mx = (wx0 + wx1) // 2
         d.rectangle([mx - 5, wy0, mx + 5, wy1], fill=LINE)
-        d.polygon([(wx0 + 8, wy0 + 8), (wx0 + 70, wy0 + 8), (wx0 + 8, wy0 + 110)], fill=(70, 92, 108))
+        d.polygon([(wx0 + 14, wy0 + 14), (wx0 + 120, wy0 + 14), (wx0 + 14, wy0 + 190)], fill=(70, 92, 108))
     return img
 
 
@@ -159,20 +159,20 @@ def _save_grain(img, rng, name, amount=2.0):
 
 
 def wall(name, base, rng):
-    # 3 m x 3 m (one storey): 12 x 12 squares, a 1 m x 1.25 m window
-    _save_grain(_blockout(base, 12, window=(4, 3, 8, 8)), rng, f"wall_{name}.png")
+    # 3 m x 3 m (one storey): 6 x 6 squares, a 1 m x 1.25 m window
+    _save_grain(_blockout(base, 6, window=(2, 1.5, 4, 4)), rng, f"wall_{name}.png")
     # band: the lighter (or, for light walls, darker) strip along the bottom of the walls
     lum = sum(base) / 3
     band = _shade(base, 1.32 if lum < 150 else 0.8)
     if name == "teal":
         band = PALETTES["mint"]
-    _save_grain(_blockout(band, 12), rng, f"band_{name}.png")
+    _save_grain(_blockout(band, 6), rng, f"band_{name}.png")
 
 
 def floor(name, base, rng):
-    """Blockout floor for the dev islets: 2 m tile (8 x 8 squares), heavy lines every metre
+    """Blockout floor for the dev islets: 2 m tile (4 x 4 squares), heavy lines every metre
     so the gym stays measurable."""
-    _save_grain(_blockout(base, 8), rng, f"floor_{name}.png")
+    _save_grain(_blockout(base, 4), rng, f"floor_{name}.png")
 
 
 def roof(rng, size=512):
@@ -317,7 +317,7 @@ def main():
     roof(rng)
     for name in ("orange", "terracotta", "sand"):
         floor(name, PALETTES[name], rng)
-    _blockout((214, 160, 108), 4).save(OUT / "crate.png")      # 1 m crate face
+    _blockout((214, 160, 108), 2).save(OUT / "crate.png")      # 1 m crate face
     asphalt(rng)
     for pat in CALCADA:
         calcada(rng, pat)

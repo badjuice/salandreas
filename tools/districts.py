@@ -33,20 +33,43 @@ PIECE = 0.45                    # ... of about this × target, so the balancing 
 LAND_MIN = 0.4                  # height above sea level that counts as land
 SPLIT_CLASSES = ("major", "minor", "unknown")
 
-# Real names that have no OSM point inside the map, with roughly where they lie from here
-# (Godot x, z; -z is north). Used after the OSM suburbs, nearest district first.
+# Real names that have no OSM point inside the map, with roughly where they lie, in metres from
+# the OSM "Espargos" place point (east, south: Godot x, z; -z is north). Used after the OSM
+# suburbs, nearest district first. The town's own neighbourhoods are close by; further out
+# come other places of Sal, in their real direction from Espargos, for the outskirts.
 EXTRA_NAMES = [
-    ("Chã de Matias", (-90.0, -560.0)),
-    ("Alto Santa Cruz", (-470.0, -560.0)),
-    ("Alto São João", (330.0, -330.0)),
-    ("Chã de Fraqueza", (560.0, -420.0)),
-    ("Fontona", (420.0, 200.0)),
-    ("Zona Industrial", (520.0, -60.0)),
-    ("África 70", (-580.0, 240.0)),
-    ("Terra Boa", (-200.0, -560.0)),
-    ("Ponta Preta", (150.0, 520.0)),
-    ("Murdeira", (-380.0, 520.0)),
-    ("Pedra de Lume", (580.0, -250.0)),
+    ("Alto São João", (425.0, -45.0)),
+    ("Chã de Fraqueza", (655.0, -135.0)),
+    ("Fontona", (515.0, 485.0)),
+    ("Zona Industrial", (615.0, 225.0)),
+    ("África 70", (-485.0, 525.0)),
+    ("Terra Boa", (-105.0, -275.0)),
+    ("Ponta Preta", (245.0, 805.0)),
+    ("Murdeira", (-285.0, 805.0)),
+    ("Pedra de Lume", (675.0, 35.0)),
+    ("Morrinho do Carvão", (760.0, -40.0)),
+    ("Palmeira", (-900.0, 100.0)),
+    ("Buracona", (-700.0, -700.0)),
+    ("Monte Grande", (300.0, -900.0)),
+    ("Igrejinha", (-850.0, -350.0)),
+    ("Calheta Funda", (700.0, -600.0)),
+    ("Feijoal", (-200.0, -950.0)),
+    ("Regona", (-600.0, 900.0)),
+    ("Serra Negra", (900.0, 700.0)),
+    ("Algodoeiro", (-100.0, 1100.0)),
+    ("Santa Maria", (200.0, 1200.0)),
+    ("Monte Leão", (-1000.0, -600.0)),
+    ("Curral Velho", (950.0, 300.0)),
+    ("Rabo de Junco", (-950.0, 500.0)),
+    ("Ponta do Sinó", (500.0, 1200.0)),
+    ("Baía da Parda", (-800.0, -900.0)),
+    ("Ponta da Fragata", (1000.0, -300.0)),
+    ("Cascalheira", (-400.0, 1000.0)),
+    ("Pedrinha", (800.0, 1000.0)),
+    ("Morro de Areia", (-1100.0, 0.0)),
+    ("Zona Aeroporto", (-700.0, 300.0)),
+    ("Ponta Leme Velho", (-500.0, -500.0)),
+    ("Alto do Farol", (100.0, -600.0)),
 ]
 FORCED = {"Morro Curral": "volcano"}     # name -> place type that must own its own district
 
@@ -307,10 +330,11 @@ def main():
             continue
         seen.add(pl["name"])
         cands.append((pl["name"], tuple(pl["pos"]), True))
-    for nm, pos in EXTRA_NAMES:
+    anchor = next((tuple(pl["pos"]) for pl in places if pl["name"] == "Espargos"), (0.0, 0.0))
+    for nm, off in EXTRA_NAMES:
         if nm not in seen and nm not in names:
             seen.add(nm)
-            cands.append((nm, pos, False))
+            cands.append((nm, (anchor[0] + off[0], anchor[1] + off[1]), False))
     inside = [(nm, pos) for nm, pos, osm in cands if osm and district_at(*pos) >= 0]
     for nm, pos in inside:
         d = district_at(*pos)

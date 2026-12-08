@@ -29,6 +29,7 @@ const GRIPS := {
 }
 const ROLL_DECEL := 0.9        # m/s², tyres and bearings
 const ENGINE_BRAKE := 2.4      # m/s², off the throttle in gear
+const EMPTY_DRAG := 2.4        # m/s², nobody in it (bailed out): stalled in gear, slows like a car off the throttle
 ## Response on top of the spec numbers (snappier pick-up and braking; top speeds unchanged).
 const ENGINE_GAIN := 1.25
 const BRAKE_GAIN := 1.3
@@ -354,6 +355,8 @@ func _physics_process(dt: float) -> void:
 			# rolling resistance (a constant deceleration, so the car really stops) plus
 			# engine braking off the throttle; off-road sand drags harder
 			var decel := ROLL_DECEL + (ENGINE_BRAKE if running and w.driven else 0.0)
+			if driver == null:
+				decel += EMPTY_DRAG
 			if is_off:
 				decel += float(spec.offroad_drag) * 6.0
 			var cap := m_w * decel

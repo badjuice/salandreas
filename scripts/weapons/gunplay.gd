@@ -20,6 +20,7 @@ const MASK := 1 | 4 | 8 | 16 | 32      # world, vehicles, props, ragdolls, pedes
 const MAX_HOLES := 48
 const MAX_CASINGS := 24
 const HEADSHOT := 3.0
+const RECOIL_BLOOM := 0.25     # how much each shot opens the spread (x the gun's own spread)
 ## The gun in the right hand, in DEF-hand.R space (measured in the UAL aim pose: the fingers
 ## along +Y, the back of the fist up +Z). Barrel along the fingers, sights up.
 const HAND_BARREL := Vector3(0.03, 0.982, -0.184)
@@ -31,6 +32,9 @@ var aiming := false            # RMB held with a gun (the over-the-shoulder came
 var aim_hold := 0.0            # hip fire: the gun stays up this long after a shot
 var reloading := 0.0           # time left in a reload
 var spread_now := 0.0          # degrees, the crosshair's ring
+## A bullet hit a living person: "hit", "head" (a headshot) or "kill"/"head_kill" (it died).
+## The crosshair shows a hit marker for it.
+signal marker(kind: String)
 var aim_point := Vector3.ZERO  # where the crosshair points (world)
 var target_alive := false      # a living person under the crosshair (it turns red)
 var shots := 0                 # total fired (tests)
@@ -121,7 +125,7 @@ func tick(delta: float, trigger: bool, pressed: bool, reload_pressed: bool) -> v
 	# spread: steady and aimed is tight; walking, hip fire and the last shots open it up
 	var base: float = s.spread
 	var moving := player.horizontal_speed() > 0.5
-	var want := base * (1.8 if not aiming else 1.0) * (1.3 if moving else 1.0) + _recoil * base * 0.6
+	var want := base * (1.8 if not aiming else 1.0) * (1.3 if moving else 1.0) + _recoil * base * RECOIL_BLOOM
 	spread_now = lerpf(spread_now, want, 1.0 - exp(-10.0 * delta))
 	_update_aim_point()
 	var want_fire := pressed or (trigger and bool(s.auto))
@@ -232,7 +236,7 @@ func _fire(s: Dictionary) -> void:
 		_tracer(muzzle, end, i == 0 or _rng.randf() < 0.6)
 		if not hit.is_empty():
 			_impact(hit, (end - chest).normalized(), s)
-	_recoil = minf(_recoil + 0.35, 1.5)
+	_recoil = minf(_recoil + 0.3, 1.2)
 	_muzzle_flash()
 	_eject_casing()
 	_play(player.stats.weapon)
@@ -279,10 +283,12 @@ func _impact(hit: Dictionary, dir: Vector3, s: Dictionary) -> void:
 	var target := hittable(c)
 	var dmg: float = s.damage
 	var person := target is Pedestrian or c is PhysicalBone3D
+	var head := false
 	if target is Pedestrian:
 		var ped := target as Pedestrian
 		if not ped.is_down() and pos.y - ped.global_position.y > 1.5:
 			dmg *= HEADSHOT
+			head = true
 	var push: float = s.push
 	if c is RigidBody3D:
 		(c as RigidBody3D).apply_impulse(dir * push * 2.0, pos - (c as RigidBody3D).global_position)
@@ -294,6 +300,11 @@ func _impact(hit: Dictionary, dir: Vector3, s: Dictionary) -> void:
 		target.call("take_hit", dmg, player, "bullet")
 		if target is Pedestrian and not was_dead:
 			_on_ped_hit(target as Pedestrian, dir)
+			var died := (target as Pedestrian).is_dead()
+			var kind := "head" if head else "hit"
+			if died:
+				kind = "head_kill" if head else "kill"
+			marker.emit(kind)
 	var n: Vector3 = hit.normal
 	if person:
 		_puff(pos, n, Color(0.55, 0.02, 0.02), 10, 1.6)

@@ -31,7 +31,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	alignment = BoxContainer.ALIGNMENT_END
 	_vehicle_label = HudFont.label(34, Color(0.36, 0.72, 0.30), 7, "vehicle")
-	_zone_label = HudFont.label(60, Color(1.0, 0.97, 0.88), 9, "location")
+	_zone_label = HudFont.label(60, Color(0.70, 0.42, 0.92), 9, "location")   # purple
 	for l in [_vehicle_label, _zone_label]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		add_child(l)
@@ -65,6 +65,9 @@ func _process(delta: float) -> void:
 			if _zone_hold >= SETTLE or _zone == "":
 				_zone = zone
 				_zone_label.text = zone
+				# the Chapter Twelve demo draws a licence notice for every digit (África 70)
+				var digits := RegEx.create_from_string("[0-9]").search(zone) != null
+				_zone_label.add_theme_font_override("font", HudFont.get_font() if digits else HudFont.face("location"))
 				_zone_timer = SHOW_TIME
 		else:
 			_zone_hold = 0.0

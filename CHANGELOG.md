@@ -13,6 +13,53 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.19.0] - 2026-12-08
+
+### Added
+- The north of town: two more map exports (Alta Santa Cruz, Hortelã de Cima, Ribeira Funda
+  and the north-west): land 2.15 → 3.61 km², buildings 1,673 → 3,284. They don't
+  overlap the old map, so the converter places them on Google Open Buildings (2 m median)
+  when an export shares no buildings with what is already merged; exports are now aligned
+  on everything merged so far, not just the first. Roads cut at an export's edge are joined
+  to their continuation across the seam (12 joins).
+- Hit markers: an X when a bullet hits someone, an X with a dash on either side for a
+  headshot, red when the shot kills.
+- A centre dot (white, black rim) on foot when not aiming, so you know where the middle of
+  the screen is.
+- About twice as many parked vehicles, 54: eight of each car in town (30 m apart), four quads
+  and four bikes off-road, plus the car park, the gym and the desert ones.
+
+### Changed
+- Blockout textures twice as coarse: 50 cm squares, 2 × 2 = 4 to the square metre (each
+  four times the area it was). Walls are 6 × 6 squares a storey, dev floors 4 × 4, crates 2 × 2.
+- The HUD and all the text on screen scale with the window (canvas_items stretch, designed
+  at 1600 × 900); the 3D still renders at the window's own resolution.
+- Wanted stars are hidden when nobody is after you, and blink white (not dark) while the
+  police search and after a change.
+- The neighbourhood name is purple.
+- The aiming reticle opens much less with each shot (recoil bloom 0.6 → 0.25 of the gun's
+  spread, and it builds up less).
+- A car nobody is in (you jumped out of it moving) slows down like a car off the throttle,
+  stalled in gear: about 4 s and 30 m from 50 km/h instead of 15 s and over 100 m.
+- The museum's scale model has no vehicle legend beside it any more (the pins stay).
+- 38 neighbourhoods instead of 23, all with real names: the town's own (OSM) first, then other
+  places of Sal in their real direction from Espargos (Palmeira, Buracona, Monte Grande, Feijoal,
+  Igrejinha...). The hand-placed names are now measured from the OSM "Espargos" point, so they
+  stay put when the map grows. Two near-duplicates (Alto Santa Cruz, Chã de Matias next to
+  OSM's Alta Santa Cruz and Chã Matia) are gone.
+- The north is lower ground, so the map's zero (the sea) dropped by 11 m: the old town and the
+  south coast stand that much higher above the sea, and the bridge to the islets is taller.
+- `meta.json` lists each export's frame in game coordinates (`export_frames`).
+
+### Fixed
+- Neighbourhoods named "Bairro 25" when the real names ran out, and the location font (the
+  Chapter Twelve demo) drawing a licence notice for every digit: names with digits (África 70)
+  use the HUD font.
+- `test_weapons`: its test pedestrians now stand in open ground (the car parked by the start
+  was taking the shots). `test_mountain` starts its climbs relative to the summit.
+- A fall can't hurt more than its height: landing speed is capped by the height fallen, so
+  slow motion (the weapon wheel) or a long frame never turns the same jump into more damage.
+
 ## [0.18.0] - 2026-12-08
 
 ### Added

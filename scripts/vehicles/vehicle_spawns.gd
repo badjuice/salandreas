@@ -3,21 +3,22 @@ extends RefCounted
 ## Where the vehicles are parked: random but fixed (seeded), worked out at bake time and
 ## stored as markers in the world scene (VehicleSpawns/*, meta model and color).
 ##   cars: two of each, at the kerb on the right-hand side of town streets, lined up with
-##     the road, away from junctions, buildings and walls, at least 40 m apart; the first
+##     the road, away from junctions, buildings and walls, at least 30 m apart; the first
 ##     one (an aluguer) close to where the player starts (GTA always leaves a car nearby)
-##   cars: three of each model in town
-##   quad and bike: two each on dirt off the edge of town, beach tracks and the hills
+##   cars: eight of each model in town
+##   quad and bike: four each on dirt off the edge of town, beach tracks and the hills
 ##   the barren lands (far from any road or house): off-roaders, pickups and wagons left out
 ##     in the desert, so walking out there is never a dead end
 ## The museum's scale model marks the same spots.
 
 const SEED := 20261207
-const CAR_GAP := 40.0
+const CAR_GAP := 30.0
 const CARS := ["nakato_aluguer", "nakato_hilo", "duna_cruiser", "nakato_dynamo"]
 const OFFROAD := ["brutus_monstro", "ventania_450"]
-const CARS_EACH := 3
+const CARS_EACH := 8
 const BARREN := ["brutus_monstro", "ventania_450", "duna_cruiser", "nakato_hilo", "brutus_monstro", "ventania_450", "duna_cruiser", "nakato_hilo"]
 const BARREN_GAP := 90.0
+const OFFROAD_EACH := 4
 
 
 ## [{id, pos: Vector3, yaw, color: Color}]
@@ -56,7 +57,7 @@ static func compute(map: MapData, player_spawn := Vector3.INF) -> Array:
 				break
 	var dirt := _dirt_candidates(map, rng)
 	for id: String in OFFROAD:
-		for k in 2:
+		for k in OFFROAD_EACH:
 			var tries := 0
 			while tries < 400 and not dirt.is_empty():
 				tries += 1

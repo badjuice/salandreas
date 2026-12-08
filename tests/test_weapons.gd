@@ -113,6 +113,8 @@ func _run() -> void:
 	rng.seed = 5
 	var ped := Pedestrian.create(rng)
 	main.add_child(ped)
+	_face_open_ground()
+	await _frames(2)
 	var fwd := -player.camera_rig.yaw_basis().z
 	var at := player.global_position + fwd * 6.0
 	ped.place_at(Transform3D(Basis(Vector3.UP, player.camera_rig.yaw() + PI), at), "stand")
@@ -240,7 +242,7 @@ func _run() -> void:
 	# a molotov lights the ground and burns whoever stands in it
 	var burner := Pedestrian.create(rng2)
 	main.add_child(burner)
-	var bp := player.global_position + fwd * 6.0 + player.camera_rig.yaw_basis().x * 4.0
+	var bp := player.global_position + fwd * 11.0      # in the open ground found above, past the others
 	burner.place_at(Transform3D(Basis(), bp), "stand")
 	await _frames(20)
 	var mol := Throwable.launch(main, "molotov", bp + Vector3.UP * 2.5, Vector3.DOWN * 5.0, player)
@@ -322,6 +324,26 @@ func _reload_run_aim(st: PlayerStats) -> void:
 	await _frames(5)
 	_check(player.gun.shots > shots0, "and the gun fires")
 	player.lock_input = false
+
+
+## Turn the camera to the first direction with 14 m of open ground in front (a parked car or
+## a wall in the way would take the shots and throws meant for the test pedestrian).
+func _face_open_ground() -> void:
+	var space := player.get_world_3d().direct_space_state
+	var o := player.global_position + Vector3.UP * 1.2
+	for i in 16:
+		var yaw := player.camera_rig.yaw() + TAU * i / 16.0
+		var d := Vector3(-sin(yaw), 0, -cos(yaw))
+		var clear := true
+		for side in [-1.2, 0.0, 1.2]:
+			var off: Vector3 = d.cross(Vector3.UP) * side
+			var q := PhysicsRayQueryParameters3D.create(o + off, o + off + d * 14.0)
+			q.exclude = [player.get_rid()]
+			if not space.intersect_ray(q).is_empty():
+				clear = false
+		if clear:
+			player.camera_rig.yaw_node.rotation.y = yaw
+			return
 
 
 func _frames(n: int) -> void:

@@ -28,13 +28,14 @@ func _run() -> void:
 		if pl.type in ["peak", "volcano"]:
 			peak = pl.pos
 	var top := map.height_at(peak.x, peak.y)
-	# straight up from 8 directions, starting on the flank at ~22 m
+	# straight up from 8 directions, starting on the flank 34 m below the top (heights count
+	# from the map's lowest ground, which moves when the map grows)
 	var blocked := 0
 	for k in TRIES:
 		var dir := Vector2.from_angle(TAU * k / TRIES)
 		var start := peak + dir * 40.0
 		var r := 40.0
-		while r < 400.0 and map.height_at(start.x, start.y) > 22.0:
+		while r < 400.0 and map.height_at(start.x, start.y) > top - 34.0:
 			r += 4.0
 			start = peak + dir * r
 		player.teleport(Vector3(start.x, map.height_at(start.x, start.y) + 0.5, start.y), 0.0)

@@ -51,7 +51,11 @@ DEFAULT_BUILDING_HEIGHT = 6.0
 
 # the topoexport zips, relative to the folder holding the repo; the first is the reference
 DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Morro Curral
-                 "sal-maps/topoexport-49FD94.zip"]      # west: África 70, Bairro Novo, Palmeira road
+                 "sal-maps/topoexport-49FD94.zip",      # west: África 70, Bairro Novo, Palmeira road
+                 "sal-maps/topoexport-10AB24.zip",      # north of the centre: Alta Santa Cruz, Hortelã de Cima
+                 "sal-maps/topoexport-3A7837.zip"]      # north-west, overlaps 10AB24 only
+MERGE_MIN_VOTES = 20            # a translation vote this strong...
+MERGE_VOTE_RATIO = 2.0          # ...and this much above the runner-up means the exports really overlap
 ROOT = Path(__file__).resolve().parent.parent
 DESKTOP = ROOT.parent
 
@@ -293,15 +297,24 @@ def nearest(src, dst):
     return idx, np.sqrt(d2[np.arange(len(src)), idx])
 
 
-def align_similarity(src, dst):
-    """Find R(theta), t with dst ≈ R src + t (both datasets are in metres, so scale is fixed at 1).
-    Coarse translation vote over all point pairs, then ICP on close matches only (the two
-    exports cover different, partly overlapping areas, so most points have no partner)."""
+def translation_vote(src, dst, lim=1500):
+    """Coarse translation dst ≈ src + t by voting over all point pairs (3 m bins). Returns t,
+    the winning vote count and the runner-up's (a real overlap wins by far; no overlap gives
+    a flat histogram whose top is just noise)."""
     diffs = (dst[None, :, :] - src[:, None, :]).reshape(-1, 2)
-    lim = 1500
     H, xe, ye = np.histogram2d(diffs[:, 0], diffs[:, 1], bins=[np.arange(-lim, lim, 3.0)] * 2)
     i, j = np.unravel_index(H.argmax(), H.shape)
     t = np.array([(xe[i] + xe[i + 1]) / 2, (ye[j] + ye[j + 1]) / 2])
+    top = H[i, j]
+    H[max(0, i - 2):i + 3, max(0, j - 2):j + 3] = 0      # neighbours of the peak split its votes
+    return t, float(top), float(H.max())
+
+
+def align_similarity(src, dst, lim=1500, t0=None, translate_only=False):
+    """Find R(theta), t with dst ≈ R src + t (both datasets are in metres, so scale is fixed at 1).
+    Coarse translation vote over all point pairs, then ICP on close matches only (the two
+    exports cover different, partly overlapping areas, so most points have no partner)."""
+    t = translation_vote(src, dst, lim)[0] if t0 is None else np.asarray(t0, float)
     R = np.eye(2)
     cutoff = 8.0
     for it in range(40):
@@ -312,6 +325,10 @@ def align_similarity(src, dst):
             break
         A, B = src[m], dst[idx[m]]
         ma, mb = A.mean(0), B.mean(0)
+        if translate_only:
+            t = mb - R @ ma
+            cutoff = max(3.0, cutoff * 0.9)
+            continue
         U, _S, Vt = np.linalg.svd((B - mb).T @ (A - ma))
         D = np.diag([1, np.sign(np.linalg.det(U @ Vt))])
         R = U @ D @ Vt
@@ -340,28 +357,128 @@ def _near_dist(q, ref):
     return out
 
 
-def merge_topos(parts):
+def open_buildings_centroids(path):
+    """Google Open Buildings centroids in local metres (east, north) around the file's centre;
+    the common ground for placing exports that don't overlap any other."""
+    import csv
+    pts = []
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            nums = list(map(float, re.findall(r"-?\d+\.\d+", r["geometry"])))
+            pts.append((np.mean(nums[0::2]), np.mean(nums[1::2])))
+    pts = np.array(pts)
+    lon0, lat0 = pts.mean(0)
+    mlat = 110574.0
+    mlon = 111320.0 * math.cos(math.radians(lat0))
+    return np.c_[(pts[:, 0] - lon0) * mlon, (pts[:, 1] - lat0) * mlat]
+
+
+def place_on_open_buildings(cent, gob):
+    """Translation taking an export's building centroids onto the Open Buildings ones."""
+    t, top, second = translation_vote(cent, gob, lim=4000)
+    _s, R, t, resid, n = align_similarity(cent, gob, t0=t, translate_only=True)
+    return t, top, second, resid, n
+
+
+SEAM_EDGE = 12.0        # m: a road end this close to an export's edge was cut by the export
+SEAM_REACH = 140.0      # m: furthest a cut road is joined to its continuation in a neighbour export
+SEAM_TURN = 35.0        # degrees: the two ends must point at each other within this
+
+
+def stitch_seams(axes, axis_src, boxes):
+    """Exports cut roads at their frame, and neighbouring exports may leave a gap between them.
+    Join each road end cut by its export's edge to the end of a road from another export that
+    carries on in the same direction (the straight piece crosses the gap)."""
+    def cut_end(a, k):
+        x0, y0, x1, y1 = boxes[axis_src[a]]
+        p = axes[a][0 if k == 0 else -1]
+        return min(p[0] - x0, x1 - p[0], p[1] - y0, y1 - p[1]) < SEAM_EDGE
+    ends = []
+    for a, ax in enumerate(axes):
+        ax = np.asarray(ax)
+        for k in (0, 1):
+            if not cut_end(a, k):
+                continue
+            p = ax[0] if k == 0 else ax[-1]
+            q = ax[min(3, len(ax) - 1)] if k == 0 else ax[max(-4, -len(ax))]
+            d = p - q
+            n = np.linalg.norm(d)
+            if n > 1e-6:
+                ends.append((a, k, p, d / n))
+    used = set()
+    pairs = []
+    for i, (a, ka, pa, da) in enumerate(ends):
+        for j in range(i + 1, len(ends)):
+            b, kb, pb, db = ends[j]
+            if axis_src[a] == axis_src[b]:
+                continue
+            gap = pb - pa
+            L = np.linalg.norm(gap)
+            if L > SEAM_REACH or L < 0.5:
+                continue
+            g = gap / L
+            cos_t = math.cos(math.radians(SEAM_TURN))
+            if np.dot(da, g) < cos_t or np.dot(db, -g) < cos_t:
+                continue
+            pairs.append((L, i, j))
+    pairs.sort()
+    joins = []
+    for L, i, j in pairs:
+        if i in used or j in used:
+            continue
+        used |= {i, j}
+        joins.append(np.array([ends[i][2], ends[j][2]]))
+    for seg in joins:
+        axes.append(seg)
+        axis_src.append(-1)
+    log(f"merge: {len(joins)} roads joined across export seams")
+
+
+def merge_topos(parts, open_buildings=None):
     """parts: [(topo_dxf_dict, glb_triangles)], the first is the reference. Returns one merged
     (topo, tris) in a frame whose lower-left corner is (0, 0), plus a list of the source frames
     (x0, y0, x1, y1) in that frame. Extra exports are aligned to the first by their buildings
-    (same data source, so a rigid fit); in the overlap the first export's data wins."""
+    (same data source, so a rigid fit) or, when an export overlaps none merged so far, both are
+    placed on Google Open Buildings and the offset between the two is used; in an overlap the
+    data merged first wins."""
     ref, ref_tris = parts[0]
     topo = {k: (list(v) if isinstance(v, list) else v) for k, v in ref.items()}
     tris = [ref_tris]
     boxes = [ref["frame_box"]]
+    axis_src = [0] * len(topo["axes"])
     ref_cent = np.array([p.mean(0) for p in ref["buildings"]])
     ref_road_pts = np.concatenate([resample(a, 2.0) for a in ref["axes"]]) if ref["axes"] else np.zeros((0, 2))
     ref_trees = np.array([(x, y) for x, y, *_ in ref["trees"]]) if ref["trees"] else np.zeros((0, 2))
+    gob = open_buildings_centroids(open_buildings) if open_buildings and Path(open_buildings).exists() else None
+    ref_on_gob = None
     for other, o_tris in parts[1:]:
         cent = np.array([p.mean(0) for p in other["buildings"]])
-        _s, R, t, resid, n_inl = align_similarity(cent, ref_cent)
-        log(f"merge: export aligned to the first with rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.3f}°, "
-            f"translation ({t[0]:.1f}, {t[1]:.1f}), {n_inl} shared buildings, median residual {resid:.2f} m")
+        t0, top, second = translation_vote(cent, ref_cent, lim=3000)
+        if top >= MERGE_MIN_VOTES and top >= MERGE_VOTE_RATIO * second:
+            _s, R, t, resid, n_inl = align_similarity(cent, ref_cent, t0=t0)
+            log(f"merge: export aligned on the merged map with rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.3f}°, "
+                f"translation ({t[0]:.1f}, {t[1]:.1f}), {n_inl} shared buildings, median residual {resid:.2f} m")
+        else:
+            if gob is None:
+                sys.exit("merge: the export overlaps no other and there is no Open Buildings file to place it")
+            if ref_on_gob is None:
+                rc0 = np.array([p.mean(0) for p in parts[0][0]["buildings"]])
+                ref_on_gob = place_on_open_buildings(rc0, gob)
+                log(f"merge: first export on Open Buildings: {ref_on_gob[4]} matches, median {ref_on_gob[3]:.2f} m "
+                    f"(votes {ref_on_gob[1]:.0f} vs {ref_on_gob[2]:.0f})")
+            to, top_o, sec_o, resid, n_inl = place_on_open_buildings(cent, gob)
+            R = np.eye(2)
+            t = to - ref_on_gob[0]
+            log(f"merge: export overlaps none merged so far (votes {top:.0f} vs {second:.0f}); placed by Open "
+                f"Buildings: translation ({t[0]:.1f}, {t[1]:.1f}), {n_inl} matches (votes {top_o:.0f} vs {sec_o:.0f}), "
+                f"median {resid:.2f} m")
+            if top_o < MERGE_MIN_VOTES or top_o < 1.3 * sec_o:
+                sys.exit("merge: could not place the export on Open Buildings either")
         if resid > ALIGN_MAX_RESIDUAL or n_inl < 10:
             sys.exit("merge: the exports do not overlap enough to be aligned (need shared buildings)")
-        x0, y0, x1, y1 = boxes[0]
+        merged_boxes = list(boxes)
         def in_ref(p, m=0.0):
-            return x0 + m <= p[0] <= x1 - m and y0 + m <= p[1] <= y1 - m
+            return any(x0 + m <= p[0] <= x1 - m and y0 + m <= p[1] <= y1 - m for x0, y0, x1, y1 in merged_boxes)
         n_b = 0
         for poly in other["buildings"]:
             g = _xf(poly, R, t)
@@ -388,6 +505,7 @@ def merge_topos(parts):
                 run = a[max(0, k - 1):min(len(a), j + 1)]
                 if len(run) >= 2 and np.linalg.norm(np.diff(run, axis=0), axis=1).sum() >= 6.0:
                     topo["axes"].append(run)
+                    axis_src.append(len(boxes))
                     n_r += 1
                 k = j
         topo["contours"] += [_xf(c, R, t) for c in other["contours"]]
@@ -405,6 +523,10 @@ def merge_topos(parts):
         tt[..., :2] = tt[..., :2] @ R.T + t
         tris.append(tt)
         log(f"merge: +{n_b} buildings, +{n_r} road pieces, +{n_t} trees from the extra export")
+        ref_cent = np.array([p.mean(0) for p in topo["buildings"]])
+        ref_road_pts = np.concatenate([resample(a, 2.0) for a in topo["axes"]]) if topo["axes"] else ref_road_pts
+        ref_trees = np.array([(x, y) for x, y, *_ in topo["trees"]]) if topo["trees"] else ref_trees
+    stitch_seams(topo["axes"], axis_src, boxes)
     # shift everything so the union of the frames starts at (0, 0)
     ux0 = min(b[0] for b in boxes)
     uy0 = min(b[1] for b in boxes)
@@ -504,7 +626,7 @@ def main():
                 f"{len(parts[-1][0]['buildings'])} buildings")
         zipfile.ZipFile(args.cad).extractall(tmp / "cad")
         cad = load_cad_dxf(next((tmp / "cad").rglob("*.dxf")))
-    topo, tri_list, boxes = merge_topos(parts)
+    topo, tri_list, boxes = merge_topos(parts, args.open_buildings)
 
     W, Hh = topo["frame"]
     log(f"frame {W:.1f} x {Hh:.1f} m")
@@ -525,6 +647,13 @@ def main():
     def to_godot(pts):
         pts = np.asarray(pts, dtype=np.float64)
         return np.stack([pts[..., 0] + ox, (src_ymax - pts[..., 1]) + oz], axis=-1)
+
+    # each export's frame in game coordinates (x0, z0, x1, z1): what is real data, for maps
+    export_frames = []
+    for b in boxes:
+        g = to_godot([[b[0], b[1]], [b[2], b[3]]])
+        export_frames.append([round(float(g[:, 0].min()), 2), round(float(g[:, 1].min()), 2),
+                              round(float(g[:, 0].max()), 2), round(float(g[:, 1].max()), 2)])
 
     def h_at(gx, gz):
         c = np.clip((np.asarray(gx) - ox) / GRID_STEP, 0, cols - 1.001)
@@ -725,7 +854,7 @@ def main():
     (out / "heightmap.bin").write_bytes(hm.astype("<f4").tobytes())
     meta = {"cols": cols, "rows": rows, "step": GRID_STEP, "origin": [ox, oz],
             "size": [size_x, size_z], "source_zmin": zmin, "max_height": float(hm.max()),
-            "cadmapper_aligned": aligned}
+            "cadmapper_aligned": aligned, "export_frames": export_frames}
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     (out / "buildings.json").write_text(json.dumps(buildings))
     (out / "roads.json").write_text(json.dumps(roads))

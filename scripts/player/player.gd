@@ -167,6 +167,7 @@ var _combo_left := 0.0               # time left to chain the next hit
 var _kick: KickLeg
 var _rising_from_jump := false
 var _air_time := 0.0
+var _peak_y := -INF                # highest point of this time in the air (fall damage by height)
 var _land_time := 0.0
 var _was_on_floor := true
 var _anim_tree: AnimationTree
@@ -505,8 +506,13 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 		var scale := rise_gravity_scale if velocity.y > 0.0 and _jump_held else fall_gravity_scale
 		velocity.y = maxf(velocity.y - _gravity * scale * delta, -max_fall_speed)
 		_air_time += delta
+		_peak_y = maxf(_peak_y, global_position.y)
+	else:
+		_peak_y = global_position.y
 
-	var fall_speed := -velocity.y
+	# landing speed, never more than the height fallen gives (the weapon wheel's slow motion
+	# or a long frame must not make the same drop hurt more)
+	var fall_speed := minf(-velocity.y, _drop_speed(_peak_y - global_position.y))
 	var air_time := _air_time
 	var pre_move := velocity
 	move_and_slide()
@@ -639,6 +645,11 @@ func _on_landed(fall_speed: float) -> void:
 
 
 # --------------------------------------------------------------------- roll --
+
+## Speed after falling `drop` metres under the falling gravity (capped like the fall itself).
+func _drop_speed(drop: float) -> float:
+	return minf(sqrt(2.0 * _gravity * fall_gravity_scale * maxf(drop, 0.0)) + 1.0, max_fall_speed)
+
 
 func _fall_damage(fall_speed: float) -> void:
 	if fall_speed > fall_damage_speed and not _in_water(0.5):
@@ -1831,6 +1842,7 @@ func teleport(pos: Vector3, yaw := 0.0) -> void:
 	_end_ragdoll()
 	global_position = pos
 	velocity = Vector3.ZERO
+	_peak_y = -INF
 	model.rotation = Vector3(0, yaw, 0)
 	crouching = false
 	_set_body_height(stand_height)

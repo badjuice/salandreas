@@ -7,7 +7,8 @@ extends Control
 ##   money in green Pricedown, Cape Verdean escudos written the local way: 00017438$00
 ##   (the cifrão is the decimal separator; cents are always 00), on odometer reels that roll to
 ##   the new value, the leading zeros dimmed (MoneyCounter)
-##   wanted stars: gold when wanted, dim outlines at zero, flashing for 3 s after a change
+##   wanted stars: only while wanted (the empty ones as dim outlines); gold, flashing white for
+##     3 s after a change and blinking white while the police search
 ## Bars flash white when hit; health blinks under 25 %.
 
 const DESIGN_HEIGHT := 1080.0
@@ -139,6 +140,8 @@ func _bar(r: Rect2, frac: float, col: Color, flash: float) -> void:
 
 
 func _draw_stars(y: float) -> void:
+	if player.stats.wanted <= 0:
+		return
 	var gap := 3.0
 	var x0 := WIDTH - (STAR_SIZE + gap) * 5.0
 	var flashing := _star_flash > 0.0 and fmod(_star_flash, 0.4) < 0.2
@@ -151,9 +154,9 @@ func _draw_stars(y: float) -> void:
 		var pts := _star_points(c, STAR_SIZE * 0.5, STAR_SIZE * 0.22)
 		var outline := pts.duplicate()
 		outline.append(pts[0])
-		if lit and not flashing:
+		if lit:
 			draw_colored_polygon(_star_points(c, STAR_SIZE * 0.5 + 2.0, STAR_SIZE * 0.22 + 2.0), Color.BLACK)
-			draw_colored_polygon(pts, STAR)
+			draw_colored_polygon(pts, Color(1, 1, 1) if flashing else STAR)
 		else:
 			draw_colored_polygon(pts, Color(0, 0, 0, 0.35))
 			draw_polyline(outline, Color(0, 0, 0, 0.9), 2.5, true)
