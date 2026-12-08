@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Salandreas empty bottle icon (white on transparent, black outline) -->
+<g stroke="#000" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" fill="#f4f4f4">
+<path d="M110 20 H146 V36 H110 Z"/>
+<path d="M112 36 H144 V92 Q180 108 180 150 V226 Q180 240 166 240 H90 Q76 240 76 226 V150 Q76 108 112 92 Z"/>
+</g>
+<path d="M98 140 V214" stroke="#000" stroke-width="7" stroke-linecap="round"/>
+<path d="M92 160 H164 M92 196 H164" stroke="#000" stroke-width="5"/>
+</svg>

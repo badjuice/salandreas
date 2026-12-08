@@ -72,6 +72,13 @@ func _layout() -> void:
 func _process(delta: float) -> void:
 	if player == null:
 		return
+	# sized with the window and the HUD (GameHud.BIGGER), bottom-left
+	var side := GameHud.radar_side(get_viewport_rect().size.y)
+	if not is_equal_approx(size.x, side):
+		offset_left = 24.0
+		offset_right = 24.0 + side
+		offset_top = -24.0 - side
+		offset_bottom = -24.0
 	var yaw := player.camera_rig.yaw()
 	var p := player.get_global_transform_interpolated().origin
 	cam.global_transform = Transform3D(

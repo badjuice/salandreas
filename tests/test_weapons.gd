@@ -173,13 +173,11 @@ func _run() -> void:
 	var ts := Engine.time_scale
 	_check(wheel.open_wheel() and WeaponWheel.open, "MMB opens the weapon wheel")
 	_check(Engine.time_scale < ts * 0.5, "the game slows down while it's open (%.2f)" % Engine.time_scale)
-	# assault rifle: slot 3 of 10, clockwise from the top
-	var ang := -PI * 0.5 + TAU * 3.0 / WeaponCatalog.ordered().size()
-	wheel.point(Vector2(cos(ang), sin(ang)) * 100.0)
+	# the rifle class slot holds the assault rifle
+	wheel.point(WeaponWheel.slot_direction("rifle") * 100.0)
 	_check(wheel.selected == "assault_rifle", "pointing at a slot highlights it (%s)" % wheel.selected)
-	ang = -PI * 0.5 + TAU * 4.0 / WeaponCatalog.ordered().size()
-	wheel.point(Vector2(cos(ang), sin(ang)) * 300.0)
-	_check(wheel.selected == "assault_rifle", "a weapon not carried (LMG) can't be picked")
+	wheel.point(WeaponWheel.slot_direction("heavy") * 300.0)
+	_check(wheel.selected == "assault_rifle", "an empty class (heavy) can't be picked")
 	wheel.close_wheel(true)
 	_check(st.weapon == "assault_rifle" and not WeaponWheel.open and is_equal_approx(Engine.time_scale, ts), "letting go takes it out, full speed again")
 

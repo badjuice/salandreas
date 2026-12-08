@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Salandreas molotov icon (bottle, rag and flame, white on transparent, black outline) -->
+<g stroke="#000" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+<path d="M104 86 H140 V118 Q170 132 170 168 V228 Q170 240 158 240 H86 Q74 240 74 228 V168 Q74 132 104 118 Z" fill="#f4f4f4"/>
+<path d="M100 66 H144 V90 H100 Z" fill="#d8d8d8"/>
+<path d="M122 66 Q112 40 128 26 Q130 42 146 36 Q160 18 152 6 Q186 26 170 60 Q160 78 140 72" fill="#f4f4f4"/>
+<path d="M80 176 H164" fill="none"/>
+</g>
+<path d="M90 196 H154 M90 214 H136" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+</svg>

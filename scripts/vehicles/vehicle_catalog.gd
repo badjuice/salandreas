@@ -69,8 +69,37 @@ const SPECS := {
 }
 
 
+## Cars are built this much bigger than the measurements above (the player's head and feet
+## fit inside); the quad and the bike as they are.
+const CAR_SCALE := 1.12
+const SCALED_KEYS := ["radius", "tyre_w", "track", "travel", "com_y"]
+
+static var _scaled := {}
+
+
+## The spec as the game uses it: sizes scaled by size_scale(id) (see raw_spec for the
+## numbers the models are drawn with).
 static func spec(id: String) -> Dictionary:
+	if _scaled.has(id):
+		return _scaled[id]
+	var s: Dictionary = SPECS.get(id, {}).duplicate(true)
+	var k := size_scale(id)
+	if k != 1.0 and not s.is_empty():
+		for key in SCALED_KEYS:
+			if s.has(key):
+				s[key] = float(s[key]) * k
+		s.axles = [float(s.axles[0]) * k, float(s.axles[1]) * k]
+		s.cam = [float(s.cam[0]) * k, float(s.cam[1]) * k]
+	_scaled[id] = s
+	return s
+
+
+static func raw_spec(id: String) -> Dictionary:
 	return SPECS.get(id, {})
+
+
+static func size_scale(id: String) -> float:
+	return 1.0 if String(SPECS.get(id, {}).get("kind", "")) in ["quad", "bike"] else CAR_SCALE
 
 
 static func title(id: String) -> String:

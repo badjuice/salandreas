@@ -30,7 +30,7 @@ static func P(u: float, v: float, x: float) -> Vector3:
 
 
 static func build(id: String, mats: Dictionary) -> RigidBody3D:
-	var spec := VehicleCatalog.spec(id)
+	var spec := VehicleCatalog.raw_spec(id)       # drawn at the measured size, scaled at the end
 	var veh := RigidBody3D.new()
 	veh.name = id.to_pascal_case()
 	veh.set_script(load("res://scripts/vehicles/vehicle.gd"))
@@ -161,7 +161,34 @@ static func build(id: String, mats: Dictionary) -> RigidBody3D:
 		sp.rotation.y = -PI * 0.5
 		visual.add_child(sp)
 	veh.set_meta("half_size", d.half)
+	var k := VehicleCatalog.size_scale(id)
+	if k != 1.0:
+		_rescale(veh, k)
+		veh.set_meta("half_size", (d.half as Vector3) * k)
+		veh.center_of_mass *= k
 	return veh
+
+
+## Everything `k` times bigger: places, meshes, collision shapes (the physics reads the same
+## scaled sizes from VehicleCatalog.spec).
+static func _rescale(n: Node, k: float) -> void:
+	for c in n.get_children():
+		if c is CollisionShape3D:
+			var cs := c as CollisionShape3D
+			cs.position *= k
+			if cs.shape is BoxShape3D:
+				(cs.shape as BoxShape3D).size *= k
+			elif cs.shape is SphereShape3D:
+				(cs.shape as SphereShape3D).radius *= k
+		elif c is GeometryInstance3D:
+			# a mesh (and anything on it) grows with its node
+			(c as Node3D).position *= k
+			(c as Node3D).scale *= k
+		elif c is Node3D:
+			(c as Node3D).position *= k
+			_rescale(c, k)
+		else:
+			_rescale(c, k)
 
 
 static func _badge_font() -> Font:

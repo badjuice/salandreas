@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://caq8cdh3iwkpg"
-path="res://.godot/imported/weapon_rock.svg-37e1d960764754a4a91b8a2cb0e07f28.ctex"
+uid="uid://drm65dd64wdjn"
+path="res://.godot/imported/assault_rifle.png-ebcc11b309a60844721729bfa1cb7180.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/weapon_rock.svg"
-dest_files=["res://.godot/imported/weapon_rock.svg-37e1d960764754a4a91b8a2cb0e07f28.ctex"]
+source_file="res://assets/ui/icons/assault_rifle.png"
+dest_files=["res://.godot/imported/assault_rifle.png-ebcc11b309a60844721729bfa1cb7180.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

@@ -1,9 +1,10 @@
 class_name Police
 extends Pedestrian
-## A Policía Nacional officer on foot (blue shirt, navy trousers, a pistol on the hand). On
-## patrol they walk the sidewalks like anyone else; while the player is wanted (Wanted) they
-## chase: at one star they run the player down to arrest them (BUSTED on foot), from two stars
-## they stop within range and shoot, the aim worse with distance and with a moving target.
+## A Policía Nacional officer on foot (blue shirt, navy trousers). On patrol they walk the
+## sidewalks like anyone else; while the player is wanted (Wanted) they chase: at one star
+## with the nightstick out, running the player down to arrest them (BUSTED on foot if you stop
+## or walk; keep running and they club you), from two stars with the pistol, stopping within
+## range to shoot, the aim worse with distance and with a moving target.
 ## Hurt or shot at, they keep coming (no running away like the public).
 
 const CHASE_SPEED := 5.4          # a bit slower than the player's jog: you can outrun them
@@ -11,13 +12,18 @@ const ARREST_RANGE := 1.4
 const SHOOT_RANGE := 22.0
 const SHOOT_CLOSE := 9.0          # nearer than this they keep their distance and shoot
 const DAMAGE := 6.0
+const CLUB_DAMAGE := 8.0
+const CLUB_RATE := 1.1
+const SURRENDER_SPEED := 2.2      # the player slower than this next to a cop at one star: cuffed
 const EYE := 1.6
 
 var chasing := false
 var target: Player
 
-var _gun: Node3D
+var _gun: Node3D                  # the pistol (two stars and up)
+var _stick: Node3D                # the nightstick (one star)
 var _fire_cd := 1.0
+var _club_t := -1.0               # >= 0: a nightstick swing under way
 var _stuck := 0.0
 var _side_t := 0.0
 var _side_dir := Vector3.ZERO
@@ -50,6 +56,17 @@ func _add_gun() -> void:
 	_gun = WeaponModel.build("pistol")
 	_gun.visible = false
 	pivot.add_child(_gun)
+	_stick = WeaponModel.build("nightstick")
+	_stick.visible = false
+	pivot.add_child(_stick)
+
+
+## The weapon out for this wanted level ("" on patrol).
+func _arm(lvl: int) -> void:
+	if _gun:
+		_gun.visible = chasing and lvl >= 2
+	if _stick:
+		_stick.visible = chasing and lvl <= 1
 
 
 func start_chase(p: Player) -> void:
@@ -58,16 +75,15 @@ func start_chase(p: Player) -> void:
 	target = p
 	chasing = true
 	_fire_cd = _rng.randf_range(0.8, 1.6)
-	if _gun:
-		_gun.visible = true
+	_arm(Wanted.instance.level() if Wanted.instance else 1)
 
 
 ## No longer wanted: back to walking the beat (or standing about, off the network).
 func stand_down() -> void:
 	chasing = false
 	target = null
-	if _gun:
-		_gun.visible = false
+	_club_t = -1.0
+	_arm(0)
 	if is_down():
 		return
 	mode = Mode.WALK if graph and road >= 0 else Mode.STAND
@@ -106,12 +122,19 @@ func _chase(delta: float) -> void:
 	var can_see := d < SHOOT_RANGE and sees(target)
 	var want := Vector3.ZERO
 	var aiming := false
+	_arm(lvl)
 	if lvl <= 1:
-		# arrest: run right up
+		# arrest: run right up; anyone who gives up (stops, walks) is cuffed, anyone still
+		# running gets the nightstick
 		if d > ARREST_RANGE * 0.8:
 			want = to.normalized() * CHASE_SPEED
 		if d < ARREST_RANGE and on_foot and not target.stats.is_dead() and Wanted.instance:
-			Wanted.instance.arrest()
+			if target.horizontal_speed() < SURRENDER_SPEED:
+				Wanted.instance.arrest()
+			elif _club_t < 0.0 and _fire_cd <= 0.0:
+				_club_t = 0.0
+				_fire_cd = CLUB_RATE
+		_fire_cd -= delta
 	else:
 		if can_see and d < SHOOT_RANGE:
 			aiming = true
@@ -136,6 +159,9 @@ func _chase(delta: float) -> void:
 			_side_t = 0.9
 		_stuck = 0.0
 		_last = global_position
+	if _club_t >= 0.0:
+		_club(delta, d)
+		return
 	var face := to if (aiming or want.length() < 0.5) else want
 	if face.length() > 0.05:
 		model.rotation.y = lerp_angle(model.rotation.y, atan2(-face.x, -face.z), 1.0 - exp(-10.0 * delta))
@@ -149,6 +175,21 @@ func _chase(delta: float) -> void:
 		_play("Jog_Fwd", want.length() / 4.5)
 	else:
 		_play("Pistol_Idle" if anim and anim.has_animation("Pistol_Idle") else "Idle")
+
+
+## A nightstick swing at the player: lands 0.3 s in if they're still within reach.
+func _club(delta: float, d: float) -> void:
+	var was := _club_t
+	_club_t += delta
+	_play("Sword_Attack", 1.5)
+	var to := target.global_position - global_position
+	model.rotation.y = lerp_angle(model.rotation.y, atan2(-to.x, -to.z), 1.0 - exp(-12.0 * delta))
+	if was < 0.3 and _club_t >= 0.3 and d < ARREST_RANGE + 0.8 and target.vehicle == null:
+		target.stats.damage(CLUB_DAMAGE, "melee")
+		var away := Vector3(to.x, 0, to.z).normalized()
+		target.velocity += away * 3.0
+	if _club_t > 0.65:
+		_club_t = -1.0
 
 
 func _muzzle() -> Vector3:
@@ -184,12 +225,16 @@ func _shoot(d: float) -> void:
 ## GTA: a dead cop leaves the pistol behind (with a clip or two), as well as the cash.
 func drop_cash_bundles(total: int) -> void:
 	super(total)
-	var g := Pickup.make("pistol", 0, 0.0)
+	# what was in the hand (the nightstick at one star, otherwise the pistol)
+	var id := "nightstick" if _stick and _stick.visible else "pistol"
+	var g := Pickup.make(id, 0, 0.0)
 	g.lifetime = 60.0
 	get_parent().add_child(g)
 	g.global_position = global_position + Vector3(_rng.randf_range(-0.6, 0.6), 0, _rng.randf_range(-0.6, 0.6))
 	if _gun:
 		_gun.visible = false
+	if _stick:
+		_stick.visible = false
 
 
 ## Hurt while chasing: a stagger, then straight back at it (no running off).

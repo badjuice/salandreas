@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-<!-- Salandreas calçada stone icon (original: a hand-cut limestone sett) -->
-<path d="M58 100 L136 66 L206 96 L198 180 L122 214 L52 182 Z" fill="#e6e1d4" stroke="#000" stroke-width="10" stroke-linejoin="round"/>
-<path d="M58 100 L126 132 L206 96 M126 132 L122 214" stroke="#000" stroke-width="7" fill="none"/>
-<path d="M126 132 L206 96 L198 180 L122 214 Z" fill="#c9c2b1"/>
-<path d="M58 100 L126 132 L122 214 L52 182 Z" fill="#b2ab9a"/>
-<path d="M58 100 L126 132 L206 96 M126 132 L122 214" stroke="#000" stroke-width="7" fill="none"/>
-<circle cx="150" cy="96" r="5" fill="#a39c8a"/><circle cx="92" cy="160" r="4" fill="#8f8977"/>
-</svg>

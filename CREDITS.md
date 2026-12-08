@@ -24,8 +24,9 @@ apply to them.
   (glTF copy from github.com/J-Ponzo/gltf-universal-animation-library). See `assets/characters/ual/LICENSE.txt`.
 - Skybox: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal and Jarod Guest, Poly Haven,
   CC0 1.0. https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
-- Weapon icon (fists): "Fist" by Lorc, https://game-icons.net/1x1/lorc/fist.html, CC BY 3.0
-  (https://creativecommons.org/licenses/by/3.0/). Recoloured (`assets/ui/weapon_fists.svg`).
+- Weapon icons (`assets/ui/icons/*.png`): cut out of icon sheets the project owner made with
+  Google Gemini (`tools/icons.py`; see WEAPONS-TODO.md for which sheet tile is which). The
+  nightstick, molotov, bottle and stone icons (`*.svg`) are drawn for the project in the same style.
 - HUD font: Pricedown by Typodermic Fonts (Ray Larabie), https://typodermicfonts.com/pricedown/.
   **Not included in this repository.** The free Typodermic Desktop EULA (v260817) forbids sharing
   the font file and embedding it in games or software, so each developer drops their own copy

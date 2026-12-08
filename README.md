@@ -46,7 +46,9 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 GTA San Andreas layout in the top-right corner (`scripts/ui/game_hud.gd`): the equipped weapon
 (with the ammo under it as total-clip, `68-17`), health and armour bars, the O2 bar in the water, money in Cape Verdean
 escudos written the local way (`00017438$00`, the cifrão is the decimal separator; the digits
-roll like an odometer and leading zeros are dimmed) and the wanted stars. In a vehicle a
+roll like an odometer and leading zeros are dimmed) and the wanted stars. The weapon slot is
+in that weapon's colour (as on the wheel) with a white icon. Everything is 30 % bigger than
+SA's own size (`GameHud.BIGGER`), the radar too. In a vehicle a
 speedometer sits next to the minimap. Text is Pricedown when your own copy is in
 `assets/fonts/` (`Pricedown Bl.otf` as Typodermic ships it), else Pixeldown
 (`pixeldown.ttf`), else a heavy system font (`scripts/ui/hud_font.gd`). Neither font is in
@@ -195,7 +197,10 @@ time; the museum's scale model has them as pins):
   spawned out of view 30–150 m away, removed once far behind. Dev menu → Layers → Traffic.
 - `scripts/traffic/traffic_driver.gd`: an NPC drives on the right, slows for bends and the
   turn into the next road, stops behind anything in the lane (honks), and after a wait goes
-  round it in the other lane. Slow U-turn at dead ends.
+  round it in the other lane. Slow U-turn at dead ends. Stuck for 2.5 s (a curb, a wall, sand):
+  backs off with the wheel the other way, then takes the nearest road and carries on. Every
+  driver has a pace: one in five dawdles (60-80 % of the road's speed), one in ten speeds
+  (120-140 %); trucks and vans are slower.
 - `scripts/characters/pedestrian.gd`: the same mannequin in everyday clothes. People walk the
   sidewalks, flee when nudged or hit, go down as a ragdoll when run over or punched hard, and
   get up and run (unless dead). The crowd in the stadium stand and the people on the quay are
@@ -212,14 +217,16 @@ time; the museum's scale model has them as pins):
   turns into stars (50 / 150 / 320 / 600 / 1000 for one to five). Killing someone is a star on
   its own; hurting people, carjacking and shooting near a cop add up; a cop who sees it doubles
   it, and anything done to a cop is far worse. While wanted, 2 / 4 / 6 / 8 cops on foot come
-  after you (spawned out of view 35-70 m away). Out of every cop's sight the stars blink slowly,
-  and after 10 s + 5 s per star one star goes.
-- `scripts/police/police.gd` (`Police`, a `Pedestrian`): Policía Nacional uniform, pistol in the
-  hand. About one in ten people on the streets is a cop on the beat; they don't run from
-  gunfire. One star: they run you down and BUSTED (on foot) — the same grey screen, then
-  you're let go outside the police station without your weapons and a fine like the hospital
-  bill. Two stars and up: they stop 9-22 m away and shoot (6 HP a hit, less in a vehicle,
-  worse aim far off or at a moving target). A dead cop drops a pistol. They show on the radar
+  after you (spawned out of view 35-70 m away). Each star wears off on a timer from the last
+  crime, longer the higher the level (20 / 30 / 45 / 60 / 90 s); out of every cop's sight it runs
+  twice as fast and the stars blink.
+- `scripts/police/police.gd` (`Police`, a `Pedestrian`): Policía Nacional uniform, a nightstick
+  or a pistol in the hand. About one in ten people on the streets is a cop on the beat; they
+  don't run from gunfire. One star: nightstick out, they run you down; stop or walk next to one
+  and you're BUSTED (on foot) — the same grey screen, then you're let go outside the police
+  station without your weapons and a fine like the hospital bill; keep running and they club
+  you (8 HP). Two stars and up: pistols, they stop 9-22 m away and shoot (6 HP a hit, less in a
+  vehicle, worse aim far off or at a moving target). A dead cop drops what was in the hand. They show on the radar
   as dots flashing red and blue.
 
 ## Gym, zoo and museum
@@ -330,13 +337,23 @@ best graphics settings for a machine and to see what costs what:
   moves over the right shoulder, closer and narrower (`camera_rig.gd`), and
   `scripts/ui/crosshair.gd` draws four arcs that open with the spread and turn red over a
   living person.
-- `scripts/ui/weapon_wheel.gd`: the middle-mouse weapon wheel, ten slots clockwise from the
-  top, time at 25 % while it's open.
+- Weapon classes (GTA SA slots, `WeaponCatalog.CLASSES`): hand, melee, handgun, SMG, rifle,
+  heavy, sniper, thrown. You carry one weapon of each; walking over a different weapon of a
+  class you have shows "Press F to swap the Grenade for the Molotov", and swapping drops yours
+  (with what's left in it) behind you. Each weapon has its own colour (`color`), so two of one
+  class look different on the HUD and the wheel.
+- The nightstick (melee): an overarm swing (`Sword_Attack`), 18 damage, the police's weapon at
+  one star.
+- `scripts/ui/weapon_wheel.gd`: the middle-mouse weapon wheel, one slot per class clockwise
+  from the top, each in the colour of the weapon it holds (empty ones dark, with the class
+  name), time at 25 % while it's open.
 - `gun_sound.gd`: shots, explosion, glass, throw, fire, dry click, reload, pickup and cash
   sounds, all synthesised (noise crack, falling thump, echo tail), so there are still no audio
   files.
 - `weapon_model.gd`: low-poly guns, throwables, heart, body armour, cash and the dashed neon
-  ring, merged into one mesh per material. The HUD icons are original SVGs in `assets/ui/`.
+  ring, merged into one mesh per material. The HUD and wheel icons are white shapes with a black
+  outline (`assets/ui/icons/`), cut out of icon sheets by `tools/icons.py`; WEAPONS-TODO.md
+  lists the weapons that could come next.
 - `strafe_warp.gd`: strafing without strafe clips: in the gun and fighting stances the hips
   and legs turn towards the way the player walks and the spine turns back, so the upper body
   stays on target; walking backwards plays the walk in reverse.
@@ -361,9 +378,11 @@ godot --headless --script res://tests/test_districts.gd   # neighbourhoods cover
 godot --headless --script res://tests/test_stadium.gd     # walk in through the players' entrance and tunnel; wall out of reach
 godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, every model drives, bail out, off-road, drowning
 godot --headless --script res://tests/test_traffic.gd     # traffic drives the roads, stops behind you, carjack, run over, passenger door
+godot --script res://tests/test_v18.gd                     # weapon classes + swap, icons + colours, nightstick, traffic paces, car sizes
 godot --script res://tests/test_police.gd                  # stars for crimes, cops come, BUSTED + release at the station, shooting, losing them, cop kill
 godot --headless --script res://tests/test_weapons.gd     # clips, semi/auto fire, reloads, wheel, aiming, kills + cash, pickups, grenade, Molotov fire, stone, bottle, WASTED
 godot --headless --script res://tests/test_world15.gd     # islets/bridges, teleport pads (F, prompt, clear landing), aquarium lid, radar, glass, car park
+godot --script res://tests/capture_v18.gd -- /some/dir    # bigger HUD, class wheel, swap prompt, nightstick, seated in each car, cop with nightstick
 godot --script res://tests/capture_v17.gd -- /some/dir    # police chasing, aiming and firing, radar dots, BUSTED, release
 godot --script res://tests/capture_v16d.gd -- /some/dir   # shooting range (pads, every pickup, poppers, crates), pickup glow blink
 godot --script res://tests/capture_v16c.gd -- /some/dir   # stats card with the wheel, peds facing forwards, tracers, blood, one pool + body clean-up, cash, hospital bill, WASTED body

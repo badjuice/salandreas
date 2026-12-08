@@ -283,9 +283,9 @@ func _physics_process(delta: float) -> void:
 				pass
 			elif _fight_stance(delta, jump_pressed, use_pressed):
 				pass
-			elif _attack_buffer > 0.0 and stats.weapon == "fists" and state == State.GROUND \
-					and is_on_floor() and not crouching and not WeaponWheel.open \
-					and horizontal_speed() < RUN_PUNCH_MIN:
+			elif _attack_buffer > 0.0 and state == State.GROUND and is_on_floor() and not crouching \
+					and not WeaponWheel.open and ((stats.weapon == "fists" and horizontal_speed() < RUN_PUNCH_MIN)
+					or WeaponCatalog.is_melee_weapon(stats.weapon)):
 				_start_punch(true)        # light punches without locking on (jab, cross)
 			elif use_pressed and state == State.GROUND and is_instance_valid(interactable) and interactable.call("use", self):
 				pass
@@ -1218,8 +1218,19 @@ func _run_punch_tick(delta: float) -> void:
 		_run_punch = {}
 
 
+## Seconds a nightstick swing takes (its `rate`).
+func swing_time() -> float:
+	return float(WeaponCatalog.get_spec("nightstick").get("rate", 0.55))
+
+
 func _start_punch(free := false) -> void:
 	_attack_buffer = 0.0
+	if WeaponCatalog.is_melee_weapon(stats.weapon):
+		# a nightstick swing, overarm, rooted for its length
+		_move = {"hit": false, "combo": 0, "swing": true}
+		_set_state(State.PUNCH)
+		_travel("swing")
+		return
 	if _combo_left <= 0.0 or (free and _combo == 2):
 		_combo = 0
 	_move = {"hit": false, "combo": _combo}
@@ -1229,6 +1240,17 @@ func _start_punch(free := false) -> void:
 
 
 func _punch(delta: float) -> void:
+	if _move.get("swing", false):
+		var spec := WeaponCatalog.get_spec(stats.weapon)
+		var dur := swing_time()
+		_melee_step(delta, 1.0 if _t < dur * 0.4 else 0.0)
+		if not _move.hit and _t > dur * 0.5:
+			_move.hit = true
+			_melee_strike(1.3, float(spec.get("damage", 18.0)), "nightstick")
+		if _t >= dur:
+			_combo_left = 0.0
+			_end_melee()
+		return
 	var hook: bool = _move.combo == 2
 	var dur := hook_time if hook else punch_time
 	# the hook steps in further, with the weight behind it
@@ -2037,6 +2059,7 @@ func _setup_animation() -> void:
 	sm.add_node("jab", _scaled(_anim_node("Punch_Jab")), Vector2(1300, 200))
 	sm.add_node("cross", _scaled(_anim_node("Punch_Cross")), Vector2(1300, 400))
 	sm.add_node("hook", _scaled(_anim_node("Punch_Cross")), Vector2(1300, 500))
+	sm.add_node("swing", _scaled(_anim_node("Sword_Attack")), Vector2(1300, 700))     # nightstick
 	sm.add_node("drive", _anim_node("Driving"), Vector2(1500, 100))
 	sm.add_node("sit_in", _scaled(_anim_node("Sitting_Enter")), Vector2(1500, 300))
 	sm.add_node("sit_out", _scaled(_anim_node("Sitting_Exit")), Vector2(1500, 500))
@@ -2058,8 +2081,8 @@ func _setup_animation() -> void:
 	# the new states connect to everything; longer blends between the calm ones (no snapping),
 	# short ones into the quick moves (a punch has to start now)
 	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder", "hit", "fight", "jab", "cross",
-		"hook", "drive", "sit_in", "sit_out", "interact", "aim"]
-	var quick := ["jab", "cross", "hook", "roll", "hit", "jump_start"]
+		"hook", "swing", "drive", "sit_in", "sit_out", "interact", "aim"]
+	var quick := ["jab", "cross", "hook", "swing", "roll", "hit", "jump_start"]
 	var snappy := ["aim", "fight", "move", "crouch"]      # on-foot modes the player flips between
 	for a in all:
 		for b in all:
@@ -2087,6 +2110,8 @@ func _setup_animation() -> void:
 	_anim_tree.set("parameters/cross/speed/scale", ap.get_animation("Punch_Cross").length / punch_time * 0.75)
 	_anim_tree.set("parameters/hook/speed/scale", ap.get_animation("Punch_Cross").length / hook_time * 0.8)
 	_anim_tree.set("parameters/interact/speed/scale", 2.4)
+	if ap.has_animation("Sword_Attack"):
+		_anim_tree.set("parameters/swing/speed/scale", ap.get_animation("Sword_Attack").length / swing_time())
 	_anim_tree.set("parameters/aim/throw_clip/speed/scale", 1.6)
 	_anim_tree.active = true
 	_playback = _anim_tree.get("parameters/playback")

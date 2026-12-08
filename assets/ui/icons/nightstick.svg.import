@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c1wuagfu0vvs7"
-path="res://.godot/imported/weapon_molotov.svg-b6fb928b6023c8bf80f03b0472ab39ea.ctex"
+uid="uid://co71vns7583sv"
+path="res://.godot/imported/nightstick.svg-d017f2a56a3fbdcc44e8c3f21d8fc258.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/weapon_molotov.svg"
-dest_files=["res://.godot/imported/weapon_molotov.svg-b6fb928b6023c8bf80f03b0472ab39ea.ctex"]
+source_file="res://assets/ui/icons/nightstick.svg"
+dest_files=["res://.godot/imported/nightstick.svg-d017f2a56a3fbdcc44e8c3f21d8fc258.ctex"]
 
 [params]
 

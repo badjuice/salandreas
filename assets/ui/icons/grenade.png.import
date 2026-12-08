@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://vondb4amjqi8"
-path="res://.godot/imported/weapon_pistol.svg-8eaf343067d6e8c4a75dc7f2772b8d48.ctex"
+uid="uid://hghxvwqafqu"
+path="res://.godot/imported/grenade.png-042765abbb5496f119407cf7b857ffb0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/weapon_pistol.svg"
-dest_files=["res://.godot/imported/weapon_pistol.svg-8eaf343067d6e8c4a75dc7f2772b8d48.ctex"]
+source_file="res://assets/ui/icons/grenade.png"
+dest_files=["res://.godot/imported/grenade.png-042765abbb5496f119407cf7b857ffb0.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

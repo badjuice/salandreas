@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dqnff4r5pbcvc"
-path="res://.godot/imported/weapon_bottle.svg-39efc7d08a5dcdf3772e43bbd6e98edb.ctex"
+uid="uid://dx0ml1cpqhya6"
+path="res://.godot/imported/molotov.svg-50e6ef0af7b20cf4c9cbe72296b1af2f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/weapon_bottle.svg"
-dest_files=["res://.godot/imported/weapon_bottle.svg-39efc7d08a5dcdf3772e43bbd6e98edb.ctex"]
+source_file="res://assets/ui/icons/molotov.svg"
+dest_files=["res://.godot/imported/molotov.svg-50e6ef0af7b20cf4c9cbe72296b1af2f.ctex"]
 
 [params]
 

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Salandreas calçada stone icon (a cobble cube, white on transparent, black outline) -->
+<g stroke="#000" stroke-width="12" stroke-linejoin="round" fill="#f4f4f4">
+<path d="M58 96 L128 62 L206 92 L200 186 L130 222 L52 186 Z"/>
+<path d="M58 96 L132 128 L206 92 M132 128 L130 222" fill="none"/>
+</g>
+<path d="M132 128 L206 92 L200 186 L130 222 Z" fill="#cfcfcf" stroke="#000" stroke-width="12" stroke-linejoin="round"/>
+<path d="M80 140 L96 150 M150 166 L172 154 M100 92 L120 84" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+</svg>

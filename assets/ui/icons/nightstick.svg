@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Salandreas nightstick icon (side-handle police baton, white on transparent, black outline) -->
+<g stroke="#000" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" fill="#f4f4f4">
+<path d="M40 214 L206 48 Q222 36 230 46 Q238 56 226 70 L60 234 Q48 244 38 234 Q30 224 40 214 Z"/>
+<path d="M84 150 L120 186 L104 202 L68 166 Z"/>
+<path d="M66 170 L50 186 Q44 196 54 200 L70 186" fill="#d8d8d8"/>
+</g>
+<path d="M196 72 L210 58 M178 90 L190 78" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+</svg>

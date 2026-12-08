@@ -89,6 +89,9 @@ static func mat(id: String) -> StandardMaterial3D:
 			m.albedo_color = Color(0.25, 0.45, 0.7)
 			m.metallic = 0.5
 			m.roughness = 0.1
+		"rubber":
+			m.albedo_color = Color(0.05, 0.05, 0.055)
+			m.roughness = 0.95
 		"brass":
 			m.albedo_color = Color(0.78, 0.6, 0.22)
 			m.metallic = 0.9
@@ -114,6 +117,14 @@ static func _make(id: String) -> ArrayMesh:
 		return _rock_mesh(int(id.trim_prefix("rock_")))
 	var parts: Array = []    # [material id, PrimitiveMesh, Transform3D]
 	match id:
+		"nightstick":
+			# Policía Nacional baton: black, 60 cm, a rubber grip at the hand end and a cap
+			parts = [
+				["plastic", _cyl(0.016, 0.62), _at_z(0, 0.0, -0.2)],                # shaft
+				["rubber", _cyl(0.019, 0.16), _at_z(0, 0.0, 0.02)],                 # grip
+				["metal", _cyl(0.021, 0.02), _at_z(0, 0.0, 0.11)],                  # butt cap
+				["metal", _cyl(0.018, 0.012), _at_z(0, 0.0, -0.51)],                # tip
+			]
 		"pistol":
 			parts = [
 				["metal", _box(0.03, 0.034, 0.2), _at(0, 0.05, -0.065)],           # slide

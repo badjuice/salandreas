@@ -94,6 +94,7 @@ func _ready() -> void:
 		add_child(ring)
 		_rings.append(ring)
 	body_entered.connect(_on_body)
+	body_exited.connect(_on_leave)
 	_settle.call_deferred()
 
 
@@ -161,8 +162,18 @@ func _on_body(body: Node3D) -> void:
 	if _hidden > 0.0 or not (body is Player):
 		return
 	var p := body as Player
-	if p.stats.is_dead() or not _give(p):
+	if p.stats.is_dead():
 		return
+	# another weapon of this class carried: it has to be swapped (F), not just taken
+	if _swap_for(p) != "":
+		p.interactable = self
+		return
+	if not _give(p):
+		return
+	_taken(p)
+
+
+func _taken(p: Player) -> void:
 	if p.gun:
 		p.gun.play_pickup(kind == "cash")
 	if respawn > 0.0:
@@ -170,6 +181,52 @@ func _on_body(body: Node3D) -> void:
 		_show(false)
 	else:
 		queue_free()
+
+
+func _on_leave(body: Node3D) -> void:
+	if body is Player and (body as Player).interactable == self:
+		(body as Player).interactable = null
+
+
+## The weapon the player would have to give up for this one ("" when there's none).
+func _swap_for(p: Player) -> String:
+	if not WeaponCatalog.WEAPONS.has(kind):
+		return ""
+	var other := p.stats.holder_of_class(kind)
+	return other if other != kind else ""
+
+
+func prompt() -> String:
+	var p := get_tree().get_first_node_in_group("player") as Player
+	var other := _swap_for(p) if p else ""
+	if other == "" or _hidden > 0.0:
+		return ""
+	return "Press F to swap the %s for the %s" % [WeaponCatalog.title(other), WeaponCatalog.title(kind)]
+
+
+## F at a pickup of the class you already carry: yours drops (with what's left in it), this
+## one is taken.
+func use(p: Player) -> bool:
+	var other := _swap_for(p)
+	if other == "" or _hidden > 0.0:
+		return false
+	var left := p.stats.total_ammo(other)
+	var was := p.stats.weapon
+	_give(p)
+	if was == other:
+		p.stats.set_weapon(kind)
+	if left > 0 or WeaponCatalog.is_melee_weapon(other):
+		var d := Pickup.make(other, maxi(left, 1), 0.0)
+		d.lifetime = 120.0
+		get_parent().add_child(d)
+		# behind the player, out of reach of the pickup sphere (no prompt to swap straight back)
+		var back := p.model.global_basis.z
+		back.y = 0.0
+		d.global_position = p.global_position + back.normalized() * 2.2
+	if p.interactable == self:
+		p.interactable = null
+	_taken(p)
+	return true
 
 
 ## Applies the pickup. False when it is no use (full health, full armour): it stays.

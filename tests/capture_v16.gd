@@ -83,8 +83,7 @@ func _run() -> void:
 	# the weapon wheel
 	var wheel: WeaponWheel = main.get_node("HUD/WeaponWheel")
 	wheel.open_wheel()
-	var ang := -PI * 0.5 + TAU * 5.0 / WeaponCatalog.ordered().size()
-	wheel.point(Vector2(cos(ang), sin(ang)) * 100.0)
+	wheel.point(WeaponWheel.slot_direction("heavy") * 100.0)
 	for k in 12:
 		await process_frame
 	await _shot("05b_weapon_wheel")

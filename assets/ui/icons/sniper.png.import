@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bwtr8hw1tuaon"
-path="res://.godot/imported/weapon_smg.svg-3c5c1a88c29c2e1a16ffd8248df7647e.ctex"
+uid="uid://c8c3lbp3jpcvv"
+path="res://.godot/imported/sniper.png-9759a00e32c9b729be831900d39cdc68.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/weapon_smg.svg"
-dest_files=["res://.godot/imported/weapon_smg.svg-3c5c1a88c29c2e1a16ffd8248df7647e.ctex"]
+source_file="res://assets/ui/icons/sniper.png"
+dest_files=["res://.godot/imported/sniper.png-9759a00e32c9b729be831900d39cdc68.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

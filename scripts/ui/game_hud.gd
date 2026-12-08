@@ -11,6 +11,8 @@ extends Control
 ## Bars flash white when hit; health blinks under 25 %.
 
 const DESIGN_HEIGHT := 1080.0
+const BIGGER := 1.3                 # everything on the HUD, over SA's own size (user request)
+const RADAR := 230.0                # the radar's side at 1080p, before BIGGER
 const WIDTH := 330.0
 const ICON := 104.0
 const ICON_RADIUS := 18.0
@@ -25,18 +27,6 @@ const ARMOR := Color(0.88, 0.88, 0.88)
 const AIR := Color(0.67, 0.80, 0.95)
 const MONEY := Color(0.30, 0.62, 0.24)
 const STAR := Color(0.96, 0.74, 0.22)
-const WEAPON_ICONS := {
-	"fists": "res://assets/ui/weapon_fists.svg",
-	"pistol": "res://assets/ui/weapon_pistol.svg",
-	"smg": "res://assets/ui/weapon_smg.svg",
-	"assault_rifle": "res://assets/ui/weapon_assault_rifle.svg",
-	"lmg": "res://assets/ui/weapon_lmg.svg",
-	"sniper": "res://assets/ui/weapon_sniper.svg",
-	"grenade": "res://assets/ui/weapon_grenade.svg",
-	"molotov": "res://assets/ui/weapon_molotov.svg",
-	"bottle": "res://assets/ui/weapon_bottle.svg",
-	"rock": "res://assets/ui/weapon_rock.svg",
-}
 
 var player: Player
 var _money: MoneyCounter
@@ -49,6 +39,16 @@ var _t := 0.0
 
 func setup(p: Player) -> void:
 	player = p
+
+
+## The HUD's scale for a window this tall (1080p is 1, times BIGGER).
+static func ui_scale(height: float) -> float:
+	return clampf(height / DESIGN_HEIGHT, 0.6, 2.0) * BIGGER
+
+
+## The radar's side in pixels (the speedometer sits beside it).
+static func radar_side(height: float) -> float:
+	return roundf(RADAR * ui_scale(height))
 
 
 ## 17438 -> "00017438$00"
@@ -86,9 +86,10 @@ func _ready() -> void:
 	_weapon_label.position = Vector2(0, ICON + 2.0)
 	_weapon_label.size = Vector2(ICON, 16)
 	add_child(_weapon_label)
-	for id in WEAPON_ICONS:
-		if ResourceLoader.exists(WEAPON_ICONS[id]):
-			_icons[id] = load(WEAPON_ICONS[id])
+	for id in WeaponCatalog.WEAPONS:
+		var path := WeaponCatalog.icon_path(id)
+		if path != "":
+			_icons[id] = load(path)
 	if player:
 		_money.set_now(player.stats.money)
 		player.stats.health_changed.connect(func(_v: float, d: float) -> void:
@@ -101,7 +102,7 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	_t += delta
-	scale = Vector2.ONE * clampf(get_viewport_rect().size.y / DESIGN_HEIGHT, 0.6, 2.0)
+	scale = Vector2.ONE * ui_scale(get_viewport_rect().size.y)
 	_money.target = player.stats.money
 	_weapon_label.text = ammo_text(player.stats)
 	for k in _flash:
@@ -170,15 +171,18 @@ func _star_points(c: Vector2, outer: float, inner: float) -> PackedVector2Array:
 var _slot_box: StyleBoxFlat
 
 
-## The weapon slot: a rounded square, dark glass with a thin light rim.
+## The weapon slot: a rounded square in the weapon's colour (as on the wheel) with a black
+## rim, the white icon on it.
 func _draw_weapon_icon(r: Rect2) -> void:
 	if _slot_box == null:
 		_slot_box = StyleBoxFlat.new()
-		_slot_box.bg_color = Color(0, 0, 0, 0.5)
 		_slot_box.set_corner_radius_all(int(ICON_RADIUS))
-		_slot_box.set_border_width_all(2)
-		_slot_box.border_color = Color(1, 1, 1, 0.22)
+		_slot_box.set_border_width_all(3)
+		_slot_box.border_color = Color(0, 0, 0, 0.9)
 		_slot_box.anti_aliasing = true
+	var col := WeaponCatalog.color_of(player.stats.weapon)
+	col.a = 0.92
+	_slot_box.bg_color = col
 	draw_style_box(_slot_box, r)
 	var tex: Texture2D = _icons.get(player.stats.weapon)
 	if tex:

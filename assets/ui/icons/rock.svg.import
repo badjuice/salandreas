@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://iqkugpgk5jpv"
-path="res://.godot/imported/weapon_fists.svg-00ff3962d5e7379e5032b8e5f19369c8.ctex"
+uid="uid://dcveutqqrb76e"
+path="res://.godot/imported/rock.svg-b1d3d065490805067b5b8c3c9c55888f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/weapon_fists.svg"
-dest_files=["res://.godot/imported/weapon_fists.svg-00ff3962d5e7379e5032b8e5f19369c8.ctex"]
+source_file="res://assets/ui/icons/rock.svg"
+dest_files=["res://.godot/imported/rock.svg-b1d3d065490805067b5b8c3c9c55888f.ctex"]
 
 [params]
 

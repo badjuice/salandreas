@@ -8,7 +8,7 @@ const ROAD_LIFT := 0.06       # road surface above terrain
 const CURB_HEIGHT := 0.15     # sidewalk top above road surface
 const SAMPLE_STEP := 1.5      # along-road vertex spacing (m)
 const ACROSS_STEP := 2.0      # max across-road vertex spacing (m)
-const BEVEL := 0.4            # horizontal run of the invisible collision ramp at curbs
+const BEVEL := 0.8            # horizontal run of the invisible collision ramp at curbs (about 15°)
 const JUNCTION_CLEAR := 0.3   # sidewalks stop this far before another road's surface
 const GAP_FILL := 4.0         # a strip of ground this narrow (beyond the sidewalk) between two
                               # roads is paved over instead of left as bare sand
@@ -218,7 +218,7 @@ static func _sidewalk_run(map: MapData, mb: MeshBuilder, mats: Dictionary, line:
 		if i == i0 or i == i1:
 			var cap_n: Vector3 = -cur.t if i == i0 else cur.t
 			mb.add_quad(mats.curb, cur.in_top, cur.out_top, cur.out_low, cur.in_low, cap_n)
-			var off := Vector3(cap_n.x, 0, cap_n.z) * BEVEL
+			var off := Vector3(cap_n.x, 0, cap_n.z) * BEVEL * 1.5    # the ends of a run: gentler still
 			var a: Vector3 = cur.in_bevel + off
 			var b: Vector3 = cur.out_bevel + off
 			mb.add_collision_quad(cur.in_top, cur.out_top, b, a)

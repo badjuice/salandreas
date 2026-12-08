@@ -7,10 +7,17 @@ extends Node
 ##   - after waiting a couple of seconds behind something that doesn't move, pulls out into
 ##     the other lane to go round it if that lane looks clear, then back in
 ##   - at the end of a road takes one of the roads that continue (mostly the straightest)
+##   - stuck (hung on a curb, wedged against a wall, nosed into the sand) for a few seconds:
+##     backs off with the wheel the other way, then heads for the nearest road and carries on
+##   - every driver has their own pace (cruise): most near the limit, some slow, a few fast;
+##     trucks and vans are slower
 ## The driver is a Pedestrian seated in the car (vehicle.driver); the player can pull them
 ## out (carjack). Without its driver, or upside down, the car is left alone.
 
 const LOOK_RAYS := [-0.75, 0.0, 0.75]
+const STUCK_AFTER := 2.5            # seconds not moving while wanting to
+const REVERSE_FOR := 1.6
+const MODEL_PACE := {"nakato_dynamo": 0.75, "nakato_aluguer": 0.9}
 const SPEEDS := {RoadGraph.Kind.MAJOR: 12.5, RoadGraph.Kind.RING: 15.0, RoadGraph.Kind.MINOR: 8.5,
 	RoadGraph.Kind.UNKNOWN: 7.0, RoadGraph.Kind.PATH: 5.0}
 
@@ -33,6 +40,10 @@ var _pass := 0.0                     # > 0: overtaking (metres left to go in the
 var _offset := 0.0                   # current lateral offset (eases between lanes)
 var _honk := 0.0
 var _rng := RandomNumberGenerator.new()
+var _stuck_t := 0.0
+var _reverse_t := 0.0
+var _rev_steer := 0.0
+var unstuck := 0                     # times it had to back off and find the road again
 
 
 func setup(vehicle: Vehicle, driver: Pedestrian, g: RoadGraph, r: int, at_s: float, d: int, rng: RandomNumberGenerator) -> void:
@@ -43,11 +54,40 @@ func setup(vehicle: Vehicle, driver: Pedestrian, g: RoadGraph, r: int, at_s: flo
 	s = at_s
 	dir = d
 	_rng.seed = rng.randi()
-	cruise = _rng.randf_range(0.85, 1.1)
+	cruise = pace(_rng) * float(MODEL_PACE.get(v.model_id, 1.0))
 	lane = clampf(graph.widths[road] * 0.25, 1.3, 2.4)
 	_offset = lane
 	v.ai = self
 	v.set_driver(body)
+
+
+## A driver's taste for speed, times the road's speed: one in five dawdles, one in ten
+## speeds, the rest drive about the limit.
+static func pace(rng: RandomNumberGenerator) -> float:
+	var k := rng.randf()
+	if k < 0.2:
+		return rng.randf_range(0.6, 0.8)
+	if k > 0.9:
+		return rng.randf_range(1.2, 1.4)
+	return rng.randf_range(0.85, 1.1)
+
+
+## Back on the network: the nearest drivable road within `radius` (wider if none), and the
+## way along it that the car already faces.
+func _refind(radius: float) -> bool:
+	var fwd := -v.global_basis.z
+	for r in [radius, radius * 3.0]:
+		var near := graph.nearest(v.global_position, r, true)
+		if int(near[0]) >= 0:
+			road = near[0]
+			s = graph.project(road, v.global_position)
+			_next = []
+			_dead_end = false
+			_pass = 0.0
+			lane = clampf(graph.widths[road] * 0.25, 1.3, 2.4)
+			dir = -1 if graph.tangent(road, s, 1).dot(fwd) < 0.0 else 1
+			return true
+	return false
 
 
 func is_active() -> bool:
@@ -84,15 +124,16 @@ func _physics_process(delta: float) -> void:
 	# drifted off the line (pushed, a sharp junction): re-find our place
 	var on_line := graph.lane_point(road, s, dir, _offset)
 	if Vector2(on_line.x - v.global_position.x, on_line.z - v.global_position.z).length() > 6.0:
-		var near := graph.nearest(v.global_position, 20.0, true)
-		if int(near[0]) >= 0:
-			road = near[0]
-			s = graph.project(road, v.global_position)
-			_next = []
-			if graph.tangent(road, s, 1).dot(fwd) < 0.0:
-				dir = -1
-			else:
-				dir = 1
+		_refind(20.0)
+	# --- stuck: back off, the wheel the other way, then on along the nearest road -----------
+	if _reverse_t > 0.0:
+		_reverse_t -= delta
+		v.handbrake = false
+		v.throttle = -0.6
+		v.steer_input = _rev_steer
+		if _reverse_t <= 0.0:
+			_refind(25.0)
+		return
 	# --- target speed: road class, bends ahead -------------------------------------------
 	var want: float = float(SPEEDS.get(graph.kinds[road], 7.0)) * cruise
 	var ahead_t := graph.tangent(road, s + 18.0 * dir, dir)
@@ -139,6 +180,16 @@ func _physics_process(delta: float) -> void:
 	var ang := atan2(local.x, -local.z)
 	v.steer_input = clampf(ang * 2.2, -1.0, 1.0)
 	# --- throttle and brake ---------------------------------------------------------------
+	# wanting to go, nothing in the way, not going: stuck
+	if want > 1.5 and absf(spd) < 0.4 and block > 9.0:
+		_stuck_t += delta
+		if _stuck_t > STUCK_AFTER:
+			_stuck_t = 0.0
+			_reverse_t = REVERSE_FOR
+			_rev_steer = -signf(v.steer_input) if absf(v.steer_input) > 0.1 else (1.0 if _rng.randf() < 0.5 else -1.0)
+			unstuck += 1
+	else:
+		_stuck_t = maxf(0.0, _stuck_t - delta * 2.0)
 	var err := want - spd
 	if want < 0.3 and spd < 0.5:
 		v.throttle = 0.0

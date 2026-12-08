@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://crwa1nyoao5nu"
-path="res://.godot/imported/weapon_assault_rifle.svg-cab2334e021764e1a7fdf7828e31db1a.ctex"
+uid="uid://tfy70035aqxo"
+path="res://.godot/imported/fists.png-e0b1d9c5af5c666e4dc72e2bfb42485b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/weapon_assault_rifle.svg"
-dest_files=["res://.godot/imported/weapon_assault_rifle.svg-cab2334e021764e1a7fdf7828e31db1a.ctex"]
+source_file="res://assets/ui/icons/fists.png"
+dest_files=["res://.godot/imported/fists.png-e0b1d9c5af5c666e4dc72e2bfb42485b.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

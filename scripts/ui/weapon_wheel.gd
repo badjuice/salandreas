@@ -1,13 +1,15 @@
 class_name WeaponWheel
 extends Control
-## Hold the middle mouse button: a ring of every weapon slot opens in the middle of the screen
-## and the game slows down (GTA V). Move the mouse towards a weapon (the camera stays still),
-## let go to take it out. Weapons you don't carry are dimmed and can't be picked. The middle
-## shows the highlighted weapon's name and ammo.
+## Hold the middle mouse button: a ring of the weapon classes opens in the middle of the screen
+## and the game slows down (GTA V). Each slot is a class (hand, melee, handgun, SMG, rifle,
+## heavy, sniper, thrown) holding the one weapon you carry of it, on that weapon's colour, so
+## two weapons of a class look different. Move the mouse towards one (the camera stays still),
+## let go to take it out. Empty classes are dark and can't be picked. The middle shows the
+## highlighted weapon's name and ammo.
 
 const SLOW := 0.25
-const RADIUS := 250.0            # at 1080p
-const INNER := 105.0
+const RADIUS := 290.0            # at 1080p
+const INNER := 120.0
 const PICK := 28.0               # mouse travel before a slot is picked
 
 static var open := false
@@ -30,9 +32,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for id in GameHud.WEAPON_ICONS:
-		if ResourceLoader.exists(GameHud.WEAPON_ICONS[id]):
-			_icons[id] = load(GameHud.WEAPON_ICONS[id])
+	for id in WeaponCatalog.WEAPONS:
+		var path := WeaponCatalog.icon_path(id)
+		if path != "":
+			_icons[id] = load(path)
 	_font = HudFont.get_font()
 	visible = false
 
@@ -82,13 +85,20 @@ func point(rel: Vector2) -> void:
 	_aim = (_aim + rel).limit_length(160.0)
 	if _aim.length() < PICK:
 		return
-	var ids := WeaponCatalog.ordered()
-	var n := ids.size()
-	# slot 0 (fists) at the top, then clockwise
+	var classes := WeaponCatalog.CLASSES
+	var n := classes.size()
+	# slot 0 (hand) at the top, then clockwise
 	var a := fposmod(atan2(_aim.y, _aim.x) + PI * 0.5 + PI / n, TAU)
-	var id: String = ids[int(a / TAU * n) % n]
-	if player.stats.has_weapon(id):
+	var id := player.stats.in_class(classes[int(a / TAU * n) % n])
+	if id != "":
 		selected = id
+
+
+## Screen direction (from the middle) of the slot of a class: for tests.
+static func slot_direction(cls: String) -> Vector2:
+	var n := WeaponCatalog.CLASSES.size()
+	var mid := -PI * 0.5 + TAU * WeaponCatalog.CLASSES.find(cls) / n
+	return Vector2(cos(mid), sin(mid))
 
 
 func _process(delta: float) -> void:
@@ -108,43 +118,51 @@ func _draw() -> void:
 	var c := vs * 0.5
 	var r_out := RADIUS * k
 	var r_in := INNER * k
-	var ids := WeaponCatalog.ordered()
-	var n := ids.size()
+	var classes := WeaponCatalog.CLASSES
+	var n := classes.size()
 	draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.25 * _fade))
 	for i in n:
-		var id: String = ids[i]
+		var cls: String = classes[i]
+		var id := player.stats.in_class(cls)
 		var mid := -PI * 0.5 + TAU * i / n
 		var a0 := mid - PI / n + 0.025
 		var a1 := mid + PI / n - 0.025
-		var owned := player.stats.has_weapon(id)
-		var sel := id == selected
-		var col := Color(0.04, 0.04, 0.05, 0.78)
-		if sel:
-			col = Color(0.85, 0.85, 0.85, 0.85)
-		elif owned:
-			col = Color(0.12, 0.12, 0.14, 0.82)
+		var owned := id != ""
+		var sel := owned and id == selected
+		var col := Color(0.04, 0.04, 0.05, 0.7)
+		if owned:
+			col = WeaponCatalog.color_of(id)
+			col = col.lightened(0.25) if sel else col.darkened(0.15)
+			col.a = 0.95 if sel else 0.82
 		col.a *= _fade
 		var pts := PackedVector2Array()
+		var ro := r_out + (10.0 * k if sel else 0.0)
 		for s in 13:
 			var a := lerpf(a0, a1, s / 12.0)
-			pts.append(c + Vector2(cos(a), sin(a)) * r_out)
+			pts.append(c + Vector2(cos(a), sin(a)) * ro)
 		for s in 13:
 			var a := lerpf(a1, a0, s / 12.0)
 			pts.append(c + Vector2(cos(a), sin(a)) * r_in)
 		draw_colored_polygon(pts, col)
-		var ip := c + Vector2(cos(mid), sin(mid)) * (r_in + r_out) * 0.5
-		var tex: Texture2D = _icons.get(id)
-		var isz := 74.0 * k
+		var rim := pts.duplicate()
+		rim.append(pts[0])
+		draw_polyline(rim, Color(1, 1, 1, (0.9 if sel else 0.18) * _fade), (3.0 if sel else 1.5) * k, true)
+		var ip := c + Vector2(cos(mid), sin(mid)) * (r_in + ro) * 0.5
+		var isz := 84.0 * k
+		var tex: Texture2D = _icons.get(id) if owned else null
 		if tex:
-			var tint := Color(1, 1, 1, _fade * (1.0 if owned else 0.22))
-			if sel:
-				tint = Color(0.08, 0.08, 0.08, _fade)
-			draw_texture_rect(tex, Rect2(ip - Vector2.ONE * isz * 0.5, Vector2.ONE * isz), false, tint)
+			draw_texture_rect(tex, Rect2(ip - Vector2.ONE * isz * 0.5, Vector2.ONE * isz), false, Color(1, 1, 1, _fade))
+		elif _font:
+			# an empty class: its name, dimmed
+			var nm := String(WeaponCatalog.CLASS_NAMES.get(cls, cls)).to_upper()
+			var fs0 := int(15 * k)
+			var tw0 := _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs0).x
+			draw_string(_font, ip + Vector2(-tw0 * 0.5, fs0 * 0.35), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs0, Color(1, 1, 1, 0.3 * _fade))
 		if owned and WeaponCatalog.is_held(id) and _font:
 			var st := player.stats
 			var cnt := st.reserve(id) + st.clip(id)
 			var txt := "%d" % cnt
-			var fs := int(18 * k)
+			var fs := int(20 * k)
 			var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			draw_string_outline(_font, ip + Vector2(-tw * 0.5, isz * 0.62), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, _fade))
 			draw_string(_font, ip + Vector2(-tw * 0.5, isz * 0.62), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, _fade))

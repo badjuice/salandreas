@@ -11,7 +11,7 @@ const ON_FOOT := [
 	["C", "crouch (running: roll)"],
 	["Q", "roll"],
 	["F", "enter vehicle (either side; steal it from a driver)"],
-	["F", "on a pad: teleport"],
+	["F", "on a pad: teleport; at a weapon: swap"],
 	["LMB", "light punch (fists, also on the run)"],
 	["RMB", "fighting stance"],
 	["  LMB", "punch (x3: combo)"],

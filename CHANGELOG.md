@@ -13,6 +13,35 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.18.0] - 2026-12-08
+
+### Added
+- The nightstick: a melee weapon with an overarm swing. Police carry it at one star: stop or
+  walk next to a cop and you're BUSTED, keep running and they club you. A dead cop drops what
+  was in the hand.
+- Weapon classes, as in GTA SA: hand, melee, handgun, SMG, rifle, heavy, sniper, thrown. You
+  carry one weapon of each; another weapon of a class you have isn't just taken: "Press F to
+  swap the Grenade for the Molotov" drops yours, with what's left in it.
+- Each weapon has its own colour on the HUD slot and the weapon wheel, so two weapons of one
+  class look different.
+- New weapon icons, white with a black outline, cut out of the icon sheets (`tools/icons.py`).
+  WEAPONS-TODO.md lists candidates for more weapons by class, to decide later.
+- Traffic that gets stuck (a curb, a wall, sand) backs off and heads for the nearest road.
+
+### Changed
+- The wanted level wears off on a timer from the last crime: 20 / 30 / 45 / 60 / 90 s a star by
+  level, twice as fast out of the police's sight. It used to drop only when out of sight.
+- The weapon wheel has one slot per class (8) instead of one per weapon.
+- The HUD is 30 % bigger: weapon, bars, money, stars, the radar and the speedometer. The wheel
+  is bigger too.
+- Cars are 12 % bigger all round (the quad and the bike aren't), so the driver's head and feet
+  stay inside.
+- Traffic drives at different speeds: most about the limit, one in five slower, one in ten
+  faster; trucks and vans slower.
+- Gentler collision ramps on curbs (about 15° instead of 28°, gentler still at the ends of a
+  sidewalk), so cars ride up onto the pavement instead of catching on it.
+- Shooting near a cop is one star at most on its own.
+
 ## [0.17.0] - 2026-12-08
 
 ### Added

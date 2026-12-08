@@ -3,8 +3,9 @@ extends Node
 ## The wanted level, GTA San Andreas style. Crimes add "heat"; heat over a threshold is a
 ## star (PlayerStats.wanted, shown on the HUD). While wanted, police on foot come for the
 ## player: at one star they try to arrest (BUSTED if one gets hold of you on foot), from two
-## stars they shoot. Out of every cop's sight for a while (EVADE_BASE + EVADE_PER_STAR per
-## star) the level drops a star; the stars flash while they're searching for you.
+## stars they shoot. Each level wears off on a timer (DECAY, longer the higher it is) counted
+## from the last crime: when it runs out a star goes, and the next one starts counting. Out of
+## every cop's sight it runs twice as fast; the stars flash while they're searching for you.
 ##   Wanted.report(kind, at)    from wherever a crime happens (pedestrian.gd, gunplay.gd...)
 
 signal busted
@@ -21,8 +22,8 @@ const LEVELS := [0.0, 50.0, 150.0, 320.0, 600.0, 1000.0]   # heat for 0..5 stars
 const COPS_AT := [0, 2, 4, 6, 8, 8]                       # police chasing at each level
 const WITNESS := 40.0          # a cop this close sees a crime: it counts double
 const GUNFIRE_HEARD := 30.0    # shots fired within this of a cop
-const EVADE_BASE := 10.0
-const EVADE_PER_STAR := 5.0
+const DECAY := [0.0, 20.0, 30.0, 45.0, 60.0, 90.0]   # seconds a star lasts, by level
+const UNSEEN_RATE := 2.0       # the timer runs this much faster out of the police's sight
 const SPAWN_MIN := 35.0
 const SPAWN_MAX := 70.0
 const COP_DESPAWN := 150.0
@@ -33,7 +34,8 @@ var player: Player
 var traffic: TrafficManager
 var heat := 0.0
 var searching := false         # no cop sees the player right now (stars flash)
-var unseen := 0.0
+var unseen := 0.0              # seconds out of sight (for the HUD / tests)
+var timer := 0.0               # time left on the current star
 var cops: Array[Police] = []
 
 var _rng := RandomNumberGenerator.new()
@@ -78,6 +80,7 @@ func _add(kind: String, at: Vector3) -> void:
 	if lvl > 0:
 		unseen = 0.0
 		searching = false
+		timer = DECAY[mini(player.stats.wanted, DECAY.size() - 1)]     # a new crime: the clock starts again
 
 
 static func level_for(h: float) -> int:
@@ -100,6 +103,7 @@ func _set_level(lvl: int) -> void:
 func _on_level_set(lvl: int) -> void:
 	if level_for(heat) != lvl:
 		heat = LEVELS[clampi(lvl, 0, LEVELS.size() - 1)]
+	timer = DECAY[clampi(lvl, 0, DECAY.size() - 1)]
 	if lvl == 0:
 		searching = false
 		unseen = 0.0
@@ -140,16 +144,13 @@ func _physics_process(delta: float) -> void:
 	_cull(false)
 	if chasing < COPS_AT[lvl]:
 		_spawn_cop()
-	# out of sight: count down to losing a star
+	# the star wears off on its timer, faster out of sight
 	searching = not seen
-	if seen:
-		unseen = 0.0
-	else:
-		unseen += dt
-		if unseen >= EVADE_BASE + EVADE_PER_STAR * lvl:
-			unseen = 0.0
-			heat = LEVELS[lvl - 1]
-			_set_level(lvl - 1)
+	unseen = 0.0 if seen else unseen + dt
+	timer -= dt * (1.0 if seen else UNSEEN_RATE)
+	if timer <= 0.0:
+		heat = LEVELS[lvl - 1]
+		_set_level(lvl - 1)       # (restarts the timer for the level below)
 
 
 ## Cops far away (or all of them when no longer wanted, once out of view) are let go.

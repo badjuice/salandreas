@@ -43,6 +43,10 @@ func _run() -> void:
 		await _frames(10)
 		t += 10
 	_check(not wanted.cops.is_empty(), "police come after a wanted player (%d)" % wanted.cops.size())
+	if not wanted.cops.is_empty():
+		var c0: Police = wanted.cops[0]
+		_check(c0._stick != null and c0._stick.visible and not c0._gun.visible, "at one star the cop has the nightstick out")
+	_check(wanted.timer > 0.0 and wanted.timer <= Wanted.DECAY[1], "the star is on a timer (%.0f s left)" % wanted.timer)
 
 	# one star: a cop runs up and arrests (BUSTED), let go at the police station
 	st.give_weapon("pistol", 40)
@@ -103,9 +107,9 @@ func _run() -> void:
 	_check(st.wanted >= w0 + 2, "killing a cop: at least two more stars (%d -> %d)" % [w0, st.wanted])
 	var dropped := false
 	for pk in root.get_tree().get_nodes_in_group("pickups"):
-		if (pk as Pickup).kind == "pistol" and (pk as Node3D).global_position.distance_to(c2.global_position) < 3.0:
+		if (pk as Pickup).kind in ["pistol", "nightstick"] and (pk as Node3D).global_position.distance_to(c2.global_position) < 3.0:
 			dropped = true
-	_check(dropped, "a dead cop drops a pistol")
+	_check(dropped, "a dead cop drops what was in the hand (pistol or nightstick)")
 
 	# patrol cops
 	var share := TrafficManager.COP_SHARE

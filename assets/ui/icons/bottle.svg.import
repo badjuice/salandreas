@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c6ce2pw1jq7vu"
-path="res://.godot/imported/weapon_sniper.svg-1e56ce9a34e4649f672463d7478a9bd6.ctex"
+uid="uid://dbgj6btf5o35h"
+path="res://.godot/imported/bottle.svg-b60311f85a25713187bea6ada17a4dbd.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/weapon_sniper.svg"
-dest_files=["res://.godot/imported/weapon_sniper.svg-1e56ce9a34e4649f672463d7478a9bd6.ctex"]
+source_file="res://assets/ui/icons/bottle.svg"
+dest_files=["res://.godot/imported/bottle.svg-b60311f85a25713187bea6ada17a4dbd.ctex"]
 
 [params]
 

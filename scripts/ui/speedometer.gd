@@ -36,7 +36,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if player == null:
 		return
-	scale = Vector2.ONE * clampf(get_viewport_rect().size.y / DESIGN_HEIGHT, 0.6, 2.0)
+	var vh := get_viewport_rect().size.y
+	scale = Vector2.ONE * GameHud.ui_scale(vh)
+	offset_left = 24.0 + GameHud.radar_side(vh) + 14.0
+	offset_right = offset_left + SIZE.x
 	var v := player.vehicle as Vehicle if player.in_vehicle() else null
 	var want := 1.0 if v != null and is_instance_valid(v) else 0.0
 	_alpha = move_toward(_alpha, want, delta * 3.0)

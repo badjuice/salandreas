@@ -87,11 +87,45 @@ func has_weapon(id: String) -> bool:
 	return arsenal.has(id)
 
 
+## The weapon carried in the same class as `id` ("" if none). Fists never count.
+func holder_of_class(id: String) -> String:
+	var c := WeaponCatalog.class_of(id)
+	if c == "hand":
+		return ""
+	for w: String in arsenal:
+		if w != "fists" and WeaponCatalog.class_of(w) == c:
+			return w
+	return ""
+
+
+## The weapon carried in a class ("hand" is always the fists), "" if none.
+func in_class(c: String) -> String:
+	if c == "hand":
+		return "fists"
+	for w: String in arsenal:
+		if w != "fists" and WeaponCatalog.class_of(w) == c:
+			return w
+	return ""
+
+
+## Rounds (or items) carried of a weapon, clip and spare together (what a dropped one holds).
+func total_ammo(id: String) -> int:
+	var a: Dictionary = arsenal.get(id, {})
+	return int(a.get("clip", 0)) + int(a.get("ammo", 0))
+
+
 ## A pickup or the dev menu: the weapon (if new) plus `rounds` into the reserve (for thrown
 ## weapons: how many), the clip topped up from it. Switches to the gun when holding nothing better than fists (as in GTA).
 func give_weapon(id: String, rounds: int) -> void:
 	if not WeaponCatalog.WEAPONS.has(id):
 		return
+	# one weapon a class (GTA SA slots): another one of the class goes (pickups ask first,
+	# see Pickup; this is the dev menu, scripts and the swap itself)
+	var other := holder_of_class(id)
+	if other != "" and other != id:
+		arsenal.erase(other)
+		if weapon == other:
+			weapon = "fists"
 	if not arsenal.has(id):
 		arsenal[id] = {"clip": 0, "ammo": 0}
 	var cap := int(WeaponCatalog.get_spec(id).get("max", 9999))

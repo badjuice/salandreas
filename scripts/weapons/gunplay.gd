@@ -71,6 +71,11 @@ func is_armed() -> bool:
 	return player != null and WeaponCatalog.is_held(player.stats.weapon)
 
 
+## A melee weapon (the nightstick) in the hand: shown, but no aiming or firing.
+func _melee_in_hand() -> bool:
+	return player != null and WeaponCatalog.is_melee_weapon(player.stats.weapon)
+
+
 func is_throwing() -> bool:
 	return player != null and WeaponCatalog.is_thrown(player.stats.weapon)
 
@@ -81,7 +86,7 @@ func spec() -> Dictionary:
 
 ## Shown in the hand? (put away while swimming, climbing, driving, ragdolling...)
 func _gun_visible() -> bool:
-	return is_armed() and _hide_t <= 0.0 and player.state in [Player.State.GROUND, Player.State.AIR, Player.State.ROLL,
+	return (is_armed() or _melee_in_hand()) and _hide_t <= 0.0 and player.state in [Player.State.GROUND, Player.State.AIR, Player.State.ROLL,
 		Player.State.VAULT, Player.State.PUNCH, Player.State.KICK]
 
 
@@ -318,7 +323,7 @@ func muzzle_position() -> Vector3:
 
 
 func _update_model() -> void:
-	var id: String = player.stats.weapon if is_armed() else ""
+	var id: String = player.stats.weapon if is_armed() or _melee_in_hand() else ""
 	if id != _gun_id:
 		_gun_id = id
 		if _gun:
