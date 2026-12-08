@@ -25,6 +25,11 @@ uniform vec3 gravel_grey : source_color = vec3(0.46, 0.41, 0.37);
 uniform vec3 gravel_red : source_color = vec3(0.53, 0.36, 0.28);
 uniform vec3 grass_color : source_color = vec3(0.45, 0.52, 0.26);
 uniform float green_strength : hint_range(0.0, 1.0) = 0.85;
+// patches of grassy ground out in the open (irregular blobs, not only where grass models
+// stand): olive-green to straw, with a fine tufty grain
+uniform vec3 patch_green : source_color = vec3(0.40, 0.49, 0.19);
+uniform vec3 patch_straw : source_color = vec3(0.60, 0.57, 0.30);
+uniform float patch_amount : hint_range(0.0, 1.0) = 0.92;
 uniform vec3 beach_color : source_color = vec3(0.93, 0.85, 0.66);
 uniform vec3 wet_sand_color : source_color = vec3(0.62, 0.53, 0.40);
 uniform vec3 sea_bed_color : source_color = vec3(0.55, 0.60, 0.52);
@@ -75,6 +80,20 @@ void fragment() {
 	gravel = mix(gravel, rock * 0.9, 0.45 * smoothstep(0.45, 0.75, n_mid));
 	col = mix(col, gravel, rocky * 0.92);
 	col = mix(col, rock, smoothstep(0.07, 0.22, slope));
+
+	// grassy patches: a coarse blob noise, its edge broken up by the finer one; none on beaches,
+	// rock, the mountain's gravel or near the sea
+	float n_patch = texture(noise_large, world_pos.xz / 37.0 + vec2(0.53, 0.19)).r;
+	float edge = n_patch + (n_mid - 0.5) * 0.22 + (n_fine - 0.5) * 0.08;
+	float patch_mask = smoothstep(0.57, 0.63, edge);
+	patch_mask *= (1.0 - beach) * (1.0 - rocky) * (1.0 - smoothstep(0.05, 0.16, slope));
+	patch_mask *= smoothstep(2.5, 4.0, y);
+	float tuft = texture(noise_detail, world_pos.xz * vec2(3.1, 2.3) + vec2(0.11, 0.83)).r;
+	vec3 grassy = mix(patch_straw, patch_green, smoothstep(0.3, 0.75, n_large * 0.6 + n_mid * 0.6));
+	grassy *= (0.72 + 0.5 * tuft) * (0.9 + 0.2 * n_fine);
+	// thinner towards the rim: sand showing through
+	float thin = smoothstep(0.57, 0.7, edge);
+	col = mix(col, grassy, patch_mask * patch_amount * mix(0.55, 1.0, thin) * step(0.32, tuft + thin * 0.5));
 
 	float g = texture(green_mask, muv).r;
 	col = mix(col, grass_color * (0.75 + 0.5 * n_mid), g * green_strength);

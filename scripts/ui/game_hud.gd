@@ -2,7 +2,7 @@ class_name GameHud
 extends Control
 ## GTA San Andreas-style HUD in the top-right corner, SA-sized (laid out for 1080p and scaled
 ## with the window height):
-##   weapon icon (left) and its name
+##   weapon icon (left); under it the name (fists) or the ammo, "total-clip" as in SA
 ##   health (red) and armour (white-grey) bars, O2 (light blue) only in water / a sinking car
 ##   money in green Pricedown, Cape Verdean escudos written the local way: 00017438$00
 ##   (the cifrão is the decimal separator; cents are always 00), on odometer reels that roll to
@@ -22,8 +22,18 @@ const ARMOR := Color(0.88, 0.88, 0.88)
 const AIR := Color(0.67, 0.80, 0.95)
 const MONEY := Color(0.30, 0.62, 0.24)
 const STAR := Color(0.96, 0.74, 0.22)
-const WEAPON_ICONS := {"fists": "res://assets/ui/weapon_fists.svg"}
-const WEAPON_NAMES := {"fists": "Fists"}
+const WEAPON_ICONS := {
+	"fists": "res://assets/ui/weapon_fists.svg",
+	"pistol": "res://assets/ui/weapon_pistol.svg",
+	"smg": "res://assets/ui/weapon_smg.svg",
+	"assault_rifle": "res://assets/ui/weapon_assault_rifle.svg",
+	"lmg": "res://assets/ui/weapon_lmg.svg",
+	"sniper": "res://assets/ui/weapon_sniper.svg",
+	"grenade": "res://assets/ui/weapon_grenade.svg",
+	"molotov": "res://assets/ui/weapon_molotov.svg",
+	"bottle": "res://assets/ui/weapon_bottle.svg",
+	"rock": "res://assets/ui/weapon_rock.svg",
+}
 
 var player: Player
 var _money: MoneyCounter
@@ -41,6 +51,18 @@ func setup(p: Player) -> void:
 ## 17438 -> "00017438$00"
 static func escudos(amount: int) -> String:
 	return "%08d$00" % amount
+
+
+## Under the weapon icon: "Fists", or the ammo as total-clip (SA): 51-17.
+## (also used by the weapon wheel)
+static func ammo_text(st: PlayerStats) -> String:
+	if WeaponCatalog.is_thrown(st.weapon):
+		return "%d" % st.reserve()
+	if not WeaponCatalog.is_gun(st.weapon):
+		return WeaponCatalog.title(st.weapon)
+	if st.infinite_ammo:
+		return "%d" % st.clip()
+	return "%d-%d" % [st.reserve() + st.clip(), st.clip()]
 
 
 func _ready() -> void:
@@ -78,7 +100,7 @@ func _process(delta: float) -> void:
 	_t += delta
 	scale = Vector2.ONE * clampf(get_viewport_rect().size.y / DESIGN_HEIGHT, 0.6, 2.0)
 	_money.target = player.stats.money
-	_weapon_label.text = WEAPON_NAMES.get(player.stats.weapon, player.stats.weapon.capitalize())
+	_weapon_label.text = ammo_text(player.stats)
 	for k in _flash:
 		_flash[k] = maxf(0.0, _flash[k] - delta)
 	_star_flash = maxf(0.0, _star_flash - delta)

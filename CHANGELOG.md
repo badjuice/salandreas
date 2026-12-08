@@ -13,6 +13,59 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.16.0] - 2026-12-08
+
+### Added
+- Weapons, GTA San Andreas style: a pistol, an SMG, an assault rifle, a light machine gun and
+  a sniper rifle. All fire from the hip or from the over-the-shoulder aim; the sniper has no
+  scope. Hold RMB to aim: the camera moves over the right shoulder and closer, a crosshair
+  appears, and the player turns with the camera and only walks (slower with the rifle and the
+  LMG). LMB fires at the crosshair; without RMB it fires from the hip with a wider spread. The
+  SMG, rifle and LMG keep firing while LMB is held. R reloads, an empty clip reloads by itself,
+  and the mouse wheel switches between the weapons carried.
+- Throwables: grenades (3 s fuse, then a blast), Molotov cocktails (break on impact and set the
+  ground on fire for 9 s), empty bottles (break on impact) and calçada stones (the white
+  basalt cubes of the sidewalks; they hurt when they land fast and then stay on the ground).
+  Hold LMB to wind up, let go to throw: the longer the hold, the farther it goes.
+- Weapon wheel on the middle mouse button: hold it, time slows to a quarter, move the mouse
+  towards a slot and let go to pick it. The ten slots show the weapon's icon and ammo, the
+  middle its name and clip / reserve. Weapons you don't carry are greyed out.
+- Explosions: a fireball, smoke, debris, a flash of light, a scorch mark and a camera shake.
+  They hurt and throw people (ragdolls), the player, cars, crates and bodies within 7 m, and
+  everyone near hears it and runs.
+- Fire: people who walk into it, or are hit by a Molotov, burn for 5 s and run. The
+  player loses health standing in it.
+- Shots: a ray from the camera through the crosshair, stopped by anything between the gun and
+  the target. Bullets hurt people (three times the damage in the head), push cars, crates and
+  bodies, and break glass.
+- Shot effects: muzzle flash (bigger for the bigger guns) with a flash of light, a tracer, brass
+  casings that bounce and lie on the ground for 8 s, recoil, bullet holes in walls and cars,
+  dust, sparks off cars and blood off people. The shots, explosion, breaking glass, throw,
+  fire, dry click, reload, pickup and cash sounds are all synthesised.
+- Pickups the way Vice City did them: the item spins above two dashed neon rings that turn in
+  opposite directions (cyan for guns, orange for throwables, red for health, blue for armour,
+  green for cash). 53 of them: a pistol, a heart, armour, bottles and stones near the start,
+  40 on town sidewalks and 8 out in the barren lands. They come back after 45 s. Health and
+  armour pickups stay put while yours is full.
+- Everyone killed drops cash ($5-45) a moment after they fall, whether shot, punched, run
+  over, blown up or burnt. It lies there for a minute.
+- Everyone within about 45 m of gunfire runs away. People standing about head for the nearest
+  sidewalk first.
+- Aiming animation: the arms follow the crosshair up and down (the library's aim poses), with
+  the reload clip and a throwing swing over them.
+- Ground: patches of short dry grass on the open ground, mixed with straw-coloured ones, so the
+  sand isn't the same everywhere. Not on beaches, rock or steep slopes.
+- HUD: an icon for every weapon, ammo under it as total-clip (`68-17`) for guns and a count for
+  throwables, as in San Andreas, and a crosshair whose four arcs open with the spread and turn
+  red over a living person.
+- Dev menu → Cheats: all weapons with ammo, drop all weapons, infinite ammo.
+
+### Changed
+- WASTED loses every weapon as well as $100.
+
+### Polish ✨
+- Fire and smoke fade softly where they meet the ground and glow through the dust haze.
+
 ## [0.15.3] - 2026-12-07
 
 ### Added

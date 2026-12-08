@@ -20,7 +20,12 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Walk into a ladder | Climb it (W/S), Space jumps off |
 | In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air (then health drains). At a quay or a boat: Space jumps up and grabs the edge |
 | Fall towards deep water | High dive, head first. A fall of about 6 m onto anything else: ragdoll, then get up |
-| Right mouse (hold) | Fighting stance with fists: face the camera, strafe |
+| Right mouse (hold) | With fists: fighting stance (face the camera, strafe). With a gun or throwable: aim over the right shoulder (closer camera, crosshair, walk only) |
+| Left mouse (gun) | Fire at the crosshair. Without RMB: from the hip (wider spread). SMG, assault rifle and LMG fire while held |
+| Left mouse (throwable) | Hold to wind up, let go to throw (longer hold, farther throw) |
+| R | Reload (an empty clip reloads by itself) |
+| Mouse wheel | Next / previous weapon carried |
+| Middle mouse (hold) | Weapon wheel: time slows, point at a slot, let go to take it |
 | Left mouse (in stance) | Punch. Three in a row: jab, cross, then a hook that knocks people down; pause and it starts over at the jab |
 | F (in stance) | Kick |
 | Space (in stance) | Dodge |
@@ -36,7 +41,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 ### HUD
 
 GTA San Andreas layout in the top-right corner (`scripts/ui/game_hud.gd`): the equipped weapon
-(fists for now), health and armour bars, the O2 bar in the water, money in Cape Verdean
+(with the ammo under it as total-clip, `68-17`), health and armour bars, the O2 bar in the water, money in Cape Verdean
 escudos written the local way (`00017438$00`, the cifrão is the decimal separator; the digits
 roll like an odometer and leading zeros are dimmed) and the wanted stars. In a vehicle a
 speedometer sits next to the minimap. Text is Pricedown when your own copy is in
@@ -113,7 +118,7 @@ builders change; the results are saved in the project.
 | Piece | Code |
 |---|---|
 | Map loading + height/road/building queries | `scripts/world/map_data.gd` |
-| Terrain mesh chunks + HeightMapShape3D | `scripts/world/terrain_builder.gd`, `shaders/terrain.gdshader` |
+| Terrain mesh chunks + HeightMapShape3D, dry grass patches in the ground shader | `scripts/world/terrain_builder.gd`, `shaders/terrain.gdshader` |
 | Roads, sidewalks, curbs | `scripts/world/road_builder.gd` |
 | Buildings | `scripts/world/building_builder.gd` |
 | Trees + wild vegetation | `scripts/world/vegetation_builder.gd`, `scripts/world/instanced_chunk.gd` |
@@ -191,6 +196,9 @@ time; the museum's scale model has them as pins):
   sidewalks, flee when nudged or hit, go down as a ragdoll when run over or punched hard, and
   get up and run (unless dead). The crowd in the stadium stand and the people on the quay are
   placed from the baked `PedSpots`.
+- Gunfire and explosions make everyone within 45 m run; people standing at a spot head for
+  the nearest sidewalk first. Blasts throw them as ragdolls, fire makes them burn and run.
+  Anyone killed drops $5-45 in cash, however they died.
 - Carjacking: F at an NPC's car (slower than 7 m/s) stops it; the player opens the door,
   punches, pulls the driver out and drives off.
 
@@ -235,7 +243,7 @@ best graphics settings for a machine and to see what costs what:
 - **Layers**: hide any part of the world and watch the Stats tab.
 - **Player**: movement and camera numbers, live (not saved; copy good values into
   `player.gd`).
-- **Cheats**: teleports to the islets and other places, noclip (WASD, Space up, C down,
+- **Cheats**: all weapons with ammo, drop all weapons, infinite ammo, teleports to the islets and other places, noclip (WASD, Space up, C down,
   Shift faster), infinite air, time scale.
 - **Stats**: fps, frame time, draw calls, triangles, memory. Can stay on screen as an overlay.
 
@@ -266,7 +274,48 @@ best graphics settings for a machine and to see what costs what:
   no kick clip) and a dodge roll. Hits shove loose physics bodies and call `take_hit()` on
   anything that has it (for enemies later).
 
-The character asset also has `Pistol_*` animations for later.
+## Weapons
+
+`scripts/weapons/`, GTA San Andreas free aim (hip fire and over the shoulder, no scopes):
+
+- `weapon_catalog.gd`: fists, the pistol (17-round clip), SMG (50, automatic), assault rifle
+  (30, automatic), light machine gun (100, automatic, slow to walk with and to reload), sniper
+  rifle (5, 110 damage, long range, no scope), and the throwables: grenade, Molotov, bottle
+  and calçada stone. Damage, rate, spread, range, reload time, recoil, walk speed, throw speed
+  and mass, ammo in a pickup and the wheel slot.
+- `gunplay.gd` (`Gunplay`, a child of the player): the weapon in the right hand (measured
+  against the `Pistol_Aim_Neutral` pose), aiming, firing, reloads and throwing. A shot is a
+  ray from the camera through the crosshair, then one from the chest to that point, so cover
+  in front of the gun stops it. It calls `take_hit(damage, by, "bullet")` (3× in the head),
+  pushes rigid bodies and ragdolls, and leaves a bullet-hole decal (also on cars, where it
+  moves with them). Effects: muzzle flash and light, a tracer, brass casings that bounce and
+  lie for 8 s, recoil on the gun and the camera, dust, sparks off cars, blood off people.
+  Throwables wind up while LMB is held and fly along the camera with an upward loft.
+- `throwable.gd` (`Throwable`): the thrown rigid body. Grenades go off after 3 s; bottles and
+  Molotovs shatter on the first thing they touch; stones hurt above 5 m/s and lie for 30 s.
+- `explosion.gd`: a shape query over the player, people, ragdolls, cars and props within the
+  radius (damage and impulse fall off with distance), plus fireball, smoke, debris, light,
+  scorch decal, camera shake and sound.
+- `fire_patch.gd`: the Molotov's fire, seven flames dropped onto the ground around the hit;
+  people in it catch fire (`Pedestrian.ignite`), the player takes damage.
+- Aiming plays the legs from idle/walk and the arms from `Pistol_Aim_Down/Neutral/Up`, blended
+  by the pitch to the crosshair; `Pistol_Reload` and a throwing swing play over it. The camera
+  moves over the right shoulder, closer and narrower (`camera_rig.gd`), and
+  `scripts/ui/crosshair.gd` draws four arcs that open with the spread and turn red over a
+  living person.
+- `scripts/ui/weapon_wheel.gd`: the middle-mouse weapon wheel, ten slots clockwise from the
+  top, time at 25 % while it's open.
+- `gun_sound.gd`: shots, explosion, glass, throw, fire, dry click, reload, pickup and cash
+  sounds, all synthesised (noise crack, falling thump, echo tail), so there are still no audio
+  files.
+- `weapon_model.gd`: low-poly guns, throwables, heart, body armour, cash and the dashed neon
+  ring, merged into one mesh per material. The HUD icons are original SVGs in `assets/ui/`.
+- `pickup.gd` / `pickup_spawns.gd`: Vice City pickups, the item spinning over two dashed neon
+  rings turning opposite ways, coloured by kind. A pistol, a heart, armour, bottles and stones
+  a short walk from the start, 40 more on town sidewalks (55 m apart) and 8 in the barren
+  lands, worked out at bake time (`PickupSpawns` in the world scene, 53 in all). They come
+  back after 45 s; health and armour stay put when you're full. Dropped cash goes after 60 s.
+  WASTED loses every weapon.
 
 ## Tests
 
@@ -280,7 +329,9 @@ godot --headless --script res://tests/test_districts.gd   # neighbourhoods cover
 godot --headless --script res://tests/test_stadium.gd     # walk in through the players' entrance and tunnel; wall out of reach
 godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, every model drives, bail out, off-road, drowning
 godot --headless --script res://tests/test_traffic.gd     # traffic drives the roads, stops behind you, carjack, run over, passenger door
+godot --headless --script res://tests/test_weapons.gd     # clips, semi/auto fire, reloads, wheel, aiming, kills + cash, pickups, grenade, Molotov fire, stone, bottle, WASTED
 godot --headless --script res://tests/test_world15.gd     # islets/bridges, teleport pads (F, prompt, clear landing), aquarium lid, radar, glass, car park
+godot --script res://tests/capture_v16.gd -- /some/dir    # pickups + neon rings, aiming, each weapon in hand, weapon wheel, muzzle flash, grenade, Molotov fire, grass patches
 godot --script res://tests/capture_v15b.gd -- /some/dir   # wall close-up, calçada patterns, red Dynamo, ocean fish, museum map model
 godot --script res://tests/capture_v15.gd -- /some/dir    # streets, palm islet + cocktail, radar cube, ladder, pad prompt, car park, booth glass
 godot --script res://tests/capture_v14.gd -- /some/dir    # traffic, people, crowd, carjack, tyre smoke, sparks, run over

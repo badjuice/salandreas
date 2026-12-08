@@ -18,6 +18,13 @@ const MINIMAP_LAYER := 1 << 19
 @export var sprint_fov := 78.0
 
 var sprinting := false
+## Aiming a gun (GTA SA): the camera swings over the right shoulder, closer, narrower.
+var aiming := false
+@export var aim_distance := 1.75
+@export var aim_shoulder := 0.62
+@export var aim_fov := 50.0
+var _aim := 0.0
+var _shake := 0.0
 ## Chase camera while driving (GTA): further back and higher per model, swings back behind the
 ## direction of travel when the mouse is left alone, wider field of view with speed.
 var vehicle: Vehicle
@@ -82,9 +89,14 @@ func _process(delta: float) -> void:
 		arm.spring_length = lerpf(arm.spring_length, distance + 7.0 * k, 1.0 - exp(-2.0 * rd))
 		pitch_node.rotation.x = lerp_angle(pitch_node.rotation.x, deg_to_rad(-62.0), 1.0 - exp(-1.5 * rd))
 		yaw_node.rotation.y = _death_yaw + sin(_death_t * 1.1) * 0.45 * k
+	_aim = move_toward(_aim, 1.0 if aiming and vehicle == null and not death_cam else 0.0, delta * 6.0)
+	var ae := smoothstep(0.0, 1.0, _aim)
+	pitch_node.position.x = aim_shoulder * ae
 	if not death_cam:
-		arm.spring_length = lerpf(arm.spring_length, distance, 1.0 - exp(-4.0 * delta))
+		var want_len := lerpf(distance, aim_distance, ae)
+		arm.spring_length = lerpf(arm.spring_length, want_len, 1.0 - exp(-(4.0 + 14.0 * _aim) * delta))
 	var fov_goal := sprint_fov if sprinting else base_fov
+	fov_goal = lerpf(fov_goal, aim_fov, ae)
 	if vehicle and is_instance_valid(vehicle):
 		_idle += delta
 		var vel := vehicle.linear_velocity
@@ -97,6 +109,15 @@ func _process(delta: float) -> void:
 			pitch_node.rotation.x = lerp_angle(pitch_node.rotation.x, deg_to_rad(-12.0), k)
 		fov_goal = base_fov + clampf(spd / 35.0, 0.0, 1.0) * 14.0
 	camera.fov = lerpf(camera.fov, fov_goal, 1.0 - exp(-4.0 * delta))
+	_shake = maxf(0.0, _shake - delta * 1.1)
+	var sk := _shake * _shake * 0.25
+	camera.h_offset = randf_range(-sk, sk)
+	camera.v_offset = randf_range(-sk, sk)
+
+
+## An explosion nearby: the camera shakes (0..1), dying away over a second.
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
 
 
 func yaw() -> float:

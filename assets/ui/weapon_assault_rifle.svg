@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Salandreas assault rifle icon (original, side view, muzzle right) -->
+<g stroke="#000" stroke-width="9" stroke-linejoin="round" fill="none">
+<path d="M8 104 L58 98 L62 140 L14 150 Z"/><path d="M58 96 H170 V126 H58 Z"/><path d="M170 104 H226 V116 H170 Z"/>
+<path d="M226 106 H248 V114 H226 Z"/><path d="M100 126 L122 126 L134 178 L112 182 Z"/><path d="M76 126 L94 126 L90 166 L70 162 Z"/>
+</g>
+<path d="M8 104 L58 98 L62 140 L14 150 Z" fill="#3b2b1e"/>
+<path d="M100 126 L122 126 L134 178 L112 182 Z" fill="#2a2c30"/>
+<path d="M76 126 L94 126 L90 166 L70 162 Z" fill="#1d1f22"/>
+<path d="M58 96 H170 V126 H58 Z" fill="#474b52"/><path d="M62 100 H166 V106 H62 Z" fill="#7d838c"/>
+<path d="M140 104 H196 V122 H140 Z" fill="#3b2b1e"/>
+<path d="M170 104 H226 V116 H170 Z" fill="#33363b"/><path d="M226 106 H248 V114 H226 Z" fill="#222"/>
+<rect x="210" y="90" width="8" height="14" fill="#222"/><rect x="70" y="84" width="40" height="12" fill="#222"/>
+</svg>

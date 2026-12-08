@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Salandreas grenade icon (original) -->
+<ellipse cx="128" cy="150" rx="62" ry="76" fill="#4c5a34" stroke="#000" stroke-width="10"/>
+<path d="M78 120 H178 M70 152 H186 M78 184 H178 M108 80 V220 M148 80 V220" stroke="#38432566" stroke-width="7"/>
+<rect x="104" y="58" width="48" height="26" fill="#6b6f75" stroke="#000" stroke-width="8"/>
+<path d="M150 66 C190 60 196 110 176 134" stroke="#000" stroke-width="14" fill="none"/>
+<path d="M150 66 C190 60 196 110 176 134" stroke="#8a8f96" stroke-width="7" fill="none"/>
+<circle cx="96" cy="56" r="16" fill="none" stroke="#000" stroke-width="10"/><circle cx="96" cy="56" r="16" fill="none" stroke="#b0b5bb" stroke-width="4"/>
+</svg>

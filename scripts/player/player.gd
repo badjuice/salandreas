@@ -10,6 +10,8 @@ extends CharacterBody3D
 ##   deep water: swim on the surface; C dives, then the camera steers, Space rises, C sinks
 ##   fists: hold RMB for the fighting stance (face the camera, strafe), LMB punches (jab and
 ##   cross in turn), F kicks, Space dodges (a quick roll)
+##   guns (Gunplay): RMB aims over the shoulder, LMB fires (hip fire without RMB), R reloads,
+##   the mouse wheel switches weapons
 ##
 ## Future hooks: `input_enabled` (vehicles/cutscenes take over), `weapon_holder`
 ## (a BoneAttachment3D on the right hand), and `move_input`/`sprint_input`/... which tests or
@@ -123,6 +125,8 @@ var roll_input := false
 var lock_input := false             # RMB: fighting stance with fists
 var attack_input := false           # LMB: punch
 var use_input := false              # F: kick in the stance (enter vehicles otherwise)
+var reload_input := false           # R: reload the gun
+var switch_input := 0               # mouse wheel: +1 next weapon, -1 previous (consumed)
 
 var state := State.GROUND
 var crouching := false
@@ -180,12 +184,17 @@ var _home: Node                     # our parent outside vehicles
 var _skel: Skeleton3D
 var _hips := -1
 var _ragdoll: Ragdoll
+var gun: Gunplay
+var _reload_held := false
+var _in_aim := false                # the "aim" animation state is on
+var _aim_now := false               # aiming this physics frame (the trigger works)
 
 @onready var model: Node3D = $Model
 @onready var camera_rig: CameraRig = $CameraRig
 
 
 func _ready() -> void:
+	add_to_group("player")
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
 	floor_constant_speed = true
@@ -199,6 +208,10 @@ func _ready() -> void:
 	stats.name = "Stats"
 	add_child(stats)
 	stats.died.connect(_on_died)
+	gun = Gunplay.new()
+	gun.name = "Gunplay"
+	add_child(gun)
+	gun.setup(self)
 	_setup_animation()
 	_setup_weapon_holder()
 	_setup_arms()
@@ -220,6 +233,17 @@ func _physics_process(delta: float) -> void:
 		lock_input = false
 		attack_input = false
 		use_input = false
+		reload_input = false
+		switch_input = 0
+	var reload_pressed := reload_input and not _reload_held
+	_reload_held = reload_input
+	if switch_input != 0:
+		if state in [State.GROUND, State.AIR]:
+			stats.cycle_weapon(signi(switch_input))
+			_attack_buffer = 0.0          # a click meant for the old weapon
+			if gun:
+				gun.reloading = 0.0
+		switch_input = 0
 	var attack_pressed := attack_input and not _attack_held
 	var use_pressed := use_input and not _use_held
 	_attack_held = attack_input
@@ -242,7 +266,9 @@ func _physics_process(delta: float) -> void:
 
 	match state:
 		State.GROUND, State.AIR:
-			if _fight_stance(delta, jump_pressed, use_pressed):
+			if _gun_stance(delta, jump_pressed):
+				pass
+			elif _fight_stance(delta, jump_pressed, use_pressed):
 				pass
 			elif use_pressed and state == State.GROUND and is_instance_valid(interactable) and interactable.call("use", self):
 				pass
@@ -278,6 +304,12 @@ func _physics_process(delta: float) -> void:
 			_dead(delta)
 		State.RAGDOLL:
 			_ragdoll_update(delta)
+	if state not in [State.GROUND, State.AIR]:
+		_leave_aim()
+	if gun:
+		gun.tick(delta, attack_input and _aim_now, attack_pressed and _aim_now,
+			reload_pressed and state in [State.GROUND, State.AIR])
+	_aim_now = false
 	_update_oxygen(delta)
 	_update_animation(delta)
 	if camera_rig:
@@ -308,6 +340,15 @@ func set_noclip(on: bool) -> void:
 		_travel("air")
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not use_device_input or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		return
+	if event.is_action_pressed("weapon_next"):
+		switch_input += 1
+	elif event.is_action_pressed("weapon_prev"):
+		switch_input -= 1
+
+
 func _read_device_input() -> void:
 	move_input = Input.get_vector("move_left", "move_right", "move_back", "move_forward")
 	sprint_input = Input.is_action_pressed("sprint")
@@ -317,8 +358,9 @@ func _read_device_input() -> void:
 	roll_input = Input.is_action_pressed("roll")
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	lock_input = captured and Input.is_action_pressed("lock_on")
-	attack_input = captured and Input.is_action_pressed("attack")
+	attack_input = captured and Input.is_action_pressed("attack") and not WeaponWheel.open
 	use_input = Input.is_action_pressed("vehicle_enter")
+	reload_input = Input.is_action_pressed("reload")
 	horn_input = Input.is_action_pressed("horn")
 
 
@@ -1013,6 +1055,67 @@ func _update_oxygen(delta: float) -> void:
 ## True while the O2 bar should show (GTA: only in the water, or in a sinking car).
 func needs_air_bar() -> bool:
 	return state in [State.SWIM, State.DIVE] or head_underwater or oxygen < max_oxygen - 0.05
+
+
+# --------------------------------------------------------------------- guns --
+
+## Holding a gun: RMB aims (the over-the-shoulder camera, walk only, the body turned with the
+## camera), LMB alone fires from the hip and keeps the gun up for a moment. Returns false when
+## not aiming (normal locomotion; Space still jumps out of it).
+func _gun_stance(delta: float, jump_pressed: bool) -> bool:
+	if gun == null or not gun.is_armed():
+		_leave_aim()
+		return false
+	var want := lock_input or attack_input or gun.aim_hold > 0.0
+	if not want or jump_pressed or not is_on_floor() or state != State.GROUND:
+		_leave_aim()
+		return false
+	if crouching and _can_stand():
+		crouching = false
+		_set_body_height(stand_height)
+	gun.aiming = lock_input
+	if camera_rig:
+		camera_rig.aiming = lock_input
+	if not _in_aim:
+		_in_aim = true
+		_travel("aim")
+	var wish := _wish_dir()
+	var walk := float(WeaponCatalog.get_spec(stats.weapon).get("walk", fight_speed))
+	var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(wish.x, wish.z) * walk, ground_accel * delta)
+	velocity.x = hv.x
+	velocity.z = hv.y
+	velocity.y = -1.0
+	move_and_slide()
+	var cam_fwd := -camera_rig.yaw_basis().z if camera_rig else _facing()
+	_face_towards(cam_fwd, delta * 1.6)
+	_aim_now = true
+	return true
+
+
+func _leave_aim() -> void:
+	if gun:
+		gun.aiming = false
+	if camera_rig:
+		camera_rig.aiming = false
+	if _in_aim:
+		_in_aim = false
+		if state == State.GROUND:
+			_travel("crouch" if crouching else "move")
+
+
+## Called by Gunplay on a throw: the cross punch's arm swing over the aim pose.
+func _gun_throw_anim() -> void:
+	if _anim_tree == null:
+		return
+	_anim_tree.set("parameters/aim/throw/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+
+## Called by Gunplay when a reload starts: the clip plays over the aim pose.
+func _gun_reload_anim(duration: float) -> void:
+	if _anim_tree == null:
+		return
+	_anim_tree.set("parameters/aim/reload_clip/speed/scale", 1.6667 / maxf(0.3, duration))
+	_anim_tree.set("parameters/aim/reload/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 
 # -------------------------------------------------------------------- melee --
@@ -1845,6 +1948,7 @@ func _setup_animation() -> void:
 	sm.add_node("sit_in", _scaled(_anim_node("Sitting_Enter")), Vector2(1500, 300))
 	sm.add_node("sit_out", _scaled(_anim_node("Sitting_Exit")), Vector2(1500, 500))
 	sm.add_node("interact", _scaled(_anim_node("Interact")), Vector2(1300, 600))
+	sm.add_node("aim", _aim_tree(), Vector2(1100, 500))
 
 	_connect(sm, "Start", "move", 0.0, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
 	for from in ["move", "land", "air", "crouch"]:
@@ -1861,7 +1965,7 @@ func _setup_animation() -> void:
 	# the new states connect to everything; longer blends between the calm ones (no snapping),
 	# short ones into the quick moves (a punch has to start now)
 	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder", "hit", "fight", "jab", "cross",
-		"hook", "drive", "sit_in", "sit_out", "interact"]
+		"hook", "drive", "sit_in", "sit_out", "interact", "aim"]
 	var quick := ["jab", "cross", "hook", "roll", "hit", "jump_start"]
 	for a in all:
 		for b in all:
@@ -1884,6 +1988,7 @@ func _setup_animation() -> void:
 	_anim_tree.set("parameters/cross/speed/scale", ap.get_animation("Punch_Cross").length / punch_time * 0.75)
 	_anim_tree.set("parameters/hook/speed/scale", ap.get_animation("Punch_Cross").length / hook_time * 0.8)
 	_anim_tree.set("parameters/interact/speed/scale", 2.4)
+	_anim_tree.set("parameters/aim/throw_clip/speed/scale", 1.6)
 	_anim_tree.active = true
 	_playback = _anim_tree.get("parameters/playback")
 
@@ -1899,9 +2004,18 @@ func _fight_tree(ap: AnimationPlayer) -> AnimationNodeBlendTree:
 	legs.add_blend_point(_anim_node("Walk"), fight_speed, -1, &"Walk")
 	bt.add_node("legs", legs, Vector2(0, 0))
 	bt.add_node("guard", _anim_node("Punch_Enter"), Vector2(0, 200))
+	var blend := _upper_body_blend(ap.get_animation("Punch_Enter"))
+	bt.add_node("blend", blend, Vector2(200, 100))
+	bt.connect_node("blend", 0, "legs")
+	bt.connect_node("blend", 1, "guard")
+	bt.connect_node("output", 0, "blend")
+	return bt
+
+
+## A Blend2 that takes only the upper body (spine up, arms, hands) from its second input.
+func _upper_body_blend(anim: Animation) -> AnimationNodeBlend2:
 	var blend := AnimationNodeBlend2.new()
 	blend.filter_enabled = true
-	var anim := ap.get_animation("Punch_Enter")
 	for i in anim.get_track_count():
 		var path := anim.track_get_path(i)
 		var bone := String(path.get_concatenated_subnames())
@@ -1909,9 +2023,45 @@ func _fight_tree(ap: AnimationPlayer) -> AnimationNodeBlendTree:
 			if key in bone:
 				blend.set_filter_path(path, true)
 				break
-	bt.add_node("blend", blend, Vector2(200, 100))
+	return blend
+
+
+## Aiming a gun: legs from idle/walk (strafing), the gun arm from the pistol aim poses blended
+## by the aim's pitch (down -1, level 0, up 1), with the reload clip fired over it.
+func _aim_tree() -> AnimationNodeBlendTree:
+	var ap: AnimationPlayer = model.find_child("AnimationPlayer", true, false)
+	var bt := AnimationNodeBlendTree.new()
+	var legs := AnimationNodeBlendSpace1D.new()
+	legs.min_space = 0.0
+	legs.max_space = fight_speed
+	legs.add_blend_point(_anim_node("Idle"), 0.0, -1, &"Idle")
+	legs.add_blend_point(_anim_node("Walk"), fight_speed, -1, &"Walk")
+	bt.add_node("legs", legs, Vector2(0, 0))
+	var upper := AnimationNodeBlendSpace1D.new()
+	upper.min_space = -1.0
+	upper.max_space = 1.0
+	upper.add_blend_point(_anim_node("Pistol_Aim_Down"), -1.0, -1, &"Down")
+	upper.add_blend_point(_anim_node("Pistol_Aim_Neutral"), 0.0, -1, &"Level")
+	upper.add_blend_point(_anim_node("Pistol_Aim_Up"), 1.0, -1, &"Up")
+	bt.add_node("upper", upper, Vector2(0, 200))
+	var rl := AnimationNodeOneShot.new()
+	rl.fadein_time = 0.12
+	rl.fadeout_time = 0.2
+	bt.add_node("reload", rl, Vector2(200, 200))
+	bt.add_node("reload_clip", _scaled(_anim_node("Pistol_Reload")), Vector2(0, 400))
+	bt.connect_node("reload", 0, "upper")
+	bt.connect_node("reload", 1, "reload_clip")
+	var th := AnimationNodeOneShot.new()
+	th.fadein_time = 0.06
+	th.fadeout_time = 0.25
+	bt.add_node("throw", th, Vector2(300, 300))
+	var throw_clip := _scaled(_anim_node("Punch_Cross"))
+	bt.add_node("throw_clip", throw_clip, Vector2(100, 500))
+	bt.connect_node("throw", 0, "reload")
+	bt.connect_node("throw", 1, "throw_clip")
+	bt.add_node("blend", _upper_body_blend(ap.get_animation("Pistol_Aim_Neutral")), Vector2(400, 100))
 	bt.connect_node("blend", 0, "legs")
-	bt.connect_node("blend", 1, "guard")
+	bt.connect_node("blend", 1, "throw")
 	bt.connect_node("output", 0, "blend")
 	return bt
 
@@ -1960,6 +2110,14 @@ func _update_animation(delta: float) -> void:
 	_anim_tree.set("parameters/swim/blend_position", minf(velocity.length(), swim_speed))
 	_anim_tree.set("parameters/fight/blend/blend_amount", 1.0)
 	_anim_tree.set("parameters/fight/legs/blend_position", minf(hs, fight_speed))
+	_anim_tree.set("parameters/aim/legs/blend_position", minf(hs, fight_speed))
+	_anim_tree.set("parameters/aim/blend/blend_amount", 1.0)
+	if _in_aim and gun:
+		# the arm follows the crosshair up and down (the clips span straight down to straight up)
+		var d := gun.aim_point - (global_position + Vector3.UP * 1.45)
+		var pitch := atan2(d.y, Vector2(d.x, d.z).length())
+		var cur: float = _anim_tree.get("parameters/aim/upper/blend_position")
+		_anim_tree.set("parameters/aim/upper/blend_position", lerpf(cur, clampf(pitch / (PI * 0.5), -1.0, 1.0), 1.0 - exp(-18.0 * delta)))
 	var current := _playback.get_current_node()
 	match state:
 		State.GROUND:

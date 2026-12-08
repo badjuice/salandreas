@@ -38,6 +38,10 @@ var _last_pos := Vector3.ZERO
 var _rise := -1.0
 var _clip := ""
 var _rng := RandomNumberGenerator.new()
+var _burn := 0.0                         # on fire: seconds left
+var _burn_fx: CPUParticles3D
+var _dead_t := 0.0
+var _cash_dropped := false
 
 
 static func create(rng: RandomNumberGenerator) -> Pedestrian:
@@ -125,6 +129,13 @@ func _lod(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	_t += delta
 	_lod(delta)
+	_burning(delta)
+	# GTA: the dead drop their cash (once they've come to rest)
+	if health <= 0.0 and not _cash_dropped and mode != Mode.DRIVE:
+		_dead_t += delta
+		if _dead_t > 1.2:
+			_cash_dropped = true
+			Pickup.drop_cash(get_parent(), global_position, _rng.randi_range(5, 45))
 	if _stun > 0.0 and mode not in [Mode.RAGDOLL, Mode.DEAD, Mode.DRIVE]:
 		_stun -= delta           # staggering from a punch: rooted to the spot
 		return
@@ -272,7 +283,7 @@ func take_hit(damage: float, by: Node3D, kind: String) -> void:
 	var away := global_position - from
 	away.y = 0.0
 	away = away.normalized()
-	var heavy := kind == "kick" or kind == "hook"
+	var heavy := kind in ["kick", "hook", "explosion"]
 	if health <= 0.0 or heavy or _rng.randf() < 0.08:
 		_go_limp(away * (3.2 if kind == "hook" else 2.5) + Vector3.UP * 1.0, away * (90.0 if heavy else 50.0))
 	else:
@@ -286,6 +297,68 @@ func take_hit(damage: float, by: Node3D, kind: String) -> void:
 		get_tree().create_timer(0.9).timeout.connect(func() -> void:
 			if is_instance_valid(self) and not is_down() and token == _hit_token:
 				_flee_from(from))
+
+
+## Gunfire nearby (GTA panic): anyone walking, standing about or chatting runs from it.
+## People sitting down and the ones already running or down are left as they are.
+func hear_gunshot(from: Vector3) -> void:
+	if mode in [Mode.WALK, Mode.STAND, Mode.TALK] and _stun <= 0.0:
+		if graph and road < 0:
+			# standing at a spot off the network: run for the nearest sidewalk
+			var near := graph.nearest(global_position, 30.0)
+			if int(near[0]) >= 0:
+				road = near[0]
+				s = near[1]
+		_flee_from(from)
+	elif mode == Mode.FLEE:
+		threat = from
+		_t = 0.0
+
+
+## A grenade nearby: hurt by `damage`, thrown away from the blast (f: 0 at the edge, 1 at
+## the middle).
+func blast(from: Vector3, damage: float, f: float) -> void:
+	if mode == Mode.DRIVE:
+		return
+	health -= damage
+	var away := global_position - from
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	if is_down():
+		if ragdoll:
+			ragdoll.push(away * 90.0 * f + Vector3.UP * 60.0 * f)
+		return
+	_stun = 0.0
+	_go_limp(away * (3.0 + 9.0 * f) + Vector3.UP * (2.0 + 6.0 * f), (away + Vector3.UP * 0.6) * 140.0 * f)
+
+
+## Caught in a fire (a molotov): burns for a few seconds, running from it; it kills unless
+## they were nearly unhurt and it was brief.
+func ignite(from: Vector3) -> void:
+	if mode == Mode.DRIVE:
+		return
+	if _burn <= 0.0:
+		_burn_fx = FirePatch.flame_particles(0.45, 16, 0.3)
+		_burn_fx.position = Vector3.UP * 1.0
+		add_child(_burn_fx)
+	_burn = 5.0
+	if not is_down() and mode != Mode.FLEE:
+		_stun = 0.0
+		_flee_from(from)
+
+
+func _burning(delta: float) -> void:
+	if _burn <= 0.0:
+		return
+	_burn -= delta
+	health -= 9.0 * delta
+	if _burn_fx:
+		_burn_fx.global_position = (ragdoll.hips() if is_down() and ragdoll else global_position + Vector3.UP)
+	if health <= 0.0 and not is_down():
+		_go_limp(velocity * 0.5 + Vector3.UP, -model.global_basis.z * 30.0)
+	if _burn <= 0.0 and _burn_fx:
+		_burn_fx.queue_free()
+		_burn_fx = null
 
 
 func _flee_from(p: Vector3) -> void:

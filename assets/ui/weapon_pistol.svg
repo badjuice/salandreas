@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Salandreas pistol icon (original, side view, muzzle right) -->
+<g stroke="#000" stroke-width="10" stroke-linejoin="round" fill="none">
+<path d="M38 92 H222 V128 H38 Z"/><path d="M58 128 H150 L146 146 H66 Z"/>
+<path d="M58 128 L96 128 L84 210 L40 206 Z"/><path d="M104 132 C104 160 138 160 140 132"/>
+</g>
+<path d="M58 128 L96 128 L84 210 L40 206 Z" fill="#26282c"/>
+<path d="M52 150 L90 152 M50 166 L88 168 M48 182 L86 184" stroke="#3c3f45" stroke-width="5"/>
+<path d="M58 128 H150 L146 146 H66 Z" fill="#33363b"/>
+<path d="M104 132 C104 160 138 160 140 132" stroke="#33363b" stroke-width="6" fill="none"/>
+<path d="M118 132 L116 150" stroke="#555" stroke-width="6"/>
+<path d="M38 92 H222 V128 H38 Z" fill="#4a4e55"/>
+<path d="M42 96 H218 V104 H42 Z" fill="#7d838c"/>
+<path d="M60 108 V124 M70 108 V124 M80 108 V124 M90 108 V124" stroke="#2c2f33" stroke-width="4"/>
+<rect x="206" y="82" width="10" height="10" fill="#222"/><rect x="44" y="82" width="16" height="10" fill="#222"/>
+</svg>

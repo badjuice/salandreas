@@ -7,7 +7,8 @@ extends CanvasLayer
 ##   Layers:   show/hide each part of the world (terrain, buildings, vegetation, sea life...)
 ##   Player:   skin (classic or coloured parts), speeds, jump, gravity, camera field of view
 ##             and mouse sensitivity
-##   Cheats:   teleports (town, gym, zoo, museum, summit, port, bridge), noclip, infinite
+##   Cheats:   weapons (all + ammo, drop, infinite ammo),
+##             teleports (town, gym, zoo, museum, summit, port, bridge), noclip, infinite
 ##             air, time scale, HUD values (money, wanted stars, health, armour, god mode, kill)
 ##   Stats:    fps, frame/process/physics time, draw calls, objects, triangles, video memory
 ## Graphics settings are saved to user://dev_menu.cfg and loaded on start (not in headless
@@ -375,6 +376,17 @@ func _cheats_tab(t: VBoxContainer) -> void:
 	_button(row, "Hurt 20", func() -> void: st.damage(20.0))
 	_button(row, "Kill", func() -> void: st.set_health(0.0))
 	_check(t, "God mode (no damage)", false, func(on: bool) -> void: st.god_mode = on)
+	_header(t, "Weapons")
+	var wr := HBoxContainer.new()
+	t.add_child(wr)
+	_button(wr, "All weapons + ammo", func() -> void:
+		for id: String in WeaponCatalog.ordered():
+			if WeaponCatalog.is_held(id):
+				st.give_weapon(id, int(WeaponCatalog.get_spec(id).pickup) * 3))
+	_button(wr, "Drop all", func() -> void: st.clear_weapons())
+	_check(t, "Infinite ammo (no reloads)", false, func(on: bool) -> void:
+		st.infinite_ammo = on
+		st.ammo_changed.emit(st.weapon))
 	_header(t, "Vehicles")
 	var vg := GridContainer.new()
 	vg.columns = 2

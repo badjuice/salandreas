@@ -1,0 +1,293 @@
+class_name WeaponModel
+extends RefCounted
+## Low-poly gun and pickup meshes, built from boxes and cylinders and merged into one mesh per
+## material (a gun is 2-3 draw calls). Gun space: the middle of the grip at the origin, up +Y,
+## the barrel along -Z about 5 cm above the grip (the top of the fist). MUZZLE is the barrel tip.
+
+const MUZZLE := {
+	"pistol": Vector3(0, 0.052, -0.165),
+	"smg": Vector3(0, 0.05, -0.215),
+	"assault_rifle": Vector3(0, 0.055, -0.52),
+	"lmg": Vector3(0, 0.06, -0.68),
+	"sniper": Vector3(0, 0.05, -0.74),
+}
+## Where the ejection port is (casings fly out of it to the right).
+const PORT := {
+	"pistol": Vector3(0.016, 0.06, -0.02),
+	"smg": Vector3(0.019, 0.055, -0.05),
+	"assault_rifle": Vector3(0.022, 0.065, -0.05),
+	"lmg": Vector3(0.027, 0.07, -0.06),
+	"sniper": Vector3(0.02, 0.06, -0.02),
+}
+
+static var _cache := {}
+static var _mats := {}
+
+
+static func mat(id: String) -> StandardMaterial3D:
+	if _mats.has(id):
+		return _mats[id]
+	var m := StandardMaterial3D.new()
+	match id:
+		"metal":
+			m.albedo_color = Color(0.09, 0.09, 0.1)
+			m.metallic = 0.7
+			m.roughness = 0.38
+		"plastic":
+			m.albedo_color = Color(0.045, 0.045, 0.05)
+			m.roughness = 0.75
+		"wood":
+			m.albedo_color = Color(0.36, 0.19, 0.08)
+			m.roughness = 0.6
+		"heart":
+			m.albedo_color = Color(0.85, 0.05, 0.06)
+			m.emission_enabled = true
+			m.emission = Color(0.6, 0.02, 0.03)
+			m.roughness = 0.35
+		"vest":
+			m.albedo_color = Color(0.16, 0.24, 0.42)
+			m.roughness = 0.8
+		"strap":
+			m.albedo_color = Color(0.1, 0.12, 0.16)
+			m.roughness = 0.8
+		"cash":
+			m.albedo_color = Color(0.36, 0.6, 0.32)
+			m.roughness = 0.9
+		"band":
+			m.albedo_color = Color(0.92, 0.9, 0.82)
+			m.roughness = 0.9
+		"glass":
+			m.albedo_color = Color(0.2, 0.5, 0.26, 0.7)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.roughness = 0.1
+			m.metallic_specular = 0.9
+		"fuel":
+			m.albedo_color = Color(0.85, 0.45, 0.1)
+			m.roughness = 0.3
+		"rag":
+			m.albedo_color = Color(0.86, 0.8, 0.66)
+			m.roughness = 1.0
+		"label":
+			m.albedo_color = Color(0.9, 0.84, 0.68)
+			m.roughness = 0.9
+		"olive":
+			m.albedo_color = Color(0.26, 0.31, 0.17)
+			m.roughness = 0.7
+		"stone":
+			m.albedo_color = Color(0.9, 0.88, 0.82)
+			m.roughness = 0.95
+		"darkwood":
+			m.albedo_color = Color(0.22, 0.13, 0.07)
+			m.roughness = 0.65
+		"lens":
+			m.albedo_color = Color(0.25, 0.45, 0.7)
+			m.metallic = 0.5
+			m.roughness = 0.1
+		"brass":
+			m.albedo_color = Color(0.78, 0.6, 0.22)
+			m.metallic = 0.9
+			m.roughness = 0.3
+	_mats[id] = m
+	return m
+
+
+## A new MeshInstance3D of `id` (gun, "health", "armor" or "cash"); the mesh is shared.
+static func build(id: String) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = "Model"
+	if not _cache.has(id):
+		_cache[id] = _make(id)
+	mi.mesh = _cache[id]
+	return mi
+
+
+static func _make(id: String) -> ArrayMesh:
+	var parts: Array = []    # [material id, PrimitiveMesh, Transform3D]
+	match id:
+		"pistol":
+			parts = [
+				["metal", _box(0.03, 0.034, 0.2), _at(0, 0.05, -0.065)],           # slide
+				["metal", _box(0.027, 0.02, 0.13), _at(0, 0.024, -0.055)],          # frame
+				["plastic", _box(0.031, 0.105, 0.046), _at(0, -0.022, 0.014, 14)],  # grip
+				["metal", _box(0.008, 0.007, 0.048), _at(0, -0.006, -0.04)],        # trigger guard
+				["metal", _box(0.008, 0.026, 0.007), _at(0, 0.004, -0.063)],
+				["metal", _box(0.004, 0.018, 0.006), _at(0, 0.008, -0.03)],          # trigger
+				["metal", _cyl(0.007, 0.02), _at_z(0, 0.052, -0.163)],              # barrel tip
+				["metal", _box(0.006, 0.008, 0.008), _at(0, 0.07, -0.155)],          # front sight
+				["metal", _box(0.02, 0.008, 0.008), _at(0, 0.07, 0.025)],            # rear sight
+				["plastic", _box(0.033, 0.006, 0.03), _at(0, -0.075, 0.028, 14)],    # magazine base
+			]
+		"smg":
+			parts = [
+				["metal", _box(0.034, 0.05, 0.25), _at(0, 0.05, -0.06)],            # receiver
+				["metal", _cyl(0.008, 0.04), _at_z(0, 0.05, -0.2)],                 # barrel stub
+				["plastic", _box(0.032, 0.095, 0.046), _at(0, -0.022, 0.0, 6)],     # grip
+				["metal", _box(0.022, 0.08, 0.03), _at(0, -0.105, 0.008, 6)],       # magazine out the grip
+				["metal", _box(0.008, 0.007, 0.05), _at(0, -0.002, -0.045)],        # trigger guard
+				["metal", _box(0.008, 0.03, 0.007), _at(0, 0.008, -0.068)],
+				["metal", _box(0.006, 0.014, 0.008), _at(0, 0.082, -0.17)],         # front sight
+				["metal", _box(0.016, 0.01, 0.01), _at(0, 0.08, 0.05)],             # rear sight
+				["plastic", _box(0.03, 0.02, 0.05), _at(0, 0.03, -0.13)],           # fore grip
+				["metal", _box(0.01, 0.012, 0.03), _at(0.02, 0.06, 0.02)],          # cocking knob
+			]
+		"assault_rifle":
+			parts = [
+				["metal", _box(0.042, 0.065, 0.34), _at(0, 0.05, -0.05)],           # receiver
+				["metal", _cyl(0.009, 0.2), _at_z(0, 0.055, -0.42)],                # barrel
+				["darkwood", _box(0.046, 0.05, 0.2), _at(0, 0.048, -0.3)],          # handguard
+				["darkwood", _box(0.036, 0.075, 0.26), _at(0, 0.03, 0.24, -8)],     # stock
+				["plastic", _box(0.03, 0.095, 0.042), _at(0, -0.03, 0.03, 16)],     # grip
+				["metal", _box(0.028, 0.15, 0.05), _at(0, -0.06, -0.12, -18)],      # curved magazine
+				["metal", _box(0.006, 0.03, 0.008), _at(0, 0.09, -0.4)],            # front sight
+				["metal", _box(0.016, 0.012, 0.02), _at(0, 0.09, 0.07)],            # rear sight
+				["metal", _box(0.012, 0.012, 0.03), _at(0.024, 0.07, -0.08)],       # charging handle
+				["metal", _box(0.008, 0.007, 0.05), _at(0, -0.006, -0.025)],        # trigger guard
+			]
+		"lmg":
+			parts = [
+				["metal", _box(0.05, 0.08, 0.36), _at(0, 0.055, -0.05)],            # receiver
+				["metal", _cyl(0.012, 0.42), _at_z(0, 0.06, -0.46)],                # barrel
+				["metal", _box(0.05, 0.05, 0.16), _at(0, 0.06, -0.3)],              # heat shield
+				["plastic", _box(0.042, 0.085, 0.26), _at(0, 0.035, 0.25, -6)],     # stock
+				["plastic", _box(0.032, 0.095, 0.044), _at(0, -0.03, 0.03, 16)],    # grip
+				["olive", _box(0.1, 0.11, 0.11), _at(-0.03, -0.035, -0.13)],        # ammo box
+				["metal", _box(0.06, 0.02, 0.14), _at(0, 0.11, -0.12)],             # feed cover
+				["metal", _box(0.012, 0.02, 0.09), _at(0, 0.13, -0.08)],            # carry handle
+				["metal", _box(0.008, 0.2, 0.008), Transform3D(Basis(Vector3.BACK, 0.35), Vector3(0.035, -0.04, -0.55))],  # bipod
+				["metal", _box(0.008, 0.2, 0.008), Transform3D(Basis(Vector3.BACK, -0.35), Vector3(-0.035, -0.04, -0.55))],
+			]
+		"sniper":
+			parts = [
+				["wood", _box(0.038, 0.06, 0.5), _at(0, 0.035, 0.04)],              # stock and fore-end
+				["wood", _box(0.034, 0.1, 0.05), _at(0, -0.02, 0.02, 18)],          # grip
+				["wood", _box(0.04, 0.09, 0.16), _at(0, 0.02, 0.3)],                # butt
+				["metal", _box(0.036, 0.045, 0.2), _at(0, 0.07, -0.02)],            # action
+				["metal", _cyl(0.009, 0.46), _at_z(0, 0.055, -0.5)],                # barrel
+				["metal", _cyl(0.019, 0.27), _at_z(0, 0.125, -0.06)],               # scope
+				["lens", _cyl(0.02, 0.01), _at_z(0, 0.125, -0.2)],
+				["metal", _box(0.012, 0.03, 0.02), _at(0, 0.098, -0.12)],           # scope mounts
+				["metal", _box(0.012, 0.03, 0.02), _at(0, 0.098, 0.02)],
+				["metal", _box(0.04, 0.012, 0.012), _at(0.03, 0.07, 0.04)],         # bolt handle
+				["metal", _box(0.008, 0.007, 0.05), _at(0, -0.004, -0.02)],         # trigger guard
+			]
+		"grenade":
+			parts = [
+				["olive", _sphere(0.034), Transform3D(Basis().scaled(Vector3(1, 1.3, 1)), Vector3(0, 0.02, 0))],
+				["metal", _cyl(0.014, 0.025), _at(0, 0.07, 0)],                     # fuse head
+				["metal", _box(0.008, 0.07, 0.014), _at(0.03, 0.04, 0, 0)],         # lever
+				["metal", _cyl(0.012, 0.004), Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-0.02, 0.08, 0))],  # pin ring
+			]
+		"molotov":
+			parts = [
+				["glass", _cyl(0.034, 0.17), _at(0, 0.03, 0)],
+				["fuel", _cyl(0.03, 0.1), _at(0, -0.002, 0)],
+				["glass", _cyl(0.013, 0.07), _at(0, 0.15, 0)],
+				["rag", _box(0.03, 0.08, 0.03), Transform3D(Basis(Vector3.BACK, 0.3), Vector3(0.01, 0.21, 0))],
+			]
+		"bottle":
+			parts = [
+				["glass", _cyl(0.033, 0.17), _at(0, 0.03, 0)],
+				["glass", _cyl(0.013, 0.08), _at(0, 0.155, 0)],
+				["label", _cyl(0.0345, 0.06), _at(0, 0.03, 0)],
+			]
+		"rock":
+			parts = [
+				["stone", _box(0.075, 0.065, 0.08), Transform3D(Basis(Vector3(0.3, 1, 0.2).normalized(), 0.4), Vector3.ZERO)],
+			]
+		"ring":
+			return _ring_mesh()
+		"health":
+			parts = [
+				["heart", _sphere(0.11), _at(-0.075, 0.05, 0)],
+				["heart", _sphere(0.11), _at(0.075, 0.05, 0)],
+				["heart", _box(0.17, 0.17, 0.1), Transform3D(Basis(Vector3.BACK, PI / 4.0), Vector3(0, -0.04, 0))],
+			]
+		"armor":
+			parts = [
+				["vest", _box(0.38, 0.4, 0.13), _at(0, 0, 0)],
+				["vest", _box(0.11, 0.12, 0.13), _at(-0.135, 0.25, 0)],             # shoulders
+				["vest", _box(0.11, 0.12, 0.13), _at(0.135, 0.25, 0)],
+				["strap", _box(0.4, 0.04, 0.14), _at(0, -0.08, 0)],
+				["strap", _box(0.4, 0.04, 0.14), _at(0, 0.06, 0)],
+				["strap", _box(0.02, 0.36, 0.135), _at(0, 0.0, 0)],
+			]
+		"cash":
+			parts = [
+				["cash", _box(0.17, 0.028, 0.075), _at(0, 0, 0)],
+				["cash", _box(0.17, 0.028, 0.075), Transform3D(Basis(Vector3.UP, 0.25), Vector3(0.01, 0.03, 0.005))],
+				["cash", _box(0.17, 0.028, 0.075), Transform3D(Basis(Vector3.UP, -0.15), Vector3(-0.005, 0.06, 0))],
+				["band", _box(0.03, 0.09, 0.08), _at(0, 0.03, 0)],
+			]
+		"casing":
+			parts = [["brass", _cyl(0.0045, 0.02), Transform3D.IDENTITY]]
+	var by_mat := {}
+	for p in parts:
+		if not by_mat.has(p[0]):
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			by_mat[p[0]] = st
+		(by_mat[p[0]] as SurfaceTool).append_from(p[1], 0, p[2])
+	var mesh := ArrayMesh.new()
+	for m in by_mat:
+		var st: SurfaceTool = by_mat[m]
+		st.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, mat(m))
+	return mesh
+
+
+## A flat neon ring broken into dashes (so its turning shows), 1 m across: the pickups' rings
+## on the ground (Vice City), coloured by the Pickup.
+static func _ring_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r0 := 0.46
+	var r1 := 0.5
+	var dashes := 8
+	var steps := 5
+	for d in dashes:
+		var a0 := TAU * d / dashes
+		var span := TAU / dashes * 0.7
+		for k in steps:
+			var t0 := a0 + span * k / steps
+			var t1 := a0 + span * (k + 1) / steps
+			var p := [Vector3(cos(t0) * r0, 0, sin(t0) * r0), Vector3(cos(t0) * r1, 0, sin(t0) * r1),
+				Vector3(cos(t1) * r1, 0, sin(t1) * r1), Vector3(cos(t1) * r0, 0, sin(t1) * r0)]
+			for i in [0, 1, 2, 0, 2, 3]:
+				st.set_normal(Vector3.UP)
+				st.add_vertex(p[i])
+	return st.commit()
+
+
+static func _box(x: float, y: float, z: float) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = Vector3(x, y, z)
+	return b
+
+
+static func _cyl(r: float, h: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = r
+	c.bottom_radius = r
+	c.height = h
+	c.radial_segments = 8
+	c.rings = 1
+	return c
+
+
+static func _sphere(r: float) -> SphereMesh:
+	var s := SphereMesh.new()
+	s.radius = r
+	s.height = r * 2.0
+	s.radial_segments = 12
+	s.rings = 6
+	return s
+
+
+## Placed at x, y, z, tilted `rake` degrees back (a grip leaning towards the shooter).
+static func _at(x: float, y: float, z: float, rake := 0.0) -> Transform3D:
+	return Transform3D(Basis(Vector3.RIGHT, -deg_to_rad(rake)), Vector3(x, y, z))
+
+
+## A cylinder lying along Z (a barrel).
+static func _at_z(x: float, y: float, z: float) -> Transform3D:
+	return Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(x, y, z))

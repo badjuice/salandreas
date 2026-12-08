@@ -69,11 +69,20 @@ func _ready() -> void:
 	prompt.name = "Prompt"
 	prompt.setup(player)
 	$HUD.add_child(prompt)
+	var cross := Crosshair.new()
+	cross.name = "Crosshair"
+	cross.setup(player)
+	$HUD.add_child(cross)
+	var wheel := WeaponWheel.new()
+	wheel.name = "WeaponWheel"
+	wheel.setup(player)
+	$HUD.add_child(wheel)
 	wasted = WastedScreen.new()
 	wasted.name = "Wasted"
 	$HUD.add_child(wasted)
 	player.stats.died.connect(_on_player_died)
 	_spawn_vehicles()
+	_spawn_pickups()
 	traffic = TrafficManager.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -96,6 +105,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_help"):
 		help.visible = not help.visible
 		stats_panel.visible = help.visible
+
+
+# ------------------------------------------------------------------ pickups --
+
+## Guns, hearts and armour at the world's pickup markers (they come back after a while).
+func _spawn_pickups() -> void:
+	var root := world.get_node_or_null("PickupSpawns")
+	if root == null:
+		return
+	var holder := Node3D.new()
+	holder.name = "Pickups"
+	add_child(holder)
+	for mk: Marker3D in root.get_children():
+		var p := Pickup.make(String(mk.get_meta("kind", "pistol")))
+		p.position = mk.global_position
+		holder.add_child(p)
 
 
 # ----------------------------------------------------------------- vehicles --

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Salandreas micro SMG icon (original, side view, muzzle right) -->
+<g stroke="#000" stroke-width="10" stroke-linejoin="round" fill="none">
+<path d="M40 86 H212 V132 H40 Z"/><path d="M212 100 H236 V116 H212 Z"/>
+<path d="M92 132 L130 132 L124 182 L90 182 Z"/><path d="M98 176 H122 L120 232 H100 Z"/>
+<path d="M150 132 H186 V150 H150 Z"/>
+</g>
+<path d="M98 176 H122 L120 232 H100 Z" fill="#3a3d42"/>
+<path d="M92 132 L130 132 L124 182 L90 182 Z" fill="#1f2124"/>
+<path d="M150 132 H186 V150 H150 Z" fill="#1f2124"/>
+<path d="M212 100 H236 V116 H212 Z" fill="#30333a"/>
+<path d="M40 86 H212 V132 H40 Z" fill="#474b52"/>
+<path d="M44 90 H208 V98 H44 Z" fill="#7d838c"/>
+<path d="M60 108 H120 V118 H60 Z" fill="#2a2c30"/>
+<path d="M134 136 C134 160 150 160 150 136" stroke="#2a2c30" stroke-width="6" fill="none"/>
+<rect x="190" y="74" width="10" height="12" fill="#222"/><rect x="48" y="76" width="18" height="10" fill="#222"/>
+</svg>

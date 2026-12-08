@@ -29,6 +29,8 @@ func _init() -> void:
 	var vspawns := VehicleSpawns.compute(map, Vector3(sp0.x, sp0.y, sp0.z))
 	map.set_meta("vehicle_spawns", vspawns)
 	print("[bake] %d vehicle spawns" % vspawns.size())
+	var pspawns := PickupSpawns.compute(map, Vector3(sp0.x, sp0.y, sp0.z))
+	print("[bake] %d pickups" % pspawns.size())
 	var root := Node3D.new()
 	root.name = "Espargos"
 	root.add_child(TerrainBuilder.build(map, mats.terrain))
@@ -90,6 +92,16 @@ func _init() -> void:
 		mk.set_meta("color", v.color)
 		vs.add_child(mk)
 	root.add_child(vs)
+	var ps := Node3D.new()
+	ps.name = "PickupSpawns"
+	for i in pspawns.size():
+		var pk: Dictionary = pspawns[i]
+		var mk := Marker3D.new()
+		mk.name = "%s_%d" % [pk.kind, i]
+		mk.position = pk.pos
+		mk.set_meta("kind", pk.kind)
+		ps.add_child(mk)
+	root.add_child(ps)
 	# traffic and pedestrians: the road network, and spots where people stand, chat or sit
 	root.add_child(RoadGraph.build(map))
 	root.add_child(_ped_spots(map))
