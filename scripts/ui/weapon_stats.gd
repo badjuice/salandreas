@@ -6,7 +6,7 @@ extends Control
 ##   guns:      damage, fire rate (rounds/min, semi or auto), accuracy, range, magazine,
 ##              max carried, reload time
 ##   thrown:    damage, blast radius / fire time, fuse, max carried
-## Hidden with fists and when the wheel is closed. While it shows, the street / area names (LocationHud) move up above it.
+## Hidden with fists and when the wheel is closed. While it shows, the area name (LocationHud) move up above it.
 
 const DESIGN_HEIGHT := 1080.0
 const W := 300.0

@@ -13,6 +13,46 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.17.0] - 2026-12-08
+
+### Added
+- Police and the wanted level (GTA San Andreas). Crimes give stars: killing someone is one on
+  its own, hurting people, carjacking and shooting near a cop add up, a cop seeing it counts
+  double, and hurting or killing a cop is far worse.
+- Policía Nacional officers on foot, in uniform with a pistol: about one in ten people on the
+  streets, and 2 / 4 / 6 / 8 more come after you by star level.
+- One star: they chase and arrest you. BUSTED: the screen greys out like WASTED and you're let
+  go outside the police station, weapons taken, a fine like the hospital bill.
+- Two stars and up: they stop at range and shoot, worse aim far off and at a moving target,
+  less damage in a vehicle.
+- Out of their sight the stars blink while they search, and one goes after 10 s + 5 s per star.
+- Cops on the radar: dots flashing red and blue, inside the radar only.
+- A dead cop drops a pistol along with the cash.
+
+## [0.16.6] - 2026-12-08 (released together with 0.17.0)
+
+### Added
+- Punching on the move (Vice City): LMB while running throws a jab, then a cross, over the
+  upper body without stopping (you keep 80 % of your speed). Standing still it's the rooted
+  punch as before; the fighting stance keeps its three-hit combo.
+
+### Changed
+- The corner text shows only the area name now, no street names. Vehicle names use Bank
+  Gothic and area names Chapter Twelve, when those fonts are in `assets/fonts/` (not in the
+  repository; see CREDITS.md), otherwise the HUD font.
+- Lighter on foot, closer to Vice City: getting going, stopping and turning are about half as
+  quick again (90 / 80 m/s², turning ×1.5), and more steering in the air.
+
+### Fixed
+- The radar dish's bowl cut through its own drum and counterweight: it sits higher on its boom
+  now, the counterweight hangs behind on an arm. The roof under it flickered (a trim band's top
+  was level with the roof).
+- The road junction below the antennas (about -95, -229) broke up into jagged pieces with a
+  cut wall: the two map exports met there with a 2.8 m step in the ground. The heights of the
+  two exports now cross-fade over 50 m of their overlap, so there is no step along the seam.
+- Reviving the player some other way during WASTED (dev menu, scripts) left the game in slow
+  motion and later sent them to hospital anyway. The screen now stands down.
+
 ## [0.16.5] - 2026-12-08
 
 ### Added

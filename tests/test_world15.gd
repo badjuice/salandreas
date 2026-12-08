@@ -54,7 +54,7 @@ func _run() -> void:
 	var colors := {}
 	for p: TeleportPad in pads:
 		colors[TeleportPad.color_of(p.dest).to_html()] = true
-	_check(colors.size() == 4, "a colour per destination (%d)" % colors.size())
+	_check(colors.size() == 5, "a colour per destination (%d)" % colors.size())
 	var town_pad: TeleportPad = null
 	for p: TeleportPad in pads:
 		if p.get_parent().name == "TownPads" and p.dest == "zoo":

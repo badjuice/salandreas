@@ -141,6 +141,9 @@ func _draw_stars(y: float) -> void:
 	var gap := 3.0
 	var x0 := WIDTH - (STAR_SIZE + gap) * 5.0
 	var flashing := _star_flash > 0.0 and fmod(_star_flash, 0.4) < 0.2
+	# out of the police's sight: the stars blink slowly while they search (GTA SA)
+	if not flashing and player.stats.wanted > 0 and Wanted.instance and Wanted.instance.searching:
+		flashing = fmod(Time.get_ticks_msec() / 1000.0, 0.9) < 0.35
 	for i in 5:
 		var c := Vector2(x0 + i * (STAR_SIZE + gap) + STAR_SIZE * 0.5, y + STAR_SIZE * 0.5)
 		var lit := i >= 5 - player.stats.wanted     # GTA fills stars from the right

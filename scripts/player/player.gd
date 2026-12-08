@@ -28,10 +28,10 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export var jog_speed := 7.0
 @export var sprint_speed := 11.5
 @export var crouch_speed := 2.4
-@export var ground_accel := 62.0
-@export var ground_decel := 52.0
-@export var air_accel := 6.0
-@export var turn_speed := 20.0
+@export var ground_accel := 90.0
+@export var ground_decel := 80.0
+@export var air_accel := 14.0
+@export var turn_speed := 30.0
 
 @export_group("Jump")
 @export var jump_height := 1.2
@@ -89,6 +89,8 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export_group("Melee")
 @export var fight_speed := 2.4          # strafing in the stance
 @export var punch_time := 0.42
+const RUN_PUNCH_MIN := 1.5              # m/s: faster than this, LMB punches on the move
+const RUN_PUNCH_SLOW := 0.8             # speed kept while punching on the move
 @export var kick_time := 1.05          # wind-up, snap, recover
 @export var dodge_speed := 8.5
 @export var dodge_time := 0.5
@@ -189,6 +191,8 @@ var gun: Gunplay
 var _reload_held := false
 var _in_aim := false                # the "aim" animation state is on
 var _strafe: StrafeWarp
+var _run_punch := {}                # punching on the move: {t, hit, cross}
+var _run_punch_next := false        # the next one is a cross
 var _strafe_reverse := false
 const STRAFE_MAX := 1.35            # rad: furthest the legs turn from the facing (~77°)
 const STRAFE_BACK := 1.95           # rad: beyond this off the facing, walk backwards
@@ -280,7 +284,8 @@ func _physics_process(delta: float) -> void:
 			elif _fight_stance(delta, jump_pressed, use_pressed):
 				pass
 			elif _attack_buffer > 0.0 and stats.weapon == "fists" and state == State.GROUND \
-					and is_on_floor() and not crouching and not WeaponWheel.open:
+					and is_on_floor() and not crouching and not WeaponWheel.open \
+					and horizontal_speed() < RUN_PUNCH_MIN:
 				_start_punch(true)        # light punches without locking on (jab, cross)
 			elif use_pressed and state == State.GROUND and is_instance_valid(interactable) and interactable.call("use", self):
 				pass
@@ -425,6 +430,9 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 		target_speed = walk_speed
 	elif sprint_input:
 		target_speed = sprint_speed
+	_run_punch_tick(delta)
+	if not _run_punch.is_empty():
+		target_speed *= RUN_PUNCH_SLOW
 	var target := wish * target_speed
 	var hv := Vector2(velocity.x, velocity.z)
 	var tv := Vector2(target.x, target.z)
@@ -1187,6 +1195,29 @@ func _fight_stance(delta: float, jump_pressed: bool, use_pressed: bool) -> bool:
 ## too long between presses and it starts over at the jab.
 ## `free`: thrown without the stance (LMB alone): only the light punches, jab and cross
 ## alternating; the knockdown hook needs the lock-on.
+## Punching on the move (Vice City): LMB while running throws a jab, then a cross, over the
+## upper body without stopping; the hit lands in front a little before halfway.
+func _run_punch_tick(delta: float) -> void:
+	if _run_punch.is_empty():
+		if _attack_buffer > 0.0 and stats.weapon == "fists" and is_on_floor() and not crouching \
+				and not WeaponWheel.open and horizontal_speed() >= RUN_PUNCH_MIN and _anim_tree:
+			_attack_buffer = 0.0
+			var cross := _run_punch_next
+			_run_punch_next = not _run_punch_next
+			_run_punch = {"t": 0.0, "hit": false, "cross": cross}
+			var nm := "run_punch_cross" if cross else "run_punch_jab"
+			var clip_len := 1.0 if cross else 0.8333
+			_anim_tree.set("parameters/move/%s_clip/speed/scale" % nm, clip_len / punch_time)
+			_anim_tree.set("parameters/move/%s/request" % nm, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		return
+	_run_punch.t += delta
+	if not _run_punch.hit and _run_punch.t > punch_time * 0.45:
+		_run_punch.hit = true
+		_melee_strike(1.35, punch_damage, "punch")
+	if _run_punch.t >= punch_time:
+		_run_punch = {}
+
+
 func _start_punch(free := false) -> void:
 	_attack_buffer = 0.0
 	if _combo_left <= 0.0 or (free and _combo == 2):
@@ -2095,7 +2126,20 @@ func _move_tree(bs: AnimationNodeBlendSpace1D, ap: AnimationPlayer) -> Animation
 	bt.add_node("reload_clip", _scaled(_anim_node("Pistol_Reload")), Vector2(200, 200))
 	bt.connect_node("reload", 0, "speed")
 	bt.connect_node("reload", 1, "reload_clip")
-	bt.connect_node("output", 0, "reload")
+	# punching on the move (Vice City): the jab or the cross over the upper body
+	var prev := "reload"
+	for clip: String in ["Punch_Jab", "Punch_Cross"]:
+		var os := AnimationNodeOneShot.new()
+		os.fadein_time = 0.05
+		os.fadeout_time = 0.15
+		_upper_body_filter(os, ap.get_animation(clip))
+		var nm := "run_" + clip.to_lower()
+		bt.add_node(nm, os, Vector2(600, 0))
+		bt.add_node(nm + "_clip", _scaled(_anim_node(clip)), Vector2(400, 200))
+		bt.connect_node(nm, 0, prev)
+		bt.connect_node(nm, 1, nm + "_clip")
+		prev = nm
+	bt.connect_node("output", 0, prev)
 	return bt
 
 

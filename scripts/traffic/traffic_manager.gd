@@ -14,6 +14,7 @@ const CAR_DESPAWN := 190.0
 const PED_SPAWN_MIN := 30.0
 const PED_SPAWN_MAX := 85.0
 const PED_DESPAWN := 120.0
+const COP_SHARE := 0.1          # of the people spawned on the streets
 
 @export var max_cars := 8
 @export var max_peds := 16
@@ -181,7 +182,8 @@ func _spawn_ped(at: Vector3) -> void:
 	# people keep to streets with sidewalks, mostly
 	if graph.sidewalks[r] <= 0.0 and _rng.randf() < 0.75:
 		return
-	var p := Pedestrian.create(_rng)
+	# now and then a police officer on the beat
+	var p: Pedestrian = Police.create_cop(_rng) if _rng.randf() < COP_SHARE else Pedestrian.create(_rng)
 	add_child(p)
 	p.place_on_road(graph, r, c[1], 1 if _rng.randf() < 0.5 else -1)
 	p.global_position += Vector3.UP * 0.3

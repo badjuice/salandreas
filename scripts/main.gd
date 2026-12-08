@@ -28,6 +28,7 @@ var wasted: WastedScreen
 var _map: MapData
 var vehicles: Node3D
 var traffic: TrafficManager
+var wanted: Wanted
 var _spawns: Array[Marker3D] = []
 var _respawn_check := 0.0
 
@@ -91,6 +92,11 @@ func _ready() -> void:
 	traffic.name = "Traffic"
 	add_child(traffic)
 	traffic.setup(world, player, vehicles, sea_level)
+	wanted = Wanted.new()
+	wanted.name = "Wanted"
+	add_child(wanted)
+	wanted.setup(player, traffic)
+	wanted.busted.connect(_on_busted)
 	player.vehicle_entered.connect(func(v: Vehicle) -> void:
 		var loc := get_node_or_null("HUD/Location")
 		if loc:
@@ -199,6 +205,9 @@ func _respawn_vehicles() -> void:
 
 
 func _process(delta: float) -> void:
+	# brought back some other way (dev menu, a script) mid-WASTED: no hospital trip after all
+	if wasted and wasted.visible and wasted.word == "wasted" and not wasted.is_respawning() and not player.stats.is_dead():
+		wasted.cancel()
 	_respawn_check -= delta
 	if _respawn_check <= 0.0 and vehicles:
 		_respawn_check = 2.0
@@ -225,7 +234,25 @@ func set_view_distance(d: float) -> void:
 
 func _on_player_died() -> void:
 	await get_tree().create_timer(0.6 * Engine.time_scale).timeout
-	wasted.play(_respawn_at_hospital)
+	if player.stats.is_dead():
+		wasted.play(_respawn_at_hospital)
+
+
+
+## GTA BUSTED: the cuffs go on, the screen greys out, and you're let go outside the police
+## station without your weapons and a fine lighter.
+func _on_busted() -> void:
+	player.input_enabled = false
+	wasted.play(_release_from_police, "busted")
+
+
+func _release_from_police() -> void:
+	var at := building_spawn("police")
+	player.stats.set_money(player.stats.money - PlayerStats.hospital_bill(player.stats.money))
+	player.stats.clear_weapons()
+	player.teleport(at.origin, at.basis.get_euler().y)
+	player.input_enabled = true
+	wanted.cleared()
 
 
 ## GTA: you wake up outside the hospital, a bit poorer.
@@ -236,11 +263,16 @@ func _respawn_at_hospital() -> void:
 
 ## Standing spot on the street in front of the hospital (or the spawn marker if there is none).
 func hospital_spawn() -> Transform3D:
+	return building_spawn("hospital")
+
+
+## Standing spot on the street in front of a building of this kind (hospital, police...).
+func building_spawn(kind: String) -> Transform3D:
 	if _map == null:
 		_map = MapData.new()
 		_map.load_dir("res://data/espargos")
 	for b in _map.buildings:
-		if b.kind != "hospital":
+		if b.kind != kind:
 			continue
 		var c: Vector2 = b.center
 		var out := Vector2.ZERO

@@ -194,6 +194,33 @@ func _run() -> void:
 	await _frames(30)
 	_check(player.state != Player.State.DEAD and player.stats.health == 100.0, "respawn brings full health")
 
+	# punching on the move (Vice City): jogging, LMB throws a jab over the upper body and the
+	# player keeps going
+	player.stats.set_weapon("fists")
+	await _frames(60)
+	player.teleport(spawn.global_position + Vector3.UP * 0.2, spawn.global_rotation.y)
+	await _frames(30)
+	player.move_input = Vector2(1, 0)
+	await _frames(40)
+	var v0 := player.horizontal_speed()
+	_check(v0 > 3.0, "jogging before the punch (%.1f m/s, state %s)" % [v0, Player.State.keys()[player.state]])
+	player.attack_input = true
+	await _frames(2)
+	player.attack_input = false
+	await _frames(8)
+	var at: AnimationTree = player.find_child("AnimationTree", true, false)
+	_check(player.state == Player.State.GROUND and bool(at.get("parameters/move/run_punch_jab/active")),
+		"LMB while jogging: a jab on the move (state %s)" % Player.State.keys()[player.state])
+	_check(player.horizontal_speed() > v0 * 0.7, "still moving while punching (%.1f of %.1f m/s)" % [player.horizontal_speed(), v0])
+	await _frames(30)
+	player.attack_input = true
+	await _frames(2)
+	player.attack_input = false
+	await _frames(6)
+	_check(bool(at.get("parameters/move/run_punch_cross/active")), "the next one is a cross")
+	player.move_input = Vector2.ZERO
+	await _frames(30)
+
 	print("\n%s: %d failure(s)" % ["PASS" if failures == 0 else "FAIL", failures])
 	quit(1 if failures else 0)
 

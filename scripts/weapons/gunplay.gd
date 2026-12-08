@@ -205,6 +205,7 @@ func _fire(s: Dictionary) -> void:
 	player.stats.take_round()
 	shots += 1
 	_cooldown = float(s.rate)
+	Wanted.report("gunfire", player.global_position)
 	if not aiming:
 		aim_hold = 0.6
 	var cam := player.camera_rig.camera
@@ -419,11 +420,17 @@ func _muzzle_flash() -> void:
 ## A bright streak from the muzzle to the hit: a hot core and a wider soft glow, shooting
 ## towards the target over a couple of frames and fading, glowing through the dust haze.
 func _tracer(from: Vector3, to: Vector3, show: bool) -> void:
-	if not show or from.distance_to(to) < 1.0:
+	if show:
+		tracer(_fx_root(), from, to)
+
+
+## The tracer for anyone's shot (the player's, the police's).
+static func tracer(parent: Node, from: Vector3, to: Vector3) -> void:
+	if parent == null or from.distance_to(to) < 1.0:
 		return
 	var len := from.distance_to(to)
 	var root := Node3D.new()
-	_fx_root().add_child(root)
+	parent.add_child(root)
 	root.global_transform = Transform3D(Basis.looking_at(to - from), from)
 	var mats := []
 	for layer: Array in [[0.022, Color(1.0, 0.92, 0.6, 1.0)], [0.07, Color(1.0, 0.7, 0.3, 0.35)]]:

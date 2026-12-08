@@ -104,6 +104,18 @@ static func apply_outfit(model: Node, rng: RandomNumberGenerator) -> void:
 		"foot": SHOES[rng.randi() % SHOES.size()], "joints": tone.darkened(0.15)})
 
 
+## Policía Nacional: light blue shirt, navy trousers, black boots.
+static func apply_police(model: Node, rng: RandomNumberGenerator) -> void:
+	var mi := _mesh_instance(model)
+	if mi == null:
+		return
+	var tone: Color = SKIN_TONES[rng.randi() % SKIN_TONES.size()]
+	var shirt := Color(0.55, 0.68, 0.86)
+	var navy := Color(0.08, 0.12, 0.26)
+	_paint(mi, {"head": tone, "torso": shirt, "hips": navy, "upper_arm": shirt, "forearm": tone,
+		"hand": tone, "thigh": navy, "shin": navy, "foot": Color(0.05, 0.05, 0.05), "joints": tone.darkened(0.15)})
+
+
 static func _paint(mi: MeshInstance3D, colors: Dictionary) -> void:
 	if _shader == null:
 		_shader = Shader.new()

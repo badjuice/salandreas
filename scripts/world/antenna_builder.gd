@@ -320,7 +320,8 @@ static func _radar_cube(mb: MeshBuilder, mats: Dictionary, root: Node3D, base: V
 			LandmarkBuilder._box(mb, mats.metal, Vector3(p.x, base.y, p.y), Vector3(0.06, H, 0.04), right, false)
 			var q := b2 + face * t + right * (S * 0.5 + 0.02) * sd
 			LandmarkBuilder._box(mb, mats.metal, Vector3(q.x, base.y, q.y), Vector3(0.04, H, 0.06), right, false)
-	LandmarkBuilder._box(mb, mats.motor, base + Vector3(0, H - 0.5, 0), Vector3(S + 0.08, 0.5, S + 0.08), right, false)
+	# (its top stays 2 cm under the roof: level with it, the two faces flicker)
+	LandmarkBuilder._box(mb, mats.motor, base + Vector3(0, H - 0.52, 0), Vector3(S + 0.08, 0.5, S + 0.08), right, false)
 	# door and AC units on the front
 	var dp := b2 + face * (S * 0.5 + 0.03)
 	LandmarkBuilder._box(mb, mats.shed_door, Vector3(dp.x, base.y, dp.y), Vector3(1.1, 2.2, 0.05), right, false)
@@ -350,10 +351,16 @@ static func _radar_cube(mb: MeshBuilder, mats: Dictionary, root: Node3D, base: V
 	var dmb := MeshBuilder.new()
 	LandmarkBuilder._prism(dmb, mats.motor, Vector3.ZERO, 0.75, 0.75, 0.5, 12, 0.0, false)
 	var d := (Vector3.FORWARD + Vector3.UP * 0.35).normalized()
-	beam(dmb, mats.metal, Vector3(0, 0.5, 0), Vector3(0, 2.2, 0) - d * 0.6, 0.22)
-	dish(dmb, mats, Vector3(0, 2.4, 0), d, 3.2)
-	# counterweight
-	LandmarkBuilder._box(dmb, mats.motor, Vector3(0, 1.6, 1.2), Vector3(1.2, 0.8, 0.6), Vector2.RIGHT, false)
+	# the bowl high enough that its lower rim clears the drum, held at its apex by the boom
+	const DISH_R := 3.2
+	var dc := Vector3(0, 3.6, 0)
+	var apex := dc - d * DISH_R * 0.3
+	beam(dmb, mats.metal, Vector3(0, 0.5, 0), apex, 0.22)
+	dish(dmb, mats, dc, d, DISH_R)
+	# counterweight on an arm out behind the bowl (clear of it)
+	var cw := apex - d * 1.1 + Vector3(0, -0.3, 0)
+	beam(dmb, mats.metal, apex, cw, 0.12)
+	LandmarkBuilder._box(dmb, mats.motor, cw - Vector3(0, 0.4, 0), Vector3(1.2, 0.8, 0.6), Vector2.RIGHT, false)
 	var dmi := MeshInstance3D.new()
 	dmi.name = "Dish"
 	dmi.mesh = dmb.commit()

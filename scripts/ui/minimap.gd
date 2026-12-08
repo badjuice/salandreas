@@ -90,7 +90,7 @@ func _process(delta: float) -> void:
 
 
 func _draw_blips() -> void:
-	if player == null or blips.is_empty():
+	if player == null:
 		return
 	var yaw := player.camera_rig.yaw()
 	var fwd := Vector2(-sin(yaw), -cos(yaw))
@@ -106,6 +106,18 @@ func _draw_blips() -> void:
 		if far:
 			s = s.normalized() * rim
 		draw_icon(_blip_layer, c + s, String(b.get_meta("blip", "")), 0.8 if far else 1.0)
+	# police after the player: small dots flashing blue and red, only inside the radar
+	if Wanted.instance and player.stats.wanted > 0:
+		var red := fmod(Time.get_ticks_msec() / 1000.0, 0.5) < 0.25
+		for cop in Wanted.instance.cops:
+			if not is_instance_valid(cop) or cop.is_down():
+				continue
+			var rel := Vector2(cop.global_position.x - p.x, cop.global_position.z - p.z)
+			var s := Vector2(rel.dot(right), -rel.dot(fwd)) * px_per_m
+			if s.length() > rim:
+				continue
+			_blip_layer.draw_circle(c + s, 5.0, Color.BLACK)
+			_blip_layer.draw_circle(c + s, 3.6, Color(0.9, 0.12, 0.1) if red else Color(0.2, 0.4, 1.0))
 
 
 ## Blip icon (police star, hospital cross, fire, anchor, ball), also used by the big map.

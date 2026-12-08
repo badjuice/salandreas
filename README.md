@@ -52,7 +52,8 @@ speedometer sits next to the minimap. Text is Pricedown when your own copy is in
 (`pixeldown.ttf`), else a heavy system font (`scripts/ui/hud_font.gd`). Neither font is in
 the repo, see CREDITS.md. Armour absorbs damage first,
 except drowning and falls. At zero health: WASTED (the picture drains to grey, the camera
-rises and sways), then you wake up outside the hospital without $100. The dev menu's Cheats
+rises and sways), then you wake up outside the hospital without $100. Caught by the police
+at one star: BUSTED, the same way, and you're let go outside the police station. The dev menu's Cheats
 tab sets money, wanted level, health and armour.
 
 Controls are listed one per line on the left (the driving list in a vehicle); stats one per
@@ -134,7 +135,7 @@ builders change; the results are saved in the project.
 | Suspension bridge + footbridges | `scripts/world/bridge_builder.gd` |
 | Gym, zoo, museum islands | `scripts/world/devspaces/` |
 | Fishing port: quay, jetties, boats, boat yard, breakwaters | `scripts/world/port_builder.gd`, `scripts/world/boat_bob.gd` |
-| Street / district names for the HUD | `scripts/world/location_info.gd`, `scripts/ui/location_hud.gd` |
+| District names for the HUD (street names stay on the map only) | `scripts/world/location_info.gd`, `scripts/ui/location_hud.gd` |
 | Minimap geometry (render layer 20) | `scripts/world/minimap_geometry.gd` |
 
 ### Town details, islands (converter)
@@ -204,6 +205,22 @@ time; the museum's scale model has them as pins):
   Anyone killed drops $5-45 in cash, however they died.
 - Carjacking: F at an NPC's car (slower than 7 m/s) stops it; the player opens the door,
   punches, pulls the driver out and drives off.
+
+### Police and the wanted level
+
+- `scripts/police/wanted.gd` (`Wanted`, a node of the main scene): crimes add heat, and heat
+  turns into stars (50 / 150 / 320 / 600 / 1000 for one to five). Killing someone is a star on
+  its own; hurting people, carjacking and shooting near a cop add up; a cop who sees it doubles
+  it, and anything done to a cop is far worse. While wanted, 2 / 4 / 6 / 8 cops on foot come
+  after you (spawned out of view 35-70 m away). Out of every cop's sight the stars blink slowly,
+  and after 10 s + 5 s per star one star goes.
+- `scripts/police/police.gd` (`Police`, a `Pedestrian`): Policía Nacional uniform, pistol in the
+  hand. About one in ten people on the streets is a cop on the beat; they don't run from
+  gunfire. One star: they run you down and BUSTED (on foot) — the same grey screen, then
+  you're let go outside the police station without your weapons and a fine like the hospital
+  bill. Two stars and up: they stop 9-22 m away and shoot (6 HP a hit, less in a vehicle,
+  worse aim far off or at a moving target). A dead cop drops a pistol. They show on the radar
+  as dots flashing red and blue.
 
 ## Gym, zoo and museum
 
@@ -344,8 +361,10 @@ godot --headless --script res://tests/test_districts.gd   # neighbourhoods cover
 godot --headless --script res://tests/test_stadium.gd     # walk in through the players' entrance and tunnel; wall out of reach
 godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, every model drives, bail out, off-road, drowning
 godot --headless --script res://tests/test_traffic.gd     # traffic drives the roads, stops behind you, carjack, run over, passenger door
+godot --script res://tests/test_police.gd                  # stars for crimes, cops come, BUSTED + release at the station, shooting, losing them, cop kill
 godot --headless --script res://tests/test_weapons.gd     # clips, semi/auto fire, reloads, wheel, aiming, kills + cash, pickups, grenade, Molotov fire, stone, bottle, WASTED
 godot --headless --script res://tests/test_world15.gd     # islets/bridges, teleport pads (F, prompt, clear landing), aquarium lid, radar, glass, car park
+godot --script res://tests/capture_v17.gd -- /some/dir    # police chasing, aiming and firing, radar dots, BUSTED, release
 godot --script res://tests/capture_v16d.gd -- /some/dir   # shooting range (pads, every pickup, poppers, crates), pickup glow blink
 godot --script res://tests/capture_v16c.gd -- /some/dir   # stats card with the wheel, peds facing forwards, tracers, blood, one pool + body clean-up, cash, hospital bill, WASTED body
 godot --script res://tests/capture_v16b.gd -- /some/dir   # SA HUD, both shoulders, sniper zoom, speedometer; checks Tab only toggles the dev menu

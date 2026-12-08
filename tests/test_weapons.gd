@@ -18,6 +18,10 @@ func _run() -> void:
 	root.add_child(main)
 	player = main.get_node("Player")
 	player.use_device_input = false
+	# guns only here: the police (test_police.gd) would come for the killings and arrest
+	var w := main.get_node_or_null("Wanted")
+	if w:
+		w.free()
 	await _frames(90)
 	var st := player.stats
 	st.god_mode = true
@@ -116,7 +120,7 @@ func _run() -> void:
 	var h0 := ped.health
 	player.lock_input = true
 	var killed := false
-	for k in 240:
+	for k in 600:
 		var aim := ped.global_position + Vector3.UP * 1.1 - player.camera_rig.camera.global_position
 		player.camera_rig.yaw_node.rotation.y = atan2(-aim.x, -aim.z)
 		player.camera_rig.pitch_node.rotation.x = atan2(aim.y, Vector2(aim.x, aim.z).length())

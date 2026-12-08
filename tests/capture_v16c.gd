@@ -25,6 +25,10 @@ func _run() -> void:
 	root.add_child(main)
 	player = main.get_node("Player")
 	player.use_device_input = false
+	# no police here (they'd come for the killing; see capture_v17.gd)
+	var w := main.get_node_or_null("Wanted")
+	if w:
+		w.free()
 	main.get_node("HUD/Help").visible = false
 	cam = Camera3D.new()
 	cam.fov = 40.0
@@ -74,7 +78,8 @@ func _run() -> void:
 		await _frames(20)
 		var aim := ped.global_position + Vector3.UP * 1.1 - (player.global_position + Vector3.UP * 1.55)
 		player.camera_rig.yaw_node.rotation.y = atan2(-aim.x, -aim.z)
-		player.camera_rig.pitch_node.rotation.x = 0.0
+		# aim at them even on a slope
+		player.camera_rig.pitch_node.rotation.x = atan2(aim.y, Vector2(aim.x, aim.z).length())
 		player.lock_input = true
 		await _frames(30)
 		player.attack_input = true
@@ -85,8 +90,13 @@ func _run() -> void:
 		player.lock_input = false
 		await _frames(10)
 		_check(ped.health < Pedestrian.MAX_HEALTH, "the burst hurt them (%.0f)" % ped.health)
-		if not ped.is_down():
-			ped.take_hit(500.0, player, "bullet")
+		# finish them (a knocked-down survivor first gets back up)
+		var wait := 0
+		while not ped.is_dead() and wait < 600:
+			if not ped.is_down():
+				ped.take_hit(500.0, player, "bullet")
+			await _frames(10)
+			wait += 10
 		await _frames(50)
 		_look(ped.global_position + Vector3(2.2, 2.4, 2.2), ped.global_position)
 		await _frames(3)

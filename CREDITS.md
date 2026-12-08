@@ -32,3 +32,8 @@ apply to them.
   (`Pricedown Bl.otf` as downloaded, or `pricedown.otf`/`.ttf`) into `assets/fonts/`, which git
   ignores. Shipping a build with it needs a game/app licence from Typodermic. Without it the HUD
   falls back to a heavy system font.
+- Vehicle-name font: Bank Gothic (demo copy, `BankGothic.otf`), and area-name font: Chapter
+  Twelve by Måns Grebäck, https://www.mansgreback.com/product/chapter-twelve (personal use only;
+  `ChapterTwelve.otf`). **Neither is included in this repository**; drop your own copies into
+  `assets/fonts/` (git ignores it). Without them those lines fall back to the HUD font. A
+  released build needs proper licences for both.

@@ -16,6 +16,7 @@ var _black: ColorRect
 var _t := -1.0
 var _respawned := false
 var _respawn: Callable
+var word := "wasted"           # or "busted" (the same screen, GTA style)
 
 
 func _ready() -> void:
@@ -64,11 +65,33 @@ void fragment() {
 
 
 ## Start the sequence; respawn is called while the screen is black.
-func play(respawn: Callable) -> void:
+func play(respawn: Callable, word := "wasted") -> void:
+	self.word = word
+	_title.text = word if HudFont.is_pricedown() else word.to_upper()
 	_respawn = respawn
 	_respawned = false
 	_t = 0.0
 	visible = true
+
+
+## True once the screen is past black and has respawned the player (fading back in).
+func is_respawning() -> bool:
+	return _respawned
+
+
+## Stand down without respawning (the player came back some other way: a cheat, a test).
+func cancel() -> void:
+	if _t < 0.0:
+		return
+	_t = -1.0
+	_respawned = true
+	Engine.time_scale = 1.0
+	visible = false
+	_grey.visible = true
+	_band.visible = true
+	_title.visible = true
+	_black.color.a = 0.0
+	(_grey.material as ShaderMaterial).set_shader_parameter("amount", 0.0)
 
 
 func _process(delta: float) -> void:

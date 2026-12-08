@@ -11,6 +11,30 @@ const PATHS := ["res://assets/fonts/Pricedown Bl.otf", "res://assets/fonts/price
 	"res://assets/fonts/pixeldown.ttf", "res://assets/fonts/Pixeldown.ttf"]
 
 static var _font: Font
+## Other faces, by use, each falling back to the HUD font when its file isn't there (none are
+## in the repository: drop your own copies in assets/fonts/):
+##   vehicle:  Bank Gothic, the vehicle name in the corner
+##   location: Chapter Twelve, the area name in the corner
+const FACES := {
+	"vehicle": ["res://assets/fonts/BankGothic.otf", "res://assets/fonts/bankgothic.ttf", "res://assets/fonts/BankGothic.ttf"],
+	"location": ["res://assets/fonts/ChapterTwelve.otf", "res://assets/fonts/ChapterTwelve.ttf"],
+}
+static var _faces := {}
+
+
+## The font for a use in FACES (or the HUD font).
+static func face(use: String) -> Font:
+	if _faces.has(use):
+		return _faces[use]
+	var f: Font = null
+	for p: String in FACES.get(use, []):
+		if ResourceLoader.exists(p):
+			f = load(p)
+			break
+	if f == null:
+		f = get_font()
+	_faces[use] = f
+	return f
 
 
 static func get_font() -> Font:
@@ -34,9 +58,9 @@ static func is_pricedown() -> bool:
 
 
 ## A label in the HUD style: font, size, colour and a thick black outline.
-static func label(size: int, color: Color, outline := 0) -> Label:
+static func label(size: int, color: Color, outline := 0, use := "") -> Label:
 	var l := Label.new()
-	l.add_theme_font_override("font", get_font())
+	l.add_theme_font_override("font", face(use) if use != "" else get_font())
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_color_override("font_outline_color", Color.BLACK)

@@ -427,6 +427,40 @@ def merge_topos(parts):
     return topo, tris, boxes
 
 
+SEAM_FADE = 50.0   # m: the exports cross-fade over this much of their overlap (no cliff at the seam)
+
+
+def _feather(hm, h2, both, step):
+    """Where export 1 (hm) meets the part only export 2 (h2) covers, cross-fade from h2 at the
+    edge to hm SEAM_FADE metres in, over the cells both cover. The two exports' heights differ
+    locally by up to a few metres, and a hard switch left a cliff along the seam."""
+    only2 = np.isnan(hm) & ~np.isnan(h2)
+    if not only2.any() or not both.any():
+        return hm
+    n = int(round(SEAM_FADE / step))
+    dist = np.full(hm.shape, np.inf, dtype=np.float32)
+    front = only2.copy()
+    seen = only2.copy()
+    for d in range(1, n + 1):
+        grown = front.copy()
+        grown[1:, :] |= front[:-1, :]
+        grown[:-1, :] |= front[1:, :]
+        grown[:, 1:] |= front[:, :-1]
+        grown[:, :-1] |= front[:, 1:]
+        new = grown & ~seen & both
+        if not new.any():
+            break
+        dist[new] = d
+        seen |= new
+        front = new
+    w = np.clip(dist / n, 0.0, 1.0)            # 0 at the seam (export 2), 1 inside (export 1)
+    near = both & np.isfinite(dist)
+    out = hm.copy()
+    out[near] = w[near] * hm[near] + (1.0 - w[near]) * h2[near]
+    log(f"merge: seam cross-faded over {int(near.sum())} cells ({SEAM_FADE:.0f} m)")
+    return out
+
+
 def merged_heightmap(tris, boxes, W, H, step):
     """Rasterizes each export on the union grid; the first export wins, later ones are shifted
     in height to agree with it where they overlap, and the gaps of the union are filled."""
@@ -439,6 +473,7 @@ def merged_heightmap(tris, boxes, W, H, step):
         both = ~np.isnan(hm) & ~np.isnan(h)
         dz = float(np.median(hm[both] - h[both])) if both.any() else 0.0
         log(f"merge: export {i + 1} height offset {dz:+.2f} m over {int(both.sum())} shared cells")
+        hm = _feather(hm, h + dz, both, step)
         hm = np.where(np.isnan(hm), h + dz, hm)
     return fill_holes(hm), np.isnan(hm)
 

@@ -51,7 +51,11 @@ var _pool: Decal = null           # the one blood pool under the body
 
 
 static func create(rng: RandomNumberGenerator) -> Pedestrian:
-	var p := Pedestrian.new()
+	return _build(Pedestrian.new(), rng)
+
+
+## Body, model, collision and outfit for a new person (or a Police, which extends this).
+static func _build(p: Pedestrian, rng: RandomNumberGenerator) -> Pedestrian:
 	p._rng.seed = rng.randi()
 	p.name = "Pedestrian"
 	p.collision_layer = LAYER
@@ -324,10 +328,22 @@ func hit_by_vehicle(v: Node3D, vel: Vector3) -> void:
 		# a nudge: step out of the way
 		_flee_from(v.global_position)
 		return
+	var was_alive := health > 0.0
 	health -= (spd - 3.0) * 20.0
+	if v is Vehicle and (v as Vehicle).driver is Player:
+		_report_crime(was_alive)
 	Blood.run_over(get_parent(), global_position, vel)
 	var side_kick := vel.cross(Vector3.UP).normalized() * (1.0 if randf() < 0.5 else -1.0)
 	_go_limp(vel * 0.75 + Vector3.UP * minf(spd * 0.35, 5.0), (vel.normalized() + side_kick * 0.3) * spd * 6.0)
+
+
+## The player hurt (or killed) us: tell the police (Wanted).
+func _report_crime(was_alive: bool) -> void:
+	var cop := is_in_group("police")
+	if was_alive and health <= 0.0:
+		Wanted.report("kill_cop" if cop else "kill", global_position)
+	elif was_alive:
+		Wanted.report("assault_cop" if cop else "assault", global_position)
 
 
 ## Called by the player's punches and kicks (Player._melee_strike).
@@ -341,7 +357,10 @@ func take_hit(damage: float, by: Node3D, kind: String) -> void:
 		if is_down() and ragdoll:
 			ragdoll.push((global_position - from).normalized() * 40.0)
 		return
+	var was_alive := health > 0.0
 	health -= damage
+	if by is Player:
+		_report_crime(was_alive)
 	var away := global_position - from
 	away.y = 0.0
 	away = away.normalized()
