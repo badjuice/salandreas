@@ -188,6 +188,10 @@ var _ragdoll: Ragdoll
 var gun: Gunplay
 var _reload_held := false
 var _in_aim := false                # the "aim" animation state is on
+var _strafe: StrafeWarp
+var _strafe_reverse := false
+const STRAFE_MAX := 1.35            # rad: furthest the legs turn from the facing (~77°)
+const STRAFE_BACK := 1.95           # rad: beyond this off the facing, walk backwards
 var _swap_held := true               # Shift edge for the shoulder swap
 var _aim_now := false               # aiming this physics frame (the trigger works)
 
@@ -1140,8 +1144,12 @@ func _gun_throw_anim() -> void:
 func _gun_reload_anim(duration: float) -> void:
 	if _anim_tree == null:
 		return
-	_anim_tree.set("parameters/aim/reload_clip/speed/scale", 1.6667 / maxf(0.3, duration))
-	_anim_tree.set("parameters/aim/reload/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+	_reload_clip("aim" if _in_aim else "move", duration)
+
+
+func _reload_clip(st: String, duration: float) -> void:
+	_anim_tree.set("parameters/%s/reload_clip/speed/scale" % st, 1.6667 / maxf(0.3, duration))
+	_anim_tree.set("parameters/%s/reload/request" % st, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 
 # -------------------------------------------------------------------- melee --
@@ -1283,6 +1291,10 @@ func _setup_kick() -> void:
 	_legs = LegPose.new()
 	_legs.name = "LegPose"
 	skel.add_child(_legs)
+	_strafe = StrafeWarp.new()
+	_strafe.name = "StrafeWarp"
+	skel.add_child(_strafe)
+	skel.move_child(_strafe, 0)          # before the leg and arm modifiers
 
 
 # ----------------------------------------------------------------- vehicles --
@@ -1963,7 +1975,7 @@ func _setup_animation() -> void:
 		var a := AnimationNodeAnimation.new()
 		a.animation = p[0]
 		bs.add_blend_point(a, p[1], -1, StringName(p[0]))
-	sm.add_node("move", _scaled(bs), Vector2(300, 100))
+	sm.add_node("move", _move_tree(bs, ap), Vector2(300, 100))
 	var cb := AnimationNodeBlendSpace1D.new()
 	cb.sync = true
 	cb.min_space = 0.0
@@ -2058,7 +2070,7 @@ func _fight_tree(ap: AnimationPlayer) -> AnimationNodeBlendTree:
 	legs.max_space = fight_speed
 	legs.add_blend_point(_anim_node("Idle"), 0.0, -1, &"Idle")
 	legs.add_blend_point(_anim_node("Walk"), fight_speed, -1, &"Walk")
-	bt.add_node("legs", legs, Vector2(0, 0))
+	bt.add_node("legs", _scaled(legs), Vector2(0, 0))      # time scale -1: walking backwards
 	bt.add_node("guard", _anim_node("Punch_Enter"), Vector2(0, 200))
 	var blend := _upper_body_blend(ap.get_animation("Punch_Enter"))
 	bt.add_node("blend", blend, Vector2(200, 100))
@@ -2069,6 +2081,36 @@ func _fight_tree(ap: AnimationPlayer) -> AnimationNodeBlendTree:
 
 
 ## A Blend2 that takes only the upper body (spine up, arms, hands) from its second input.
+## Walk/jog/sprint, with the reload clip fired over the upper body (reloading on the run).
+func _move_tree(bs: AnimationNodeBlendSpace1D, ap: AnimationPlayer) -> AnimationNodeBlendTree:
+	var bt := AnimationNodeBlendTree.new()
+	bt.add_node("anim", bs, Vector2(0, 0))
+	bt.add_node("speed", AnimationNodeTimeScale.new(), Vector2(200, 0))
+	bt.connect_node("speed", 0, "anim")
+	var rl := AnimationNodeOneShot.new()
+	rl.fadein_time = 0.12
+	rl.fadeout_time = 0.2
+	_upper_body_filter(rl, ap.get_animation("Pistol_Reload"))
+	bt.add_node("reload", rl, Vector2(400, 0))
+	bt.add_node("reload_clip", _scaled(_anim_node("Pistol_Reload")), Vector2(200, 200))
+	bt.connect_node("reload", 0, "speed")
+	bt.connect_node("reload", 1, "reload_clip")
+	bt.connect_node("output", 0, "reload")
+	return bt
+
+
+## Limit a node to the upper body's bones (spine up, arms, hands).
+static func _upper_body_filter(node: AnimationNode, anim: Animation) -> void:
+	node.filter_enabled = true
+	for i in anim.get_track_count():
+		var path := anim.track_get_path(i)
+		var bone := String(path.get_concatenated_subnames())
+		for key in ["spine", "neck", "head", "shoulder", "arm", "hand", "f_", "thumb"]:
+			if key in bone:
+				node.set_filter_path(path, true)
+				break
+
+
 func _upper_body_blend(anim: Animation) -> AnimationNodeBlend2:
 	var blend := AnimationNodeBlend2.new()
 	blend.filter_enabled = true
@@ -2092,7 +2134,7 @@ func _aim_tree() -> AnimationNodeBlendTree:
 	legs.max_space = fight_speed
 	legs.add_blend_point(_anim_node("Idle"), 0.0, -1, &"Idle")
 	legs.add_blend_point(_anim_node("Walk"), fight_speed, -1, &"Walk")
-	bt.add_node("legs", legs, Vector2(0, 0))
+	bt.add_node("legs", _scaled(legs), Vector2(0, 0))      # time scale -1: walking backwards
 	var upper := AnimationNodeBlendSpace1D.new()
 	upper.min_space = -1.0
 	upper.max_space = 1.0
@@ -2160,6 +2202,29 @@ static func _ease_curve() -> Curve:
 	return _ease
 
 
+## Strafing in the gun and fighting stances: turn the legs towards the way the player moves
+## (StrafeWarp) and play the walk backwards when going back.
+func _update_strafe(delta: float, hs: float) -> void:
+	if _strafe == null:
+		return
+	var target := 0.0
+	var reverse := false
+	var on := (_in_aim or locked_on) and hs > 0.3 and state == State.GROUND
+	if on:
+		var local := model.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
+		var ang := atan2(-local.x, -local.z)       # 0 ahead, + to the left
+		reverse = absf(ang) > STRAFE_BACK
+		target = wrapf(ang - PI, -PI, PI) if reverse else ang
+		target = clampf(target, -STRAFE_MAX, STRAFE_MAX)
+	if reverse != _strafe_reverse:
+		_strafe_reverse = reverse
+		var sc := -1.0 if reverse else 1.0
+		_anim_tree.set("parameters/aim/legs/speed/scale", sc)
+		_anim_tree.set("parameters/fight/legs/speed/scale", sc)
+	_strafe.yaw = lerp_angle(_strafe.yaw, target, 1.0 - exp(-12.0 * delta))
+	_strafe.amount = move_toward(_strafe.amount, 1.0 if on else 0.0, delta * 5.0)
+
+
 func _travel(s: String) -> void:
 	if _playback:
 		_playback.travel(s)
@@ -2177,17 +2242,27 @@ func _update_animation(delta: float) -> void:
 	_anim_tree.set("parameters/crouch/blend_position", minf(hs, crouch_speed))
 	_anim_tree.set("parameters/swim/blend_position", minf(velocity.length(), swim_speed))
 	_anim_tree.set("parameters/fight/blend/blend_amount", 1.0)
-	_anim_tree.set("parameters/fight/legs/blend_position", minf(hs, fight_speed))
-	_anim_tree.set("parameters/aim/legs/blend_position", minf(hs, fight_speed))
+	_anim_tree.set("parameters/fight/legs/anim/blend_position", minf(hs, fight_speed))
+	_anim_tree.set("parameters/aim/legs/anim/blend_position", minf(hs, fight_speed))
+	_update_strafe(delta, hs)
 	_anim_tree.set("parameters/aim/blend/blend_amount", 1.0)
-	# the reload clip follows the gun's own timer: cut short when the reload is over (or was
-	# cancelled), restarted for the time left if aiming starts in the middle of one
-	if _in_aim and gun:
-		var active: bool = _anim_tree.get("parameters/aim/reload/active")
-		if gun.reloading <= 0.0 and active:
-			_anim_tree.set("parameters/aim/reload/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)
-		elif gun.reloading > 0.25 and not active:
-			_gun_reload_anim(gun.reloading)
+	# the reload clip follows the gun's own timer, in whichever state shows it (aiming, or on
+	# the move): cut short when the reload is over (or was cancelled), restarted for the time
+	# left when that state comes in during one, dropped by the state that isn't showing
+	if gun:
+		var current_state := _playback.get_current_node() if _playback else &""
+		for st: String in ["aim", "move"]:
+			var showing := _in_aim if st == "aim" else (not _in_aim and current_state == &"move")
+			var path := "parameters/%s/reload/" % st
+			var active: bool = _anim_tree.get(path + "active")
+			if not showing or not gun.is_armed() or gun.is_throwing():
+				if active and not showing:
+					_anim_tree.set(path + "request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+				continue
+			if gun.reloading <= 0.0 and active:
+				_anim_tree.set(path + "request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)
+			elif gun.reloading > 0.25 and not active:
+				_reload_clip(st, gun.reloading)
 	if _in_aim and gun:
 		# the arm follows the crosshair up and down (the clips span straight down to straight up)
 		var d := gun.aim_point - (global_position + Vector3.UP * 1.45)

@@ -13,6 +13,21 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.16.5] - 2026-12-08
+
+### Added
+- Strafing: aiming a gun or in the fighting stance, the legs now turn towards the way you
+  walk while the chest, arms and head stay on target (the animation library has no strafe
+  clips, so the hips are turned and the spine turned back, `strafe_warp.gd`). Walking
+  backwards plays the walk in reverse.
+- Reloading on the move: the reload plays over the upper body while walking, jogging or
+  sprinting, not only while aiming, and follows the reload's own timer the same way.
+
+### Fixed
+- People's animations snapped instead of blending: every change of clip jumped to a random
+  point (meant only to keep crowds out of step), which also started one-off clips such as
+  getting up halfway through. Now only the first looping clip starts at a random point.
+
 ## [0.16.4] - 2026-12-08
 
 ### Changed

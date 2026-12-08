@@ -295,9 +295,12 @@ func _play(clip: String, speed := 1.0) -> void:
 	if anim == null or not anim.has_animation(clip):
 		return
 	if _clip != clip:
-		anim.play(clip, 0.3)
-		# start the loops at random points so a crowd doesn't move in step
-		anim.seek(_rng.randf() * anim.current_animation_length, false)
+		var first := _clip == ""
+		anim.play(clip, 0.0 if first else 0.25)
+		# start a loop at a random point the first time, so a crowd doesn't move in step
+		# (later changes cross-fade from where the last clip was; seeking would cut that)
+		if first and anim.get_animation(clip).loop_mode != Animation.LOOP_NONE:
+			anim.seek(_rng.randf() * anim.current_animation_length, false)
 		_clip = clip
 	anim.speed_scale = speed
 

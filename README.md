@@ -320,6 +320,9 @@ best graphics settings for a machine and to see what costs what:
   files.
 - `weapon_model.gd`: low-poly guns, throwables, heart, body armour, cash and the dashed neon
   ring, merged into one mesh per material. The HUD icons are original SVGs in `assets/ui/`.
+- `strafe_warp.gd`: strafing without strafe clips: in the gun and fighting stances the hips
+  and legs turn towards the way the player walks and the spine turns back, so the upper body
+  stays on target; walking backwards plays the walk in reverse.
 - `pickup.gd` / `pickup_spawns.gd`: Vice City pickups, the item spinning inside neon rings that
   always face the camera (`shaders/pickup_glow.gdshader`: tinted inside, bright enough to
   bloom), coloured by kind: two rings coming and going in turn round weapons, health and

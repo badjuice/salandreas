@@ -301,7 +301,10 @@ func _reload_run_aim(st: PlayerStats) -> void:
 	player.lock_input = false
 	player.sprint_input = true
 	player.move_input = Vector2(0, 1)
-	await _frames(int(float(WeaponCatalog.get_spec("pistol").reload) * 60.0) + 20)
+	await _frames(20)
+	var tree0: AnimationTree = player.find_child("AnimationTree", true, false)
+	_check(bool(tree0.get("parameters/move/reload/active")), "the reload shows on the run too")
+	await _frames(int(float(WeaponCatalog.get_spec("pistol").reload) * 60.0))
 	player.sprint_input = false
 	player.move_input = Vector2.ZERO
 	_check(st.clip() > 0 and player.gun.reloading <= 0.0, "the reload finished while running (clip %d)" % st.clip())
