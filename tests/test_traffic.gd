@@ -168,7 +168,7 @@ func _run() -> void:
 		if ped.is_down():
 			break
 	_check(ped.is_down(), "a car at speed knocks a pedestrian down")
-	_check(ped.health < 40.0, "the pedestrian is hurt (%.0f)" % ped.health)
+	_check(ped.health < Pedestrian.MAX_HEALTH, "the pedestrian is hurt (%.0f)" % ped.health)
 	ram.throttle = 0.0
 	ram.set_driver(null)
 	ram.queue_free()

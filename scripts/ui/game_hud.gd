@@ -11,9 +11,9 @@ extends Control
 ## Bars flash white when hit; health blinks under 25 %.
 
 const DESIGN_HEIGHT := 1080.0
-const WIDTH := 300.0
-const ICON := 76.0
-const ICON_RADIUS := 14.0
+const WIDTH := 330.0
+const ICON := 104.0
+const ICON_RADIUS := 18.0
 const BAR_W := 172.0
 const BAR_X := WIDTH - BAR_W
 const BAR_H := 6.0

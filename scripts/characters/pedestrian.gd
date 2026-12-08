@@ -17,7 +17,11 @@ const GRAVITY := 22.0
 enum Mode { WALK, STAND, TALK, SIT, FLEE, RAGDOLL, DEAD, DRIVE }
 
 var mode := Mode.WALK
-var health := 40.0
+var health := MAX_HEALTH
+const MAX_HEALTH := 100.0
+## A body stays this long (s), or until the player is BODY_FAR away, then goes with its blood.
+const BODY_LIFE := 120.0
+const BODY_FAR := 100.0
 var graph: RoadGraph
 var road := -1
 var s := 0.0
@@ -41,7 +45,9 @@ var _rng := RandomNumberGenerator.new()
 var _burn := 0.0                         # on fire: seconds left
 var _burn_fx: CPUParticles3D
 var _dead_t := 0.0
+var _body_t := 0.0                # time lying dead
 var _cash_dropped := false
+var _pool: Decal = null           # the one blood pool under the body
 
 
 static func create(rng: RandomNumberGenerator) -> Pedestrian:
@@ -75,9 +81,50 @@ static func create(rng: RandomNumberGenerator) -> Pedestrian:
 	return p
 
 
-## What they carry: mostly $20-120, now and then a fat wallet ($150-400).
+## What they carry: mostly $20-120, sometimes $150-400, rarely a fat roll of $500-1500.
 func cash_on_body() -> int:
-	return _rng.randi_range(150, 400) if _rng.randf() < 0.12 else _rng.randi_range(20, 120)
+	var r := _rng.randf()
+	if r < 0.04:
+		return _rng.randi_range(500, 1500)
+	if r < 0.2:
+		return _rng.randi_range(150, 400)
+	return _rng.randi_range(20, 120)
+
+
+## The cash falls out in a few bundles round the body: the bigger the sum, the more of them.
+func drop_cash_bundles(total: int) -> void:
+	var n := 1
+	if total > 400:
+		n = _rng.randi_range(3, 4)
+	elif total > 120:
+		n = _rng.randi_range(2, 3)
+	elif total > 60 and _rng.randf() < 0.4:
+		n = 2
+	var left := total
+	var a0 := _rng.randf() * TAU
+	for i in n:
+		var part := left if i == n - 1 else maxi(5, roundi(float(total) / n * _rng.randf_range(0.7, 1.3)))
+		part = mini(part, left - (n - 1 - i) * 5)
+		left -= part
+		var off := Vector3.ZERO if n == 1 else Vector3(cos(a0 + TAU * i / n), 0, sin(a0 + TAU * i / n)) * _rng.randf_range(0.7, 1.1)
+		Pickup.drop_cash(get_parent(), global_position + off, part)
+
+
+## The dead are cleared away after BODY_LIFE seconds, or once the player is far off (and
+## not looking, as far as that goes: BODY_FAR is beyond the people's draw distance).
+func _body_gone_check() -> void:
+	var far := false
+	if Vehicle.focus and is_instance_valid(Vehicle.focus):
+		far = global_position.distance_to(Vehicle.focus.global_position) > BODY_FAR
+	if _body_t > BODY_LIFE or (far and _body_t > 5.0):
+		remove_body()
+
+
+## Takes the body and its blood pool away.
+func remove_body() -> void:
+	if is_instance_valid(_pool):
+		_pool.queue_free()
+	queue_free()
 
 
 func _ready() -> void:
@@ -143,7 +190,10 @@ func _physics_process(delta: float) -> void:
 		_dead_t += delta
 		if _dead_t > 1.2:
 			_cash_dropped = true
-			Pickup.drop_cash(get_parent(), global_position, cash_on_body())
+			drop_cash_bundles(cash_on_body())
+	if mode == Mode.DEAD:
+		_body_t += delta
+		_body_gone_check()
 	if _stun > 0.0 and mode not in [Mode.RAGDOLL, Mode.DEAD, Mode.DRIVE]:
 		_stun -= delta           # staggering from a punch: rooted to the spot
 		return
@@ -271,7 +321,7 @@ func hit_by_vehicle(v: Node3D, vel: Vector3) -> void:
 		# a nudge: step out of the way
 		_flee_from(v.global_position)
 		return
-	health -= (spd - 3.0) * 9.0
+	health -= (spd - 3.0) * 20.0
 	Blood.run_over(get_parent(), global_position, vel)
 	var side_kick := vel.cross(Vector3.UP).normalized() * (1.0 if randf() < 0.5 else -1.0)
 	_go_limp(vel * 0.75 + Vector3.UP * minf(spd * 0.35, 5.0), (vel.normalized() + side_kick * 0.3) * spd * 6.0)
@@ -360,7 +410,7 @@ func _burning(delta: float) -> void:
 	if _burn <= 0.0:
 		return
 	_burn -= delta
-	health -= 9.0 * delta
+	health -= 20.0 * delta
 	if _burn_fx:
 		_burn_fx.global_position = (ragdoll.hips() if is_down() and ragdoll else global_position + Vector3.UP)
 	if health <= 0.0 and not is_down():
@@ -410,11 +460,12 @@ func _ragdoll_update(delta: float) -> void:
 			PhysicsRayQueryParameters3D.create(hips + Vector3.UP * 0.5, hips + Vector3.DOWN * 3.0, 1))
 		global_position = Vector3(hips.x, (r.position as Vector3).y if not r.is_empty() else hips.y - 0.2, hips.z)
 		if health <= 0.0:
-			mode = Mode.DEAD
-			# a pool spreads under the body once it has come to rest
-			get_tree().create_timer(1.5).timeout.connect(func() -> void:
-				if is_instance_valid(self) and ragdoll:
-					Blood.pool(get_parent(), ragdoll.hips()))
+			if mode != Mode.DEAD:
+				mode = Mode.DEAD
+				# one pool spreads under the body once it has come to rest, then stops
+				get_tree().create_timer(1.5).timeout.connect(func() -> void:
+					if is_instance_valid(self) and ragdoll and _pool == null:
+						_pool = Blood.pool(get_parent(), ragdoll.hips()))
 			return
 		if ragdoll.settled() and ragdoll.time() > 1.5:
 			var head: Vector3 = ragdoll.bodies[3].global_position if ragdoll.bodies.size() > 3 else hips

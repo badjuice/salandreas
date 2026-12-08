@@ -13,6 +13,25 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.16.3] - 2026-12-08
+
+### Changed
+- Pickup rings stand round the item and always face you (Vice City), instead of lying on the
+  ground: two rings that come and go in turn (outer, both, inner, none) round weapons, health
+  and armour, one steady ring round cash. They are tinted inside and glow (bloom).
+- People are tougher: 100 health instead of 40 (about four pistol shots to the body). Being
+  run over and burning hurt them more, so those still kill as before.
+- Money falls out of the dead in up to four bundles round the body, more for bigger sums.
+  Most people carry $20–120, some $150–400, and a rare few $500–1500.
+- The weapon stats card only shows while the weapon wheel is open, for the slot you point at.
+- Bigger weapon icon on the HUD.
+
+### Fixed
+- A dead body kept making blood pools, a new one every frame. Now there is one, it grows once
+  and stays.
+- Bodies piled up: the dead are cleared away after two minutes, or once you are 100 m off,
+  together with their blood pool.
+
 ## [0.16.2] - 2026-12-08
 
 ### Added

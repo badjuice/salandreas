@@ -37,7 +37,16 @@ func _run() -> void:
 	await _frames(40)
 	_check(GameHud.ammo_text(st) == "30 / 90", "HUD clip / reserve (%s)" % GameHud.ammo_text(st))
 	_check(WeaponStats.rows_for("assault_rifle").size() >= 6, "weapon stats rows")
+	var card: WeaponStats = main.find_children("*", "WeaponStats", true, false)[0]
+	await _frames(30)
+	_check(not card.visible, "no stats card with the wheel closed")
+	var wheel: WeaponWheel = main.find_children("*", "WeaponWheel", true, false)[0]
+	wheel.open_wheel()
+	for i in 40:
+		await process_frame
+	_check(card.visible, "the stats card shows with the weapon wheel open")
 	await _shot("01_weapon_stats")
+	wheel.close_wheel(false)
 
 	# people walk facing the way they go
 	var ped: Pedestrian = null
@@ -74,7 +83,11 @@ func _run() -> void:
 		await _frames(20)
 		player.attack_input = false
 		player.lock_input = false
-		await _frames(60)
+		await _frames(10)
+		_check(ped.health < Pedestrian.MAX_HEALTH, "the burst hurt them (%.0f)" % ped.health)
+		if not ped.is_down():
+			ped.take_hit(500.0, player, "bullet")
+		await _frames(50)
 		_look(ped.global_position + Vector3(2.2, 2.4, 2.2), ped.global_position)
 		await _frames(3)
 		await _shot("04_blood")
@@ -83,6 +96,20 @@ func _run() -> void:
 		await _frames(3)
 		await _shot("05_blood_pool")
 		cam.current = false
+		var pools := 0
+		for d in main.find_children("*", "Decal", true, false):
+			if (d as Decal).size.x > 1.2 and (d as Node3D).global_position.distance_to(ped.global_position) < 2.5:
+				pools += 1
+		_check(pools == 1, "one blood pool under the body (%d)" % pools)
+		var bundles := 0
+		for p: Pickup in main.get_tree().get_nodes_in_group("pickups"):
+			if p.kind == "cash" and p.global_position.distance_to(ped.global_position) < 3.0:
+				bundles += 1
+		_check(bundles >= 1, "the body dropped cash (%d bundles)" % bundles)
+		var pool_node: Decal = ped._pool
+		ped._body_t = Pedestrian.BODY_LIFE + 1.0
+		await _frames(5)
+		_check(not is_instance_valid(ped) and not is_instance_valid(pool_node), "the body and its pool go after a while")
 	else:
 		_check(false, "found a walking pedestrian")
 

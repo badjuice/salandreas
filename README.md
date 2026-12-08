@@ -27,7 +27,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Mouse wheel (aiming the sniper) | Zoom in / out (no scope) |
 | R | Reload (an empty clip reloads by itself) |
 | Mouse wheel | Next / previous weapon carried |
-| Middle mouse (hold) | Weapon wheel: time slows, point at a slot, let go to take it |
+| Middle mouse (hold) | Weapon wheel: time slows, point at a slot (its stats show bottom right), let go to take it |
 | Left mouse (fists, no stance) | Light punches: jab, cross, jab... in the direction you face |
 | Left mouse (in stance) | Punch. Three in a row: jab, cross, then a hook that knocks people down; pause and it starts over at the jab |
 | F (in stance) | Kick |
@@ -320,9 +320,10 @@ best graphics settings for a machine and to see what costs what:
   files.
 - `weapon_model.gd`: low-poly guns, throwables, heart, body armour, cash and the dashed neon
   ring, merged into one mesh per material. The HUD icons are original SVGs in `assets/ui/`.
-- `pickup.gd` / `pickup_spawns.gd`: Vice City pickups, the item spinning over a soft neon glow
-  on the ground (`shaders/pickup_glow.gdshader`), coloured by kind: two rings that blink
-  on-off-on under weapons, health and armour, one steady ring under cash. A pistol, a heart, armour, bottles and stones
+- `pickup.gd` / `pickup_spawns.gd`: Vice City pickups, the item spinning inside neon rings that
+  always face the camera (`shaders/pickup_glow.gdshader`: tinted inside, bright enough to
+  bloom), coloured by kind: two rings coming and going in turn round weapons, health and
+  armour, one steady ring round cash. A pistol, a heart, armour, bottles and stones
   a short walk from the start, 40 more on town sidewalks (55 m apart) and 8 in the barren
   lands, worked out at bake time (`PickupSpawns` in the world scene, 53 in all). They come
   back after 45 s; health and armour stay put when you're full. Dropped cash goes after 60 s.
@@ -343,7 +344,7 @@ godot --headless --script res://tests/test_traffic.gd     # traffic drives the r
 godot --headless --script res://tests/test_weapons.gd     # clips, semi/auto fire, reloads, wheel, aiming, kills + cash, pickups, grenade, Molotov fire, stone, bottle, WASTED
 godot --headless --script res://tests/test_world15.gd     # islets/bridges, teleport pads (F, prompt, clear landing), aquarium lid, radar, glass, car park
 godot --script res://tests/capture_v16d.gd -- /some/dir   # shooting range (pads, every pickup, poppers, crates), pickup glow blink
-godot --script res://tests/capture_v16c.gd -- /some/dir   # weapon stats card, peds facing forwards, tracers, blood, hospital bill, WASTED body
+godot --script res://tests/capture_v16c.gd -- /some/dir   # stats card with the wheel, peds facing forwards, tracers, blood, one pool + body clean-up, cash, hospital bill, WASTED body
 godot --script res://tests/capture_v16b.gd -- /some/dir   # SA HUD, both shoulders, sniper zoom, speedometer; checks Tab only toggles the dev menu
 godot --script res://tests/capture_v16.gd -- /some/dir    # pickups + neon rings, aiming, each weapon in hand, weapon wheel, muzzle flash, grenade, Molotov fire, grass patches
 godot --script res://tests/capture_v15b.gd -- /some/dir   # wall close-up, calçada patterns, red Dynamo, ocean fish, museum map model

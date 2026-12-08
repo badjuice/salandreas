@@ -1,20 +1,22 @@
 class_name Pickup
 extends Area3D
 ## GTA pickups: a weapon (with its ammo), a heart (health), body armour or a wad of cash,
-## turning slowly and bobbing above a neon glow on the ground (Vice City), coloured by kind:
-## two rings blinking on-off-on under weapons, health and armour, one steady ring under cash.
+## turning slowly and bobbing inside neon rings that always face the camera (Vice City),
+## coloured by kind: two rings coming and going in turn round weapons, health and armour, one
+## steady ring round cash.
 ## Walk through one to take it. Health and armour are
 ## left alone when already full (as in GTA). Weapons, health and armour come back after
 ## `respawn` seconds; dropped cash is one-off and disappears after a minute.
 
 const SPIN := 1.6
 const BOB := 0.06
-const HEIGHT := 0.75
+const HEIGHT := 1.0
 const FAR := 90.0               # further from the player than this: not animated
-const GLOW_SIZE := 2.3          # metres across the ground glow
+const RING_SIZE := 1.5          # metres across the ring billboards
 const GLOW_SHADER := preload("res://shaders/pickup_glow.gdshader")
-## The rings' blink (Vice City): on, then a quick off-on-off, repeating every BLINK seconds.
-const BLINK := 1.1
+## The rings' blink (Vice City): each is on for 60 % of every BLINK seconds, the inner one
+## half a beat behind the outer, so they come and go in turn.
+const BLINK := 1.0
 
 var kind := "pistol"            # a weapon id, "health", "armor" or "cash"
 var amount := 0                 # rounds, health, armour or escudos (0: the default)
@@ -71,24 +73,25 @@ func _ready() -> void:
 	if WeaponCatalog.is_gun(kind):
 		mi.rotation = Vector3(0, PI * 0.5, 0)
 	holder.add_child(mi)
-	# the glow on the ground (Vice City): two neon rings that blink on-off-on, or one steady
-	# ring under cash
-	var glow := MeshInstance3D.new()
-	glow.name = "Glow"
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE * GLOW_SIZE
-	q.orientation = PlaneMesh.FACE_Y
-	glow.mesh = q
-	var m := ShaderMaterial.new()
-	m.shader = GLOW_SHADER
-	m.set_shader_parameter("color", _ring_colour())
-	m.set_shader_parameter("rings", 1.0 if kind == "cash" else 2.0)
-	m.set_shader_parameter("strength", 0.55 if kind == "cash" else 1.0)
-	glow.material_override = m
-	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	glow.position.y = 0.04
-	add_child(glow)
-	_rings.append(glow)
+	# the neon rings round the item, always facing the camera (Vice City): two that come and
+	# go in turn under weapons, health and armour, one steady ring round cash
+	var n_rings := 1 if kind == "cash" else 2
+	for i in n_rings:
+		var ring := MeshInstance3D.new()
+		ring.name = "Ring%d" % i
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE * RING_SIZE
+		ring.mesh = q
+		var m := ShaderMaterial.new()
+		m.shader = GLOW_SHADER
+		m.set_shader_parameter("color", _ring_colour())
+		m.set_shader_parameter("radius", 0.86 if i == 0 else 0.66)
+		m.set_shader_parameter("strength", 0.6 if kind == "cash" else 1.0)
+		ring.material_override = m
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.position.y = HEIGHT
+		add_child(ring)
+		_rings.append(ring)
 	body_entered.connect(_on_body)
 	_settle.call_deferred()
 
@@ -132,13 +135,14 @@ func _process(delta: float) -> void:
 	_model.rotation.y = _t * SPIN
 	_model.position.y = HEIGHT + sin(_t * 2.2) * BOB
 	if kind != "cash":
-		_rings[0].visible = glow_on(_t)
+		for i in _rings.size():
+			_rings[i].visible = ring_on(i, _t)
 
 
-## Blink pattern of the rings at time t: on for most of the beat, then off, on, off quickly.
-static func glow_on(t: float) -> bool:
-	var k := fmod(t, BLINK) / BLINK
-	return k < 0.64 or (k >= 0.76 and k < 0.88)
+## Whether ring i (0 outer, 1 inner) shows at time t: outer alone, both, inner alone, none.
+static func ring_on(i: int, t: float) -> bool:
+	var k := fposmod(t / BLINK - i * 0.3, 1.0)
+	return k < 0.6
 
 
 func _on_body(body: Node3D) -> void:

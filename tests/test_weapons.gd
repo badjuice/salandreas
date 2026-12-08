@@ -249,7 +249,7 @@ func _run() -> void:
 			fires += 1
 	_check(not is_instance_valid(mol) and fires >= 1, "a molotov breaks and starts a fire (%d)" % fires)
 	await _frames(240)
-	_check(burner.health < 40.0, "someone caught in the fire burns (%.0f)" % burner.health)
+	_check(burner.health < Pedestrian.MAX_HEALTH, "someone caught in the fire burns (%.0f)" % burner.health)
 	await _frames(240)
 	var dead_cash := 0
 	for p in get_nodes_in_group("pickups"):

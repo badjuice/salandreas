@@ -78,24 +78,21 @@ func _run() -> void:
 	var gp: Pickup = here.get("smg")
 	var cash := Pickup.drop_cash(main, gp.global_position + Vector3(-3.0, 0.5, 0), 250)
 	await _frames(10)
-	var on_seen := false
-	var off_seen := false
+	var seen := {}
 	for i in 140:
 		await _frames(1)
-		var g := gp.get_node("Glow") as MeshInstance3D
-		if g.visible:
-			on_seen = true
-		else:
-			off_seen = true
-	_check(on_seen and off_seen, "weapon pickup rings blink (on %s, off %s)" % [on_seen, off_seen])
-	_check(Pickup.glow_on(0.1) and not Pickup.glow_on(Pickup.BLINK * 0.7) and Pickup.glow_on(Pickup.BLINK * 0.8)
-		and not Pickup.glow_on(Pickup.BLINK * 0.95), "blink pattern is on-off-on-off")
+		var key := "%s%s" % [int((gp.get_node("Ring0") as Node3D).visible), int((gp.get_node("Ring1") as Node3D).visible)]
+		seen[key] = true
+	_check(seen.size() >= 3, "the two rings come and go in turn (states seen %s)" % str(seen.keys()))
+	_check(cash.get_node_or_null("Ring1") == null and (cash.get_node("Ring0") as Node3D).visible, "cash: one steady ring")
+	_check(Pickup.ring_on(0, 0.1) and not Pickup.ring_on(1, 0.1) and Pickup.ring_on(1, 0.5) and not Pickup.ring_on(0, 0.7),
+		"rings take turns")
 	var from := gp.global_position + Vector3(2.6, 2.2, 2.6)
 	_look(from, gp.global_position.lerp(cash.global_position, 0.4) + Vector3.UP * 0.3)
 	cam.fov = 60.0
 	for want in [true, false]:
 		var guard := 0
-		while Pickup.glow_on(gp._t) != want and guard < 200:
+		while Pickup.ring_on(0, gp._t) != want and guard < 200:
 			await process_frame
 			guard += 1
 		await _shot("03_glow_%s" % ("on" if want else "off"))

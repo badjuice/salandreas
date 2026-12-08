@@ -1,12 +1,12 @@
 class_name WeaponStats
 extends Control
-## The equipped weapon's numbers in the bottom-right corner (GTA V's weapon wheel card, kept
-## on screen): the name, then one stat per line, with a bar where comparing guns helps (scaled
+## A weapon's numbers in the bottom-right corner while the weapon wheel is open, for the slot
+## pointed at (GTA V's weapon wheel card): the name, then one stat per line, with a bar where comparing guns helps (scaled
 ## against the best gun in the catalog):
 ##   guns:      damage, fire rate (rounds/min, semi or auto), accuracy, range, magazine,
 ##              max carried, reload time
 ##   thrown:    damage, blast radius / fire time, fuse, max carried
-## Hidden with fists. While it shows, the street / area names (LocationHud) move up above it.
+## Hidden with fists and when the wheel is closed. While it shows, the street / area names (LocationHud) move up above it.
 
 const DESIGN_HEIGHT := 1080.0
 const W := 300.0
@@ -89,8 +89,9 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	scale = Vector2.ONE * clampf(get_viewport_rect().size.y / DESIGN_HEIGHT, 0.6, 2.0)
-	var id := player.stats.weapon
-	var want := 1.0 if WeaponCatalog.is_held(id) and not player.in_vehicle() and not player.stats.is_dead() else 0.0
+	# only while choosing on the weapon wheel, for the slot pointed at
+	var id := WeaponWheel.highlighted if WeaponWheel.open else _for
+	var want := 1.0 if WeaponWheel.open and WeaponCatalog.is_held(id) else 0.0
 	_alpha = move_toward(_alpha, want, delta * 4.0)
 	modulate.a = _alpha
 	visible = _alpha > 0.0

@@ -11,6 +11,7 @@ const INNER := 105.0
 const PICK := 28.0               # mouse travel before a slot is picked
 
 static var open := false
+static var highlighted := ""      # the slot pointed at while open (the stats card shows it)
 
 var player: Player
 var selected := ""
@@ -91,6 +92,7 @@ func point(rel: Vector2) -> void:
 
 
 func _process(delta: float) -> void:
+	highlighted = selected if open else ""
 	if open and player.state not in [Player.State.GROUND, Player.State.AIR]:
 		close_wheel(false)
 	var rd := delta / maxf(0.05, Engine.time_scale)

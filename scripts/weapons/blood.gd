@@ -48,7 +48,7 @@ static func spray(parent: Node, pos: Vector3, dir: Vector3, n := 14, speed := 2.
 
 
 ## A splat on the ground below pos (nothing if there's no ground within 3 m).
-static func splat(parent: Node, pos: Vector3, size := 0.7) -> Decal:
+static func splat(parent: Node, pos: Vector3, size := 0.7, fades := true) -> Decal:
 	if parent == null or not parent.is_inside_tree():
 		return null
 	var space := (parent as Node3D).get_world_3d().direct_space_state if parent is Node3D else null
@@ -69,17 +69,19 @@ static func splat(parent: Node, pos: Vector3, size := 0.7) -> Decal:
 	var up := n if n.length() > 0.5 else Vector3.UP
 	var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
 	d.global_transform = Transform3D(Basis(side, up, side.cross(up)).rotated(up, _rng.randf() * TAU), r.position)
-	_keep(d)
+	_keep(d, fades)
 	return d
 
 
 ## A pool spreading under a body over a few seconds.
-static func pool(parent: Node, pos: Vector3) -> void:
-	var d := splat(parent, pos, 0.3)
+## Grows once and stays (the body owns it and removes it with itself).
+static func pool(parent: Node, pos: Vector3) -> Decal:
+	var d := splat(parent, pos, 0.3, false)
 	if d == null:
-		return
+		return null
 	var tw := d.create_tween()
 	tw.tween_property(d, "size", Vector3(1.7, 0.5, 1.7), 6.0).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	return d
 
 
 ## A red mist puff right on the wound: a few soft blobs that swell and fade.
@@ -144,13 +146,15 @@ static func run_over(parent: Node, pos: Vector3, vel: Vector3) -> void:
 		splat(parent, pos + dir * (i * 0.9 + _rng.randf_range(0.0, 0.6)), _rng.randf_range(0.6, 1.1))
 
 
-static func _keep(d: Decal) -> void:
+static func _keep(d: Decal, fades := true) -> void:
 	_decals = _decals.filter(func(x: Variant) -> bool: return is_instance_valid(x))
 	_decals.append(d)
 	while _decals.size() > MAX_DECALS:
 		var old: Variant = _decals.pop_front()
 		if is_instance_valid(old):
 			(old as Node).queue_free()
+	if not fades:
+		return
 	var tw := d.create_tween()
 	tw.tween_interval(LIFE)
 	tw.tween_property(d, "modulate:a", 0.0, 4.0)
