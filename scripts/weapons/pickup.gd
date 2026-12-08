@@ -16,7 +16,8 @@ const RING_SIZE := 1.5          # metres across the ring billboards
 const GLOW_SHADER := preload("res://shaders/pickup_glow.gdshader")
 ## The rings' blink (Vice City): each is on for 60 % of every BLINK seconds, the inner one
 ## half a beat behind the outer, so they come and go in turn.
-const BLINK := 1.0
+const BLINK := 1.9
+const BLINK_FADE := 0.1          # share of the beat a fade takes
 
 var kind := "pistol"            # a weapon id, "health", "armor" or "cash"
 var amount := 0                 # rounds, health, armour or escudos (0: the default)
@@ -136,13 +137,24 @@ func _process(delta: float) -> void:
 	_model.position.y = HEIGHT + sin(_t * 2.2) * BOB
 	if kind != "cash":
 		for i in _rings.size():
-			_rings[i].visible = ring_on(i, _t)
+			var lv := ring_level(i, _t)
+			_rings[i].visible = lv > 0.01
+			(_rings[i].material_override as ShaderMaterial).set_shader_parameter("strength", lv)
 
 
 ## Whether ring i (0 outer, 1 inner) shows at time t: outer alone, both, inner alone, none.
 static func ring_on(i: int, t: float) -> bool:
+	return ring_level(i, t) > 0.5
+
+
+## Brightness of ring i at time t (0..1): on for 60 % of the beat, with a short soft fade in
+## and out (BLINK_FADE of the beat each way).
+static func ring_level(i: int, t: float) -> float:
 	var k := fposmod(t / BLINK - i * 0.3, 1.0)
-	return k < 0.6
+	if k > 0.8:
+		k -= 1.0                       # just before the beat: fading in
+	var h := BLINK_FADE * 0.5
+	return minf(smoothstep(-h, h, k), 1.0 - smoothstep(0.6 - h, 0.6 + h, k))
 
 
 func _on_body(body: Node3D) -> void:

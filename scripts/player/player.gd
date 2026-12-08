@@ -28,10 +28,10 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export var jog_speed := 7.0
 @export var sprint_speed := 11.5
 @export var crouch_speed := 2.4
-@export var ground_accel := 40.0
-@export var ground_decel := 30.0
+@export var ground_accel := 62.0
+@export var ground_decel := 52.0
 @export var air_accel := 6.0
-@export var turn_speed := 14.0
+@export var turn_speed := 20.0
 
 @export_group("Jump")
 @export var jump_height := 1.2
@@ -1108,7 +1108,7 @@ func _gun_stance(delta: float, jump_pressed: bool) -> bool:
 	velocity.y = -1.0
 	move_and_slide()
 	var cam_fwd := -camera_rig.yaw_basis().z if camera_rig else _facing()
-	_face_towards(cam_fwd, delta * 1.6)
+	_face_towards(cam_fwd, delta * 2.4)
 	_aim_now = true
 	return true
 
@@ -1122,6 +1122,9 @@ func _leave_aim() -> void:
 		camera_rig.aiming = false
 	if _in_aim:
 		_in_aim = false
+		if _anim_tree:            # a reload clip left half-played would resume on the next aim
+			_anim_tree.set("parameters/aim/reload/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+			_anim_tree.set("parameters/aim/throw/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
 		if state == State.GROUND:
 			_travel("crouch" if crouching else "move")
 
@@ -2001,23 +2004,29 @@ func _setup_animation() -> void:
 	for from in ["move", "land", "air", "crouch"]:
 		_connect(sm, from, "jump_start", 0.1)
 	for from in ["move", "land", "crouch"]:
-		_connect(sm, from, "air", 0.25)
+		_connect(sm, from, "air", 0.18)
 	_connect(sm, "jump_start", "air", 0.2, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO,
 		AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END)
 	for from in ["air", "jump_start"]:
 		_connect(sm, from, "land", 0.1)
-		_connect(sm, from, "move", 0.28)
-	var land_exit := _connect(sm, "land", "move", 0.35, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
+		_connect(sm, from, "move", 0.2)
+	var land_exit := _connect(sm, "land", "move", 0.22, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
 	land_exit.advance_expression = "land_can_exit"
 	# the new states connect to everything; longer blends between the calm ones (no snapping),
 	# short ones into the quick moves (a punch has to start now)
 	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder", "hit", "fight", "jab", "cross",
 		"hook", "drive", "sit_in", "sit_out", "interact", "aim"]
 	var quick := ["jab", "cross", "hook", "roll", "hit", "jump_start"]
+	var snappy := ["aim", "fight", "move", "crouch"]      # on-foot modes the player flips between
 	for a in all:
 		for b in all:
 			if a != b and not sm.has_transition(a, b):
-				_connect(sm, a, b, 0.12 if b in quick else 0.3)
+				var x := 0.22
+				if b in quick:
+					x = 0.08
+				elif a in snappy and b in snappy:
+					x = 0.14
+				_connect(sm, a, b, x)
 
 	_anim_tree = AnimationTree.new()
 	_anim_tree.name = "AnimationTree"
@@ -2133,10 +2142,22 @@ func _connect(sm: AnimationNodeStateMachine, from: String, to: String, xfade: fl
 		switch := AnimationNodeStateMachineTransition.SWITCH_MODE_IMMEDIATE) -> AnimationNodeStateMachineTransition:
 	var t := AnimationNodeStateMachineTransition.new()
 	t.xfade_time = xfade
+	t.xfade_curve = _ease_curve()
 	t.advance_mode = advance
 	t.switch_mode = switch
 	sm.add_transition(from, to, t)
 	return t
+
+
+## Ease-in-out for the cross-fades: they start and finish gently instead of a linear blend.
+static var _ease: Curve
+static func _ease_curve() -> Curve:
+	if _ease == null:
+		_ease = Curve.new()
+		_ease.add_point(Vector2(0, 0), 0.0, 0.0)
+		_ease.add_point(Vector2(0.5, 0.5), 1.6, 1.6)
+		_ease.add_point(Vector2(1, 1), 0.0, 0.0)
+	return _ease
 
 
 func _travel(s: String) -> void:
@@ -2159,6 +2180,14 @@ func _update_animation(delta: float) -> void:
 	_anim_tree.set("parameters/fight/legs/blend_position", minf(hs, fight_speed))
 	_anim_tree.set("parameters/aim/legs/blend_position", minf(hs, fight_speed))
 	_anim_tree.set("parameters/aim/blend/blend_amount", 1.0)
+	# the reload clip follows the gun's own timer: cut short when the reload is over (or was
+	# cancelled), restarted for the time left if aiming starts in the middle of one
+	if _in_aim and gun:
+		var active: bool = _anim_tree.get("parameters/aim/reload/active")
+		if gun.reloading <= 0.0 and active:
+			_anim_tree.set("parameters/aim/reload/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)
+		elif gun.reloading > 0.25 and not active:
+			_gun_reload_anim(gun.reloading)
 	if _in_aim and gun:
 		# the arm follows the crosshair up and down (the clips span straight down to straight up)
 		var d := gun.aim_point - (global_position + Vector3.UP * 1.45)

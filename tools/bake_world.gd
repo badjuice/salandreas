@@ -62,6 +62,8 @@ func _init() -> void:
 	dev.add_child(PalmIsletBuilder.build(map, mats))
 	# minimap / big map icons for the three islets
 	for isl in map.islands:
+		if isl.kind == "palm":          # the sandbank is a secret: no blip
+			continue
 		var mk := Marker3D.new()
 		mk.name = "Blip_" + isl.kind
 		var c: Vector2 = isl.center

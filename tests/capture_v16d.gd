@@ -85,7 +85,9 @@ func _run() -> void:
 		seen[key] = true
 	_check(seen.size() >= 3, "the two rings come and go in turn (states seen %s)" % str(seen.keys()))
 	_check(cash.get_node_or_null("Ring1") == null and (cash.get_node("Ring0") as Node3D).visible, "cash: one steady ring")
-	_check(Pickup.ring_on(0, 0.1) and not Pickup.ring_on(1, 0.1) and Pickup.ring_on(1, 0.5) and not Pickup.ring_on(0, 0.7),
+	var bt := Pickup.BLINK
+	_check(Pickup.ring_on(0, bt * 0.1) and not Pickup.ring_on(1, bt * 0.1) and Pickup.ring_on(1, bt * 0.5)
+		and not Pickup.ring_on(0, bt * 0.7) and Pickup.ring_level(0, bt * 0.6) > 0.2 and Pickup.ring_level(0, bt * 0.6) < 0.8,
 		"rings take turns")
 	var from := gp.global_position + Vector3(2.6, 2.2, 2.6)
 	_look(from, gp.global_position.lerp(cash.global_position, 0.4) + Vector3.UP * 0.3)

@@ -28,7 +28,12 @@ const GRIPS := {
 	"ventania_450": [Vector3(-0.34, 1.2, -0.54), Vector3(0.34, 1.2, -0.54)],
 }
 const ROLL_DECEL := 0.9        # m/s², tyres and bearings
-const ENGINE_BRAKE := 1.6      # m/s², off the throttle in gear
+const ENGINE_BRAKE := 2.4      # m/s², off the throttle in gear
+## Response on top of the spec numbers (snappier pick-up and braking; top speeds unchanged).
+const ENGINE_GAIN := 1.25
+const BRAKE_GAIN := 1.3
+const STEER_IN := 4.6          # rad/s the wheels turn towards the input
+const STEER_BACK := 7.0        # rad/s they straighten when it's let go (or reversed)
 const HOLD_SPEED := 1.2
 const HOLD_GRIP := 0.38        # holds on slopes up to ~20°
 
@@ -260,7 +265,9 @@ func _physics_process(dt: float) -> void:
 	var running := engine_running()
 	var thr := throttle if running else 0.0
 	var steer_max := deg_to_rad(float(spec.steer)) * (1.0 - 0.6 * clampf(absf(spd) / top, 0.0, 1.0))
-	_steer = move_toward(_steer, -steer_input * steer_max, dt * 2.8)
+	var want_steer := -steer_input * steer_max
+	var back := absf(want_steer) < absf(_steer) or want_steer * _steer < 0.0
+	_steer = move_toward(_steer, want_steer, dt * (STEER_BACK if back else STEER_IN))
 	braking = (thr > 0.1 and spd < -0.8) or (thr < -0.1 and spd > 0.8)
 	reversing = thr < -0.1 and spd <= 0.8
 	var hb := handbrake
@@ -328,15 +335,15 @@ func _physics_process(dt: float) -> void:
 		if w.driven and absf(thr) > 0.05 and not braking:
 			if thr > 0.0:
 				var x := clampf(spd / top, 0.0, 1.0)
-				lon += thr * float(spec.engine) / driven * clampf(1.0 - x * x * x, 0.0, 1.0)
+				lon += thr * float(spec.engine) * ENGINE_GAIN / driven * clampf(1.0 - x * x * x, 0.0, 1.0)
 			else:
 				var rev := top * 0.3
 				var x := clampf(-spd / rev, 0.0, 1.0)
-				lon += thr * float(spec.engine) * 0.6 / driven * clampf(1.0 - x * x, 0.0, 1.0)
+				lon += thr * float(spec.engine) * ENGINE_GAIN * 0.6 / driven * clampf(1.0 - x * x, 0.0, 1.0)
 		var stop_f := -vl * m_w / dt
 		var coasting := absf(thr) < 0.05
 		if braking:
-			var bf: float = float(spec.brake) / n * absf(thr)
+			var bf: float = float(spec.brake) * BRAKE_GAIN / n * absf(thr)
 			lon += clampf(stop_f, -bf, bf)
 		elif rear_hb:
 			lon += stop_f              # rear wheels locked: as hard as the tyres allow

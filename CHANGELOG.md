@@ -13,6 +13,29 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.16.4] - 2026-12-08
+
+### Changed
+- Ilhéu da Palmeira has no map marker any more (it's meant to be found).
+- Controls on foot are snappier: quicker to get going (62 m/s² instead of 40), to stop (52
+  instead of 30) and to turn (the body turns about 40 % faster, and faster still while aiming).
+- Vehicles respond quicker: more pull from the engine and the brakes (top speeds unchanged),
+  more engine braking off the throttle, and the steering turns in faster and straightens
+  quicker when you let go.
+
+### Fixed
+- After running through a reload and aiming again, the reload animation picked up where it had
+  stopped, so the gun fired while it still looked like it was reloading. The animation now
+  follows the reload itself: it stops when the reload is done and restarts for the time left if
+  you aim halfway through one.
+
+### Polish ✨
+- Pickup rings blink more slowly (a 1.9 s beat) and fade in and out softly instead of
+  switching on and off.
+- Animation transitions ease in and out instead of a straight blend, and are shorter: 0.14 s
+  between walking, aiming, the fighting stance and crouching, 0.08 s into punches, rolls and
+  jumps, 0.2 s landing back into a run.
+
 ## [0.16.3] - 2026-12-08
 
 ### Changed

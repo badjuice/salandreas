@@ -277,8 +277,46 @@ func _run() -> void:
 	_check(bad == 0, "no pickup inside a building (%d)" % bad)
 	_check(kinds.size() >= 11, "every kind of pickup is placed (%d kinds)" % kinds.size())
 	_check(spots.get_child_count() >= 40, "pickups scattered all over (%d)" % spots.get_child_count())
+	await _reload_run_aim(st)
 	print("weapons: %d failures" % failures)
 	quit(1 if failures else 0)
+
+
+## Empty the clip while aiming (the reload starts), run until it's done, aim again: the
+## reload clip must not be playing any more and the gun fires.
+func _reload_run_aim(st: PlayerStats) -> void:
+	player.teleport(player.global_position + Vector3(0, 0.5, 0), 0.0)
+	st.give_weapon("pistol", 60)
+	st.set_weapon("pistol")
+	await _frames(20)
+	player.lock_input = true
+	await _frames(20)
+	while st.clip() > 0:
+		player.attack_input = true
+		await _frames(2)
+		player.attack_input = false
+		await _frames(14)
+	await _frames(4)
+	_check(player.gun.reloading > 0.0, "an empty clip starts a reload")
+	player.lock_input = false
+	player.sprint_input = true
+	player.move_input = Vector2(0, 1)
+	await _frames(int(float(WeaponCatalog.get_spec("pistol").reload) * 60.0) + 20)
+	player.sprint_input = false
+	player.move_input = Vector2.ZERO
+	_check(st.clip() > 0 and player.gun.reloading <= 0.0, "the reload finished while running (clip %d)" % st.clip())
+	player.lock_input = true
+	await _frames(20)
+	var tree: AnimationTree = player.find_child("AnimationTree", true, false)
+	var active: bool = tree.get("parameters/aim/reload/active")
+	_check(not active, "aiming again after the reload: no reload clip playing")
+	var shots0 := player.gun.shots
+	player.attack_input = true
+	await _frames(3)
+	player.attack_input = false
+	await _frames(5)
+	_check(player.gun.shots > shots0, "and the gun fires")
+	player.lock_input = false
 
 
 func _frames(n: int) -> void:
