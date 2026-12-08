@@ -27,6 +27,10 @@ const BEACH_TYPES := ["rock", "succulent"]
 const TREE_SPECIES := ["acacia", "acacia", "prosopis", "tamarisk"]
 
 
+## Trees and palms keep this far (m) off the edge of the carriageway.
+const ROAD_KEEP_OUT := 0.8
+
+
 static func build(map: MapData, mats: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Vegetation"
@@ -53,6 +57,8 @@ static func _palms(map: MapData, mats: Dictionary) -> Node3D:
 	for k in map.palms.size():
 		var p: Vector3 = map.palms[k]
 		if map.near_bridge(Vector2(p.x, p.z), 2.5):
+			continue
+		if map.road_clearance(Vector2(p.x, p.z), false) < ROAD_KEEP_OUT:
 			continue
 		p.y = map.height_at(p.x, p.z) - 0.15
 		var v := rng.randi() % meshes.size()
@@ -163,12 +169,18 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	var walls := _stadium_walls(map)
+	var skipped_on_road := 0
 	for t in map.trees:
 		var p0: Vector3 = t.pos
 		# not inside the stadium, and the crown clear of its wall
 		if _near_walls(walls, Vector2(p0.x, p0.z), float(t.crown) * 0.6 + 0.5, true):
 			continue
 		if not map.area_at(Vector2(p0.x, p0.z), ["parking"]).is_empty():
+			continue
+		# OSM trees that ended up on a carriageway (roads moved or made up): leave them out;
+		# street trees on the sidewalk stay
+		if map.road_clearance(Vector2(p0.x, p0.z), false) < ROAD_KEEP_OUT:
+			skipped_on_road += 1
 			continue
 		var species: String = TREE_SPECIES[absi(hash(Vector2i(roundi(p0.x * 10), roundi(p0.z * 10)))) % TREE_SPECIES.size()]
 		var tint := absi(hash(roundi(p0.x * 7 + p0.z * 13))) % 3
@@ -194,6 +206,7 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 		node.add_child(_multimesh("Trees_%s_%d_%d" % [gk[0].replace("|", "_").replace(".", "_"), gk[1].x, gk[1].y],
 			meshes[gk[0]], groups[gk], 700.0, true))
 	node.add_child(body)
+	print("[bake] trees: %d left out on roads" % skipped_on_road)
 	return node
 
 

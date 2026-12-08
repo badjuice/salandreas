@@ -50,7 +50,7 @@ func _ready() -> void:
 	var cs := CollisionShape3D.new()
 	if kind == "rock":
 		var b := BoxShape3D.new()
-		b.size = Vector3(0.075, 0.065, 0.08)
+		b.size = WeaponModel.ROCK_SIZE * 0.92
 		cs.shape = b
 	else:
 		var sp := SphereShape3D.new()

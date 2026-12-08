@@ -47,6 +47,8 @@ func heal(amount: float) -> void:
 func set_health(v: float) -> void:
 	var was := health
 	health = clampf(v, 0.0, MAX_HEALTH)
+	if health < 1.0:
+		health = 0.0          # GTA: under 1 HP is dead (an empty-looking bar never leaves you alive)
 	if health != was:
 		health_changed.emit(health, health - was)
 		if health <= 0.0 and was > 0.0:
@@ -92,7 +94,8 @@ func give_weapon(id: String, rounds: int) -> void:
 		return
 	if not arsenal.has(id):
 		arsenal[id] = {"clip": 0, "ammo": 0}
-	arsenal[id].ammo = mini(int(arsenal[id].ammo) + rounds, 9999)
+	var cap := int(WeaponCatalog.get_spec(id).get("max", 9999))
+	arsenal[id].ammo = mini(int(arsenal[id].ammo) + rounds, cap)
 	if int(arsenal[id].clip) == 0:
 		_fill_clip(id)
 	ammo_changed.emit(id)
@@ -171,7 +174,14 @@ func is_dead() -> bool:
 
 
 ## Back to life after WASTED (GTA: hospital bill).
-func revive(bill := 100) -> void:
+## The hospital bill: $100, but never more than half of what you have (GTA takes some, not all).
+static func hospital_bill(cash: int) -> int:
+	return mini(100, maxi(0, cash) / 2)
+
+
+func revive(bill := -1) -> void:
+	if bill < 0:
+		bill = hospital_bill(money)
 	set_health(MAX_HEALTH)
 	set_money(money - bill)
 	set_wanted(0)

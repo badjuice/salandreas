@@ -73,6 +73,10 @@ func _ready() -> void:
 	cross.name = "Crosshair"
 	cross.setup(player)
 	$HUD.add_child(cross)
+	var wstats := WeaponStats.new()
+	wstats.name = "WeaponStats"
+	wstats.setup(player, $HUD.get_node_or_null("Location") as Control)
+	$HUD.add_child(wstats)
 	var wheel := WeaponWheel.new()
 	wheel.name = "WeaponWheel"
 	wheel.setup(player)
@@ -118,7 +122,7 @@ func _spawn_pickups() -> void:
 	holder.name = "Pickups"
 	add_child(holder)
 	for mk: Marker3D in root.get_children():
-		var p := Pickup.make(String(mk.get_meta("kind", "pistol")))
+		var p := Pickup.make(String(mk.get_meta("kind", "pistol")), 0, float(mk.get_meta("respawn", 45.0)))
 		p.position = mk.global_position
 		holder.add_child(p)
 

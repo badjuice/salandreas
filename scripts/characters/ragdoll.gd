@@ -7,7 +7,8 @@ extends RefCounted
 ## owner reads settled() and hips() to know when and where to get up, then stop().
 
 const LAYER := 1 << 4                 # physics layer 5: ragdoll bodies
-const MASK := 1 | 4 | 8               # world, vehicles, props
+const MASK := 1 | 4 | 8 | LAYER       # world, vehicles, props, and other ragdoll bodies (own
+                                      # limbs too: they don't pass through each other)
 
 ## bone, capsule radius, child bone (sets the length) or a fixed length, joint
 const BONES := [
@@ -15,15 +16,23 @@ const BONES := [
 	["DEF-spine.001", 0.13, "DEF-spine.003", "cone"],
 	["DEF-spine.003", 0.14, "DEF-neck", "cone"],
 	["DEF-head", 0.11, 0.24, "cone"],
-	["DEF-upper_arm.L", 0.055, "DEF-forearm.L", "cone"],
-	["DEF-forearm.L", 0.05, "DEF-hand.L", "hinge"],
-	["DEF-upper_arm.R", 0.055, "DEF-forearm.R", "cone"],
-	["DEF-forearm.R", 0.05, "DEF-hand.R", "hinge"],
-	["DEF-thigh.L", 0.08, "DEF-shin.L", "cone"],
-	["DEF-shin.L", 0.065, "DEF-foot.L", "hinge"],
-	["DEF-thigh.R", 0.08, "DEF-shin.R", "cone"],
-	["DEF-shin.R", 0.065, "DEF-foot.R", "hinge"],
+	["DEF-upper_arm.L", 0.065, "DEF-forearm.L", "cone"],
+	["DEF-forearm.L", 0.058, "DEF-hand.L", "hinge"],
+	["DEF-upper_arm.R", 0.065, "DEF-forearm.R", "cone"],
+	["DEF-forearm.R", 0.058, "DEF-hand.R", "hinge"],
+	["DEF-thigh.L", 0.092, "DEF-shin.L", "cone"],
+	["DEF-shin.L", 0.075, "DEF-foot.L", "hinge"],
+	["DEF-thigh.R", 0.092, "DEF-shin.R", "cone"],
+	["DEF-shin.R", 0.075, "DEF-foot.R", "hinge"],
+	# hands and feet (after the others: bodies[0..3] are hips, spine, chest, head)
+	["DEF-hand.L", 0.045, 0.16, "cone"],
+	["DEF-hand.R", 0.045, 0.16, "cone"],
+	["DEF-foot.L", 0.05, "DEF-toe.L", "hinge"],
+	["DEF-foot.R", 0.05, "DEF-toe.R", "hinge"],
 ]
+## Bodies that overlap in the rest pose without a joint between them: no collision.
+const NO_COLLIDE := [["DEF-thigh.L", "DEF-thigh.R"], ["DEF-upper_arm.L", "DEF-spine.001"],
+	["DEF-upper_arm.R", "DEF-spine.001"], ["DEF-head", "DEF-spine.003"]]
 
 var skeleton: Skeleton3D
 var sim: PhysicalBoneSimulator3D
@@ -61,7 +70,7 @@ func _build() -> void:
 		pb.bone_name = spec[0]
 		pb.collision_layer = LAYER
 		pb.collision_mask = MASK
-		pb.mass = 8.0 if bodies.is_empty() else (5.0 if "spine" in spec[0] else 2.5)
+		pb.mass = 8.0 if bodies.is_empty() else (5.0 if "spine" in spec[0] else (1.0 if ("hand" in spec[0] or "foot" in spec[0]) else 2.5))
 		pb.friction = 0.8
 		pb.linear_damp = 0.15
 		pb.angular_damp = 1.2
@@ -80,14 +89,31 @@ func _build() -> void:
 			"hinge":
 				pb.joint_type = PhysicalBone3D.JOINT_TYPE_HINGE
 				pb.set("joint_constraints/angular_limit_enabled", true)
-				pb.set("joint_constraints/angular_limit_upper", 0.0)
-				pb.set("joint_constraints/angular_limit_lower", -140.0)
+				var foot := "foot" in String(spec[0])
+				pb.set("joint_constraints/angular_limit_upper", 30.0 if foot else 0.0)
+				pb.set("joint_constraints/angular_limit_lower", -40.0 if foot else -140.0)
 			_:
 				pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
 				pb.set("joint_constraints/swing_span", 50.0)
 				pb.set("joint_constraints/twist_span", 30.0)
 		sim.add_child(pb)
 		bodies.append(pb)
+	# each body ignores the one it hangs from (they overlap at the joint) and the NO_COLLIDE
+	# pairs; everything else collides, so limbs don't pass through the body or each other
+	var by_bone := {}
+	for b in bodies:
+		by_bone[skeleton.find_bone(b.bone_name)] = b
+	for b in bodies:
+		var p := skeleton.get_bone_parent(skeleton.find_bone(b.bone_name))
+		while p >= 0 and not by_bone.has(p):
+			p = skeleton.get_bone_parent(p)
+		if p >= 0:
+			b.add_collision_exception_with(by_bone[p])
+	for pair: Array in NO_COLLIDE:
+		var a := skeleton.find_bone(pair[0])
+		var c := skeleton.find_bone(pair[1])
+		if by_bone.has(a) and by_bone.has(c):
+			(by_bone[a] as PhysicalBone3D).add_collision_exception_with(by_bone[c])
 	sim.active = false
 	sim.influence = 0.0
 

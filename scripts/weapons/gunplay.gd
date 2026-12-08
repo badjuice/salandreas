@@ -116,7 +116,7 @@ func tick(delta: float, trigger: bool, pressed: bool, reload_pressed: bool) -> v
 	# spread: steady and aimed is tight; walking, hip fire and the last shots open it up
 	var base: float = s.spread
 	var moving := player.horizontal_speed() > 0.5
-	var want := base * (2.5 if not aiming else 1.0) * (2.0 if moving else 1.0) + _recoil * base
+	var want := base * (1.8 if not aiming else 1.0) * (1.3 if moving else 1.0) + _recoil * base * 0.6
 	spread_now = lerpf(spread_now, want, 1.0 - exp(-10.0 * delta))
 	_update_aim_point()
 	var want_fire := pressed or (trigger and bool(s.auto))
@@ -223,7 +223,7 @@ func _fire(s: Dictionary) -> void:
 		if not near.is_empty() and (near.position as Vector3).distance_to(end) > 0.08:
 			hit = near
 			end = near.position
-		_tracer(muzzle, end, i == 0 or _rng.randf() < 0.3)
+		_tracer(muzzle, end, i == 0 or _rng.randf() < 0.6)
 		if not hit.is_empty():
 			_impact(hit, (end - chest).normalized(), s)
 	_recoil = minf(_recoil + 0.35, 1.5)
@@ -291,6 +291,7 @@ func _impact(hit: Dictionary, dir: Vector3, s: Dictionary) -> void:
 	var n: Vector3 = hit.normal
 	if person:
 		_puff(pos, n, Color(0.55, 0.02, 0.02), 10, 1.6)
+		Blood.gunshot(_fx_root(), pos, dir)
 	elif c is Vehicle:
 		_puff(pos, n, Color(1.0, 0.8, 0.35), 8, 4.0, true)
 		_hole(c as Node3D, pos, n)
@@ -415,26 +416,46 @@ func _muzzle_flash() -> void:
 		_flash.scale = Vector3.ONE * _rng.randf_range(0.8, 1.25) * float(big.get(_gun_id, 1.0))
 
 
+## A bright streak from the muzzle to the hit: a hot core and a wider soft glow, shooting
+## towards the target over a couple of frames and fading, glowing through the dust haze.
 func _tracer(from: Vector3, to: Vector3, show: bool) -> void:
 	if not show or from.distance_to(to) < 1.0:
 		return
-	var mi := MeshInstance3D.new()
-	var box := BoxMesh.new()
 	var len := from.distance_to(to)
-	box.size = Vector3(0.012, 0.012, len)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.albedo_color = Color(1.0, 0.85, 0.5, 0.55)
-	box.material = m
-	mi.mesh = box
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_fx_root().add_child(mi)
-	mi.global_transform = Transform3D(Basis.looking_at(to - from), (from + to) * 0.5)
-	var tw := mi.create_tween()
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.07)
-	tw.tween_callback(mi.queue_free)
+	var root := Node3D.new()
+	_fx_root().add_child(root)
+	root.global_transform = Transform3D(Basis.looking_at(to - from), from)
+	var mats := []
+	for layer: Array in [[0.022, Color(1.0, 0.92, 0.6, 1.0)], [0.07, Color(1.0, 0.7, 0.3, 0.35)]]:
+		var mi := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(layer[0], layer[0], 1.0)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.disable_fog = true
+		m.albedo_color = layer[1]
+		box.material = m
+		mi.mesh = box
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+		mats.append(m)
+	# a streak about 8 m long (or the whole way, if shorter) running from the gun to the hit
+	var streak := minf(8.0, len)
+	var travel := clampf(len / 300.0, 0.05, 0.16)
+	var set_at := func(k: float) -> void:
+		var head := lerpf(streak, len, k)
+		for c: MeshInstance3D in root.get_children():
+			c.scale = Vector3(1, 1, streak)
+			c.position = Vector3(0, 0, -(head - streak * 0.5))
+	set_at.call(0.0)
+	var tw := root.create_tween()
+	tw.tween_method(set_at, 0.0, 1.0, travel)
+	tw.parallel()
+	for m: StandardMaterial3D in mats:
+		tw.parallel().tween_property(m, "albedo_color:a", 0.0, travel + 0.14).set_delay(0.03)
+	tw.tween_callback(root.queue_free)
 
 
 func _puff(pos: Vector3, normal: Vector3, col: Color, n: int, speed: float, sparks := false) -> void:

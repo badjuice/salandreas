@@ -2,7 +2,7 @@ class_name GameHud
 extends Control
 ## GTA San Andreas-style HUD in the top-right corner, SA-sized (laid out for 1080p and scaled
 ## with the window height):
-##   weapon icon (left); under it the name (fists) or the ammo, "total-clip" as in SA
+##   weapon icon (left); under it the name (fists) or the ammo, clip / reserve
 ##   health (red) and armour (white-grey) bars, O2 (light blue) only in water / a sinking car
 ##   money in green Pricedown, Cape Verdean escudos written the local way: 00017438$00
 ##   (the cifrão is the decimal separator; cents are always 00), on odometer reels that roll to
@@ -56,16 +56,16 @@ static func escudos(amount: int) -> String:
 	return "%08d$00" % amount
 
 
-## Under the weapon icon: "Fists", or the ammo as total-clip (SA): 51-17.
-## (also used by the weapon wheel)
+## Under the weapon icon: "Fists", or the ammo as clip / reserve: 17 / 43 (rounds in the
+## magazine, then the spare rounds). (also used by the weapon wheel)
 static func ammo_text(st: PlayerStats) -> String:
 	if WeaponCatalog.is_thrown(st.weapon):
 		return "%d" % st.reserve()
 	if not WeaponCatalog.is_gun(st.weapon):
 		return WeaponCatalog.title(st.weapon)
 	if st.infinite_ammo:
-		return "%d" % st.clip()
-	return "%d-%d" % [st.reserve() + st.clip(), st.clip()]
+		return "%d / inf" % st.clip()
+	return "%d / %d" % [st.clip(), st.reserve()]
 
 
 func _ready() -> void:

@@ -30,6 +30,7 @@ func _init() -> void:
 	map.set_meta("vehicle_spawns", vspawns)
 	print("[bake] %d vehicle spawns" % vspawns.size())
 	var pspawns := PickupSpawns.compute(map, Vector3(sp0.x, sp0.y, sp0.z))
+	pspawns += RangeBuilder.pickup_spots(map)
 	print("[bake] %d pickups" % pspawns.size())
 	var root := Node3D.new()
 	root.name = "Espargos"
@@ -56,6 +57,7 @@ func _init() -> void:
 	dev.add_child(GymBuilder.build(map, mats))
 	dev.add_child(ZooBuilder.build(map, mats))
 	dev.add_child(MuseumBuilder.build(map, mats))
+	dev.add_child(RangeBuilder.build(map, mats))
 	dev.add_child(GymBuilder.town_pads(map, mats))
 	dev.add_child(PalmIsletBuilder.build(map, mats))
 	# minimap / big map icons for the three islets
@@ -100,6 +102,8 @@ func _init() -> void:
 		mk.name = "%s_%d" % [pk.kind, i]
 		mk.position = pk.pos
 		mk.set_meta("kind", pk.kind)
+		if pk.has("respawn"):
+			mk.set_meta("respawn", pk.respawn)
 		ps.add_child(mk)
 	root.add_child(ps)
 	# traffic and pedestrians: the road network, and spots where people stand, chat or sit

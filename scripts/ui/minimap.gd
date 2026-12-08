@@ -127,6 +127,8 @@ static func draw_icon(ci: CanvasItem, at: Vector2, kind: String, k: float) -> vo
 			fill = Color(0.10, 0.55, 0.50)
 		"museum":
 			fill = Color(0.50, 0.25, 0.65)
+		"range":
+			fill = Color(0.80, 0.16, 0.12)
 		_:
 			fill = Color(0.2, 0.55, 0.25)
 	ci.draw_circle(at, r + 1.5, Color(0, 0, 0, 0.8))
@@ -167,6 +169,10 @@ static func draw_icon(ci: CanvasItem, at: Vector2, kind: String, k: float) -> vo
 			for i in 3:
 				ci.draw_rect(Rect2(at + Vector2(-r * 0.46 + i * r * 0.36, -r * 0.24), Vector2(r * 0.18, r * 0.62)), w)
 			ci.draw_rect(Rect2(at + Vector2(-r * 0.6, r * 0.4), Vector2(r * 1.2, r * 0.16)), w)
+		"range":  # target
+			ci.draw_arc(at, r * 0.55, 0, TAU, 16, w, 1.4 * k, true)
+			ci.draw_arc(at, r * 0.28, 0, TAU, 12, w, 1.4 * k, true)
+			ci.draw_circle(at, r * 0.1, w)
 		_:  # stadium: ball
 			ci.draw_arc(at, r * 0.5, 0, TAU, 16, w, 1.6 * k, true)
 			ci.draw_line(at - Vector2(r * 0.5, 0), at + Vector2(r * 0.5, 0), w, 1.2 * k, true)

@@ -266,10 +266,14 @@ static func _tunnel(mb: MeshBuilder, mats: Dictionary, mat: Material, base: Vect
 	LandmarkBuilder._box(mb, mat, base + Vector3(0, h, 0), Vector3(3.1, 0.3, 4.0), Vector2.RIGHT, true)
 
 
+## Where the town's row of pads goes.
+const TOWN_DESTS := ["gym", "zoo", "museum", "range"]
+
+
 ## Teleport pads to the other islands and town, in a row near the way in.
 static func _pads(mb: MeshBuilder, parent: Node, mats: Dictionary, map: MapData, at: Vector3, here: String) -> void:
 	var k := 0
-	for dest in ["gym", "zoo", "museum", "town"]:
+	for dest in ["gym", "zoo", "museum", "range", "town"]:
 		if dest == here:
 			continue
 		var target := spawn_of(map, dest)
@@ -277,7 +281,7 @@ static func _pads(mb: MeshBuilder, parent: Node, mats: Dictionary, map: MapData,
 		k += 1
 
 
-## Where the town's pads go: a row of three beside the bridge approach, behind the ring road,
+## Where the town's pads go: a row of four beside the bridge approach, behind the ring road,
 ## on the flattest open ground (vegetation keeps clear of them too).
 static func town_pad_spots(map: MapData) -> Array:
 	if map.bridges.is_empty():
@@ -293,7 +297,7 @@ static func town_pad_spots(map: MapData) -> Array:
 		for back: float in [12.0, 14.0, 17.0, 20.0]:
 			var row := []
 			var cost := 0.0
-			for k in 3:
+			for k in TOWN_DESTS.size():
 				var q := base - d * back + side * sgn * (4.5 + k * 2.8)
 				var y := map.height_at(q.x, q.y)
 				row.append(Vector3(q.x, y, q.y))
@@ -306,7 +310,7 @@ static func town_pad_spots(map: MapData) -> Array:
 	return best
 
 
-## A row of pads in town beside the bridge approach, to the gym, zoo and museum.
+## A row of pads in town beside the bridge approach, to the gym, zoo, museum and range.
 static func town_pads(map: MapData, mats: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "TownPads"
@@ -315,7 +319,7 @@ static func town_pads(map: MapData, mats: Dictionary) -> Node3D:
 		return root
 	var mb := MeshBuilder.new()
 	var k := 0
-	for dest in ["gym", "zoo", "museum"]:
+	for dest in TOWN_DESTS:
 		var t := spawn_of(map, dest)
 		DevKit.pad(mb, root, mats, best[k], Vector3(t.x, t.y, t.z), t.w, dest)
 		k += 1

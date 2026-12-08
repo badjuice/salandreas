@@ -85,6 +85,18 @@ func _run() -> void:
 	_check(not dm.is_open(), "Tab closes the menu with a control focused")
 	await _frames(2)
 
+	# fists: LMB alone throws light punches (jab, cross), no lock-on needed
+	st.set_weapon("fists")
+	await _frames(10)
+	var seen := []
+	for i in 3:
+		player.attack_input = true
+		await _frames(2)
+		player.attack_input = false
+		seen.append(player.state == Player.State.PUNCH and not player.locked_on)
+		await _frames(40)
+	_check(seen == [true, true, true], "free light punches without lock-on " + str(seen))
+
 	# speedometer
 	var best: Vehicle = null
 	for v: Vehicle in main.get("vehicles").get_children():

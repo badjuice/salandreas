@@ -13,6 +13,54 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.16.2] - 2026-12-08
+
+### Added
+- Shooting range on its own islet, Ilhéu da Carreira de Tiro, reached by teleport pads from
+  town and the other islets (red pads, and a target blip on the maps). Eight lanes with paper
+  bullseyes at 10, 25, 50 and 75 m, steel poppers that fall when hit and stand back up, an
+  earth berm, a throwing pit with loose crates, and a pickup of every weapon plus health and
+  armour behind the firing line that comes back after 3 s. Also in the dev menu's teleports.
+- Blood: a red mist and droplets where a bullet hits someone, spatter on the ground, a big
+  spray when someone is run over, and a pool slowly spreading under the dead.
+- Weapon stats card at the bottom right while holding a weapon: damage, fire rate, accuracy
+  and range with bars, magazine size, most you can carry and reload time.
+- Fists: LMB throws light punches (jab, cross) freely, without the fighting stance or a
+  target. The hook that knocks people down still needs the stance.
+- Body parts collide with each other on ragdolls (the WASTED player and dead people), and the
+  hands and feet have their own bodies.
+
+### Changed
+- Pickups look like Vice City's: a soft neon glow lying on the ground, two rings that blink
+  on-off-on under weapons, health and armour, and a single steady ring under cash.
+- Ammo on the HUD is the clip and what is left in reserve ("17 / 51"), not the total.
+- Each weapon has a most-you-can-carry (pistol 255, SMG 500, assault rifle 360, LMG 600, sniper
+  50, 10 grenades, Molotovs or bottles, 12 stones).
+- Guns are more accurate, and walking while aiming costs much less accuracy (×1.3 instead of
+  ×1.8).
+- Bullet tracers are brighter and thicker (a white-hot core in a yellow glow) and show on more
+  shots.
+- Bailing out of a moving vehicle hurts much less (1 HP per m/s over 8 m/s, 25 at most), and
+  armour takes it first.
+- The hospital takes $100 for patching you up, never more than half your money.
+- People walk slower (about 1 m/s) and carry more money ($20–120, sometimes $150–400).
+- Calçada stones (the pickable rocks) are bigger, chipped and uneven, in white, grey or
+  blue-grey.
+- The Monstro quad's rider sits with the legs wide apart, outside the fenders.
+
+### Fixed
+- People walked backwards.
+- The player could stay alive at less than 1 HP: anything under 1 now counts as 0, WASTED,
+  then the nearest hospital.
+- Trees from the map data standing in the middle of roads (142 of them); trees and palms now
+  keep off the carriageway.
+- The WASTED body sank through the floor (thicker limbs, hands and feet with collision).
+
+### Polish ✨
+- Climbing up a ledge: both hands grip the top while the body pulls up, instead of arms flung
+  open.
+- Weapon pickup glow and tracers ignore fog, so they read from far away.
+
 ## [0.16.1] - 2026-12-08
 
 ### Added

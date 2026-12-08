@@ -114,7 +114,8 @@ func _run() -> void:
 	var hp := player.stats.health
 	await _press_use()
 	_check(player.state == Player.State.BAIL, "F at %.0f km/h: jumped out" % (car.speed() * 3.6))
-	_check(player.stats.health < hp - 10.0, "bailing hurts (%.0f -> %.0f)" % [hp, player.stats.health])
+	_check(player.stats.health < hp - 2.0 and player.stats.health > hp - player.bail_damage_max - 0.5,
+		"bailing hurts a little (%.0f -> %.0f)" % [hp, player.stats.health])
 	await _frames(20)
 	_check(car.speed() > 8.0 and car.driver == null, "the empty vehicle rolls on (%.1f m/s)" % car.speed())
 	for f in 300:

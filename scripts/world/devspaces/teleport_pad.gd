@@ -10,9 +10,10 @@ const COLORS := {
 	"gym": Color(1.0, 0.62, 0.18),
 	"zoo": Color(0.35, 0.92, 0.35),
 	"museum": Color(0.74, 0.45, 1.0),
+	"range": Color(1.0, 0.3, 0.25),
 	"town": Color(0.3, 0.72, 1.0),
 }
-const NAMES := {"gym": "GYM", "zoo": "ZOO", "museum": "MUSEUM", "town": "TOWN"}
+const NAMES := {"gym": "GYM", "zoo": "ZOO", "museum": "MUSEUM", "range": "SHOOTING RANGE", "town": "TOWN"}
 const BLOCK_MASK := 1 | 4 | 8 | 32     # world, vehicles, props, people
 
 @export var target := Vector3.ZERO

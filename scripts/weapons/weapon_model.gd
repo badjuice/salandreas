@@ -20,6 +20,12 @@ const PORT := {
 	"sniper": Vector3(0.02, 0.06, -0.02),
 }
 
+## Calçada stones: hand-cut cubes of white limestone, grey and blue-grey basalt, never quite
+## square: ROCK_VARIANTS shapes, each a chipped block of about 9-12 cm.
+const ROCK_VARIANTS := 6
+const ROCK_COLORS := [Color(0.88, 0.86, 0.8), Color(0.52, 0.52, 0.5), Color(0.36, 0.41, 0.48)]
+const ROCK_SIZE := Vector3(0.11, 0.095, 0.115)
+
 static var _cache := {}
 static var _mats := {}
 
@@ -95,6 +101,8 @@ static func mat(id: String) -> StandardMaterial3D:
 static func build(id: String) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = "Model"
+	if id == "rock":
+		id = "rock_%d" % (randi() % ROCK_VARIANTS)     # every stone its own shape and colour
 	if not _cache.has(id):
 		_cache[id] = _make(id)
 	mi.mesh = _cache[id]
@@ -102,6 +110,8 @@ static func build(id: String) -> MeshInstance3D:
 
 
 static func _make(id: String) -> ArrayMesh:
+	if id.begins_with("rock_"):
+		return _rock_mesh(int(id.trim_prefix("rock_")))
 	var parts: Array = []    # [material id, PrimitiveMesh, Transform3D]
 	match id:
 		"pistol":
@@ -256,6 +266,91 @@ static func _ring_mesh() -> ArrayMesh:
 				st.set_normal(Vector3.UP)
 				st.add_vertex(p[i])
 	return st.commit()
+
+
+## An irregular stone: a box whose corners are pulled in or out and chipped off (each corner
+## becomes a small triangle), flat shaded, in one of the three calçada colours.
+static func _rock_mesh(v: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9100 + v * 37
+	var h := ROCK_SIZE * 0.5 * Vector3(rng.randf_range(0.85, 1.15), rng.randf_range(0.8, 1.1), rng.randf_range(0.85, 1.15))
+	# the 8 corners, jittered
+	var c := []
+	for i in 8:
+		var sx := -1.0 if i & 1 == 0 else 1.0
+		var sy := -1.0 if i & 2 == 0 else 1.0
+		var sz := -1.0 if i & 4 == 0 else 1.0
+		c.append(Vector3(sx * h.x, sy * h.y, sz * h.z) * rng.randf_range(0.8, 1.08)
+			+ Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * 0.008)
+	# chip every corner: 3 points pulled back along its edges
+	var chip := []      # chip[i] = {axis: point}
+	for i in 8:
+		var pts := {}
+		for axis in 3:
+			var j: int = i ^ (1 << axis)
+			pts[axis] = (c[i] as Vector3).lerp(c[j], rng.randf_range(0.12, 0.3))
+		chip.append(pts)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var col: Color = ROCK_COLORS[v % ROCK_COLORS.size()]
+	col = col.lerp(Color(col.r * 0.9, col.g * 0.9, col.b * 0.92), rng.randf())
+	st.set_color(col)
+	var center := Vector3.ZERO
+	var tri := func(a: Vector3, b: Vector3, d: Vector3) -> void:
+		# wind outwards
+		var n := (b - a).cross(d - a)
+		if n.dot((a + b + d) / 3.0 - center) < 0.0:
+			var t := b
+			b = d
+			d = t
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(d)
+	# corner triangles
+	for i in 8:
+		tri.call(chip[i][0], chip[i][1], chip[i][2])
+	# faces: each of the 6 faces is an octagon of the chipped corners' points on that face
+	for axis in 3:
+		for sgn in [0, 1]:
+			var corners := []
+			for i in 8:
+				if ((i >> axis) & 1) == sgn:
+					corners.append(i)
+			# order the 4 corners round the face
+			var o1 := (axis + 1) % 3
+			var o2 := (axis + 2) % 3
+			var ring := []
+			for k in [[0, 0], [1, 0], [1, 1], [0, 1]]:
+				for i: int in corners:
+					if ((i >> o1) & 1) == k[0] and ((i >> o2) & 1) == k[1]:
+						ring.append(i)
+			var poly := []
+			for n in 4:
+				var i: int = ring[n]
+				var nxt: int = ring[(n + 1) % 4]
+				var prv: int = ring[(n + 3) % 4]
+				# from the edge towards the previous corner, then towards the next one
+				var ax_prev := _axis_between(i, prv)
+				var ax_next := _axis_between(i, nxt)
+				poly.append(chip[i][ax_prev])
+				poly.append(chip[i][ax_next])
+			var mid := Vector3.ZERO
+			for p: Vector3 in poly:
+				mid += p
+			mid /= poly.size()
+			for n in poly.size():
+				tri.call(mid, poly[n], poly[(n + 1) % poly.size()])
+	st.generate_normals()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.92
+	st.set_material(m)
+	return st.commit()
+
+
+static func _axis_between(a: int, b: int) -> int:
+	var d := a ^ b
+	return 0 if d == 1 else (1 if d == 2 else 2)
 
 
 static func _box(x: float, y: float, z: float) -> BoxMesh:

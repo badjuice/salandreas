@@ -106,7 +106,8 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export var jack_speed := 7.0           # an NPC's car slower than this can be carjacked
 @export var hit_knockdown_speed := 6.5  # hit by a car faster than this (m/s): knocked down limp
 @export var hit_damage_per_ms := 4.5    # HP per m/s over Vehicle.HIT_SPEED
-@export var bail_damage_per_ms := 4.0   # health per m/s above 6 m/s when bailing out
+@export var bail_damage_per_ms := 1.0   # health per m/s above 8 m/s when bailing out
+@export var bail_damage_max := 25.0
 
 @export_group("Animation")
 @export var jump_start_offset := 0.35   # skip the long crouch at the start of Jump_Start
@@ -274,6 +275,9 @@ func _physics_process(delta: float) -> void:
 				pass
 			elif _fight_stance(delta, jump_pressed, use_pressed):
 				pass
+			elif _attack_buffer > 0.0 and stats.weapon == "fists" and state == State.GROUND \
+					and is_on_floor() and not crouching and not WeaponWheel.open:
+				_start_punch(true)        # light punches without locking on (jab, cross)
 			elif use_pressed and state == State.GROUND and is_instance_valid(interactable) and interactable.call("use", self):
 				pass
 			elif use_pressed and state == State.GROUND and _try_enter_vehicle():
@@ -863,6 +867,14 @@ func _start_climb_up(ledge: Dictionary) -> void:
 	_move = {"from": global_position, "normal": ledge.normal, "y": ledge.y, "stand": ledge.stand,
 		# taller climbs take longer (hand over hand up the wall)
 		"dur": climb_up_time * clampf((float(ledge.y) - global_position.y) / 1.4, 1.0, 1.9)}
+	# both hands planted on the ledge, shoulder-width apart: the body pushes up between them
+	# (two-bone IK), instead of the arms just reaching up into the air
+	var lp: Variant = ledge.get("point")
+	if lp is Vector3:
+		var n: Vector3 = ledge.normal
+		var side := n.cross(Vector3.UP).normalized()
+		var g: Vector3 = (lp as Vector3) - n * 0.07 + Vector3.UP * 0.03
+		_move.grips = [g - side * 0.2, g + side * 0.2]
 	velocity = Vector3.ZERO
 	model.rotation.y = atan2(ledge.normal.x, ledge.normal.z)
 	_set_state(State.CLIMB_UP)
@@ -1162,9 +1174,11 @@ func _fight_stance(delta: float, jump_pressed: bool, use_pressed: bool) -> bool:
 
 ## GTA SA fists: LMB, LMB, LMB = jab, cross, then a big hook that knocks people down. Wait
 ## too long between presses and it starts over at the jab.
-func _start_punch() -> void:
+## `free`: thrown without the stance (LMB alone): only the light punches, jab and cross
+## alternating; the knockdown hook needs the lock-on.
+func _start_punch(free := false) -> void:
 	_attack_buffer = 0.0
-	if _combo_left <= 0.0:
+	if _combo_left <= 0.0 or (free and _combo == 2):
 		_combo = 0
 	_move = {"hit": false, "combo": _combo}
 	_set_state(State.PUNCH)
@@ -1374,6 +1388,7 @@ func _enter_vehicle(delta: float) -> void:
 				position = (_move.from_pos as Vector3).lerp(via, e1).lerp(Vector3.ZERO, e2) + Vector3.UP * sin(e1 * PI) * 0.3
 			else:
 				_seat_pose(e, _move.from_pos, _move.from_yaw, 0.0, 0.3 if vehicle.has_doors() else 0.45)
+				_straddle(smoothstep(0.5, 1.0, e))       # the legs open as the body lands on the seat
 			if t >= dur:
 				_seat_pose(1.0, Vector3.ZERO, 0.0, 0.0, 0.0)
 				if vehicle.has_doors():
@@ -1449,6 +1464,7 @@ func _drive(_delta: float, use_pressed: bool) -> void:
 	rotation = Vector3.ZERO
 	model.rotation = Vector3.ZERO
 	model.position = _hip_align()
+	_straddle(1.0)
 	velocity = vehicle.linear_velocity
 	head_underwater = vehicle.head_underwater()
 	vehicle.throttle = move_input.y
@@ -1474,6 +1490,7 @@ func _exit_vehicle(delta: float) -> void:
 	match String(_move.phase):
 		"stop":
 			model.position = _hip_align()
+			_straddle(1.0)
 			vehicle.throttle = 0.0
 			vehicle.steer_input = 0.0
 			vehicle.handbrake = true
@@ -1496,6 +1513,7 @@ func _exit_vehicle(delta: float) -> void:
 			rotation = Vector3.ZERO
 			model.rotation = Vector3(0, lerp_angle(0.0, _move.to_yaw, smoothstep(0.3, 1.0, e)), 0)
 			model.position = _hip_align() * (1.0 - e)
+			_straddle(1.0 - smoothstep(0.0, 0.5, e))
 			if t >= dur:
 				_leave_seat()
 				if _in_water(swim_depth):
@@ -1544,7 +1562,22 @@ func _prepare_out() -> void:
 
 
 ## Back to our home parent at the current world spot, standing, collision on.
+## On the quad the Driving clip's knees sit too close together (it's a car seat): spread them
+## round the wide tank and seat, feet out on the footrests. 0 = the clip as it is.
+func _straddle(e: float) -> void:
+	if _legs == null:
+		return
+	var wide := vehicle != null and is_instance_valid(vehicle) and vehicle.model_id == "brutus_monstro"
+	_legs.amount = e if wide else 0.0
+	_legs.mirror = true
+	_legs.together = 0.0
+	_legs.thigh = Vector3(-0.7, -0.2, -0.68)     # left leg; mirrored for the right
+	_legs.shin = Vector3(-0.32, -0.93, 0.14)
+
+
 func _leave_seat() -> void:
+	if _legs:
+		_legs.amount = 0.0
 	var yaw := model.global_rotation.y
 	var at := global_position
 	reparent(_home if _home and is_instance_valid(_home) else get_tree().current_scene, true)
@@ -1597,7 +1630,8 @@ func _bail_out() -> void:
 		if _anim_tree:
 			var roll_len: float = _anim_tree.get_meta("roll_len", roll_time)
 			_anim_tree.set("parameters/roll/speed/scale", roll_len / 0.6)
-	stats.damage(maxf(0.0, spd - 6.0) * bail_damage_per_ms, "fall")
+	# GTA: jumping out hurts a little, a lot only at full speed; armour takes it first
+	stats.damage(minf(maxf(0.0, spd - 8.0) * bail_damage_per_ms, bail_damage_max), "bail")
 
 
 ## Tumbling along the ground after bailing out, until slow enough to get up.
@@ -1651,6 +1685,8 @@ func _leave_vehicle_now(keep_position: bool) -> void:
 
 
 func _abort_vehicle() -> void:
+	if _legs:
+		_legs.amount = 0.0
 	_leave_vehicle_now(true)
 	_set_state(State.AIR)
 	_travel("move")
@@ -2167,6 +2203,10 @@ func _update_animation(delta: float) -> void:
 			grips = _move.get("grips", [])
 			var t := clampf(_t / vault_time, 0.0, 1.0)
 			_arms.amount = smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.55, 0.85, t))
+		elif state == State.CLIMB_UP and _move.has("grips"):
+			grips = _move.grips
+			var t := clampf(_t / float(_move.get("dur", climb_up_time)), 0.0, 1.0)
+			_arms.amount = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.7, 0.95, t))
 		elif _dive > 0.02 and state == State.AIR:
 			var tip := model.global_transform * Vector3(0, 2.3, -0.1)
 			var side := model.global_basis.x * 0.03

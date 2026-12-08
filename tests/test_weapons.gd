@@ -27,7 +27,7 @@ func _run() -> void:
 	st.give_weapon("pistol", 68)
 	_check(st.weapon == "pistol", "picking up a gun with bare fists equips it")
 	_check(st.clip() == 17 and st.reserve() == 51, "pistol: 17 in the clip, 51 in reserve (got %d/%d)" % [st.clip(), st.reserve()])
-	_check(GameHud.ammo_text(st) == "68-17", "HUD ammo reads total-clip 68-17 (got %s)" % GameHud.ammo_text(st))
+	_check(GameHud.ammo_text(st) == "17 / 51", "HUD ammo reads clip / reserve 17 / 51 (got %s)" % GameHud.ammo_text(st))
 	st.give_weapon("smg", 150)
 	_check(st.weapon == "pistol", "a second gun doesn't switch away from the first")
 

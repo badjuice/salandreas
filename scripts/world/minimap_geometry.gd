@@ -32,6 +32,7 @@ const COLORS := {
 	"gym": Color(0.53, 0.53, 0.47),
 	"zoo": Color(0.53, 0.53, 0.47),
 	"museum": Color(0.53, 0.53, 0.47),
+	"range": Color(0.53, 0.53, 0.47),
 }
 
 

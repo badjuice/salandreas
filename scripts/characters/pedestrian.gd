@@ -10,8 +10,8 @@ const MODEL := preload("res://assets/characters/ual/AnimationLibrary_Godot_Stand
 const LAYER := 32                       # physics layer 6: pedestrians
 const RADIUS := 0.3
 const HEIGHT := 1.8
-const WALK := 1.35
-const RUN := 4.6
+const WALK := 1.15
+const RUN := 3.9
 const GRAVITY := 22.0
 
 enum Mode { WALK, STAND, TALK, SIT, FLEE, RAGDOLL, DEAD, DRIVE }
@@ -63,13 +63,21 @@ static func create(rng: RandomNumberGenerator) -> Pedestrian:
 	p.model.name = "Model"
 	p.add_child(p.model)
 	var m := MODEL.instantiate()
+	# the mannequin faces +z; everything here (walking, spots, seats) faces the model's -z,
+	# like the player's (whose scene turns it round the same way)
+	m.rotation.y = PI
 	p.model.add_child(m)
 	p.anim = m.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	p._skel = m.find_child("Skeleton3D", true, false) as Skeleton3D
 	CharacterSkin.apply_outfit(m, p._rng)
-	p.walk_speed = p._rng.randf_range(1.15, 1.6)
+	p.walk_speed = p._rng.randf_range(0.95, 1.3)
 	p.add_to_group("pedestrians", true)
 	return p
+
+
+## What they carry: mostly $20-120, now and then a fat wallet ($150-400).
+func cash_on_body() -> int:
+	return _rng.randi_range(150, 400) if _rng.randf() < 0.12 else _rng.randi_range(20, 120)
 
 
 func _ready() -> void:
@@ -135,7 +143,7 @@ func _physics_process(delta: float) -> void:
 		_dead_t += delta
 		if _dead_t > 1.2:
 			_cash_dropped = true
-			Pickup.drop_cash(get_parent(), global_position, _rng.randi_range(5, 45))
+			Pickup.drop_cash(get_parent(), global_position, cash_on_body())
 	if _stun > 0.0 and mode not in [Mode.RAGDOLL, Mode.DEAD, Mode.DRIVE]:
 		_stun -= delta           # staggering from a punch: rooted to the spot
 		return
@@ -264,6 +272,7 @@ func hit_by_vehicle(v: Node3D, vel: Vector3) -> void:
 		_flee_from(v.global_position)
 		return
 	health -= (spd - 3.0) * 9.0
+	Blood.run_over(get_parent(), global_position, vel)
 	var side_kick := vel.cross(Vector3.UP).normalized() * (1.0 if randf() < 0.5 else -1.0)
 	_go_limp(vel * 0.75 + Vector3.UP * minf(spd * 0.35, 5.0), (vel.normalized() + side_kick * 0.3) * spd * 6.0)
 
@@ -402,6 +411,10 @@ func _ragdoll_update(delta: float) -> void:
 		global_position = Vector3(hips.x, (r.position as Vector3).y if not r.is_empty() else hips.y - 0.2, hips.z)
 		if health <= 0.0:
 			mode = Mode.DEAD
+			# a pool spreads under the body once it has come to rest
+			get_tree().create_timer(1.5).timeout.connect(func() -> void:
+				if is_instance_valid(self) and ragdoll:
+					Blood.pool(get_parent(), ragdoll.hips()))
 			return
 		if ragdoll.settled() and ragdoll.time() > 1.5:
 			var head: Vector3 = ragdoll.bodies[3].global_position if ragdoll.bodies.size() > 3 else hips

@@ -358,7 +358,7 @@ func _player_tab(t: VBoxContainer) -> void:
 func _cheats_tab(t: VBoxContainer) -> void:
 	_header(t, "Teleport")
 	var places := [["Town (spawn)", "spawn"], ["Gym islet", "gym"], ["Zoo islet", "zoo"], ["Museum islet", "museum"],
-		["Morro Curral summit", "summit"], ["Fishing port", "port"], ["Suspension bridge", "bridge"], ["Under water (fish)", "fish"]]
+		["Shooting range", "range"], ["Morro Curral summit", "summit"], ["Fishing port", "port"], ["Suspension bridge", "bridge"], ["Under water (fish)", "fish"]]
 	var grid := GridContainer.new()
 	grid.columns = 2
 	t.add_child(grid)
@@ -468,6 +468,10 @@ func teleport_to(where: String) -> void:
 			if sp:
 				pos = sp.global_position
 				yaw = sp.global_rotation.y
+		"range":
+			var t := GymBuilder.spawn_of(_map, "range")
+			pos = Vector3(t.x, t.y, t.z)
+			yaw = t.w
 		"gym", "zoo", "museum":
 			var isl := _map.island(where)
 			if not isl.is_empty():

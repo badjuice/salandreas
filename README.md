@@ -28,6 +28,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | R | Reload (an empty clip reloads by itself) |
 | Mouse wheel | Next / previous weapon carried |
 | Middle mouse (hold) | Weapon wheel: time slows, point at a slot, let go to take it |
+| Left mouse (fists, no stance) | Light punches: jab, cross, jab... in the direction you face |
 | Left mouse (in stance) | Punch. Three in a row: jab, cross, then a hook that knocks people down; pause and it starts over at the jab |
 | F (in stance) | Kick |
 | Space (in stance) | Dodge |
@@ -212,7 +213,8 @@ documentation that lives in the game. All three are generated at bake time from 
 so they stay up to date. Teleport pads link the islands and town: stand on one and press F (the
 help box says where it goes); each destination has its colour, and you land on the nearest clear
 ground if something is parked on the spot. Ilhéu da Palmeira, the little sandbank with the lawn
-chair and the cocktail, has no bridge and no pad.
+chair and the cocktail, has no bridge and no pad. The shooting range has no bridge either: its
+pads are the only way there.
 
 - **Gym** (`gym_builder.gd`): a test case for each movement mechanic, measured and colour
   coded from the Player script's numbers (green easy, orange hard, red impossible). It has jump
@@ -228,6 +230,12 @@ chair and the cocktail, has no bridge and no pad.
   the room), plus live exhibits: the
   player's body, a bobbing boat, a fish tank, the alley-wall rule, culling, the wall colours by
   height, a toy minibus on a ring road explaining traffic, and breakable glass.
+- **Shooting range** (`range_builder.gd`, Ilhéu da Carreira de Tiro): eight lanes under a red
+  canopy with a counter and booth dividers, paper bullseyes at 10, 25, 50 and 75 m with a steel
+  popper beside each (a hit knocks it flat and it stands back up after 2 s, `range_popper.gd`),
+  an earth berm behind, and a throwing pit with stacks of loose crates for grenades and
+  Molotovs. Behind the firing line there is a pickup of every weapon plus health and armour,
+  back 3 s after you take it.
 
 Boards carry a short 3D title and a one-line caption; the exhibits do the explaining. The bake
 checks that no exhibit pokes into a sign or stands in front of it (`[signs]` lines in the log,
@@ -312,8 +320,9 @@ best graphics settings for a machine and to see what costs what:
   files.
 - `weapon_model.gd`: low-poly guns, throwables, heart, body armour, cash and the dashed neon
   ring, merged into one mesh per material. The HUD icons are original SVGs in `assets/ui/`.
-- `pickup.gd` / `pickup_spawns.gd`: Vice City pickups, the item spinning over two dashed neon
-  rings turning opposite ways, coloured by kind. A pistol, a heart, armour, bottles and stones
+- `pickup.gd` / `pickup_spawns.gd`: Vice City pickups, the item spinning over a soft neon glow
+  on the ground (`shaders/pickup_glow.gdshader`), coloured by kind: two rings that blink
+  on-off-on under weapons, health and armour, one steady ring under cash. A pistol, a heart, armour, bottles and stones
   a short walk from the start, 40 more on town sidewalks (55 m apart) and 8 in the barren
   lands, worked out at bake time (`PickupSpawns` in the world scene, 53 in all). They come
   back after 45 s; health and armour stay put when you're full. Dropped cash goes after 60 s.
@@ -333,6 +342,8 @@ godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, 
 godot --headless --script res://tests/test_traffic.gd     # traffic drives the roads, stops behind you, carjack, run over, passenger door
 godot --headless --script res://tests/test_weapons.gd     # clips, semi/auto fire, reloads, wheel, aiming, kills + cash, pickups, grenade, Molotov fire, stone, bottle, WASTED
 godot --headless --script res://tests/test_world15.gd     # islets/bridges, teleport pads (F, prompt, clear landing), aquarium lid, radar, glass, car park
+godot --script res://tests/capture_v16d.gd -- /some/dir   # shooting range (pads, every pickup, poppers, crates), pickup glow blink
+godot --script res://tests/capture_v16c.gd -- /some/dir   # weapon stats card, peds facing forwards, tracers, blood, hospital bill, WASTED body
 godot --script res://tests/capture_v16b.gd -- /some/dir   # SA HUD, both shoulders, sniper zoom, speedometer; checks Tab only toggles the dev menu
 godot --script res://tests/capture_v16.gd -- /some/dir    # pickups + neon rings, aiming, each weapon in hand, weapon wheel, muzzle flash, grenade, Molotov fire, grass patches
 godot --script res://tests/capture_v15b.gd -- /some/dir   # wall close-up, calçada patterns, red Dynamo, ocean fish, museum map model

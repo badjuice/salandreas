@@ -1,6 +1,7 @@
 """The development islands south of town, for convert_maps.py (run last: it grows the heightmap).
 
-Three islets joined to the ring road by a suspension bridge (and to each other by footbridges):
+Three islets joined to the ring road by a suspension bridge (and to each other by footbridges),
+plus two with no bridge: Ilhéu da Palmeira (a sandbank) and the shooting range (teleport pads):
   - Gym:    movement metrics (jump gaps, ledge heights, slopes, crouch tunnels, ladders, pool)
   - Zoo:    every asset of the game laid out with labels and scale references
   - Museum: live exhibits of the game's systems with explanation boards
@@ -28,6 +29,8 @@ ISLANDS = [
     ("Ilhéu do Museu", "museum", (415.0, 135.0), (88.0, 70.0)),
     # no bridge: a sandbank with palms, a lawn chair and a cocktail, swim or drive a quad over
     ("Ilhéu da Palmeira", "palm", (-185.0, 205.0), (24.0, 19.0)),
+    # no bridge either: the shooting range, reached by the teleport pads (long, for the lanes)
+    ("Ilhéu da Carreira de Tiro", "range", (175.0, 390.0), (96.0, 58.0)),
 ]
 PALM_PLATEAU = 1.5             # the palm islet is a low sandbank
 # shoreline: harmonics (order, amplitude) plus one headland or spit per island, so no two
@@ -89,7 +92,7 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
         # bridges land towards the zoo (and the town for the zoo): keep the headland away
         if kind == "zoo":
             to_bridges = [math.atan2(-1.0, 0.0)] + [math.atan2(o[1] / rz, o[0] / rx) for _, k_, o, _ in ISLANDS if k_ in ("gym", "museum")]
-        elif kind == "palm":
+        elif kind in ("palm", "range"):
             to_bridges = []
         else:
             # to the zoo and north to the ring road (its own bridge to town)
