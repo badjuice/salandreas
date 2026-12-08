@@ -187,6 +187,7 @@ var _ragdoll: Ragdoll
 var gun: Gunplay
 var _reload_held := false
 var _in_aim := false                # the "aim" animation state is on
+var _swap_held := true               # Shift edge for the shoulder swap
 var _aim_now := false               # aiming this physics frame (the trigger works)
 
 @onready var model: Node3D = $Model
@@ -237,6 +238,9 @@ func _physics_process(delta: float) -> void:
 		switch_input = 0
 	var reload_pressed := reload_input and not _reload_held
 	_reload_held = reload_input
+	if switch_input != 0 and _in_aim and lock_input and stats.weapon == "sniper" and camera_rig:
+		camera_rig.zoom_step(signi(switch_input))     # the sniper zooms with the wheel (no scope)
+		switch_input = 0
 	if switch_input != 0:
 		if state in [State.GROUND, State.AIR]:
 			stats.cycle_weapon(signi(switch_input))
@@ -1076,6 +1080,11 @@ func _gun_stance(delta: float, jump_pressed: bool) -> bool:
 	gun.aiming = lock_input
 	if camera_rig:
 		camera_rig.aiming = lock_input
+		if lock_input and sprint_input and not _swap_held:
+			camera_rig.swap_shoulder()               # Shift: aim over the other shoulder
+	_swap_held = sprint_input
+	# zoomed right in with the sniper the shoulder and the gun would fill the view: hide them
+	model.visible = not (camera_rig and camera_rig.zoom_fov > 0.0 and camera_rig.zoom_fov < 30.0)
 	if not _in_aim:
 		_in_aim = true
 		_travel("aim")
@@ -1093,6 +1102,8 @@ func _gun_stance(delta: float, jump_pressed: bool) -> bool:
 
 
 func _leave_aim() -> void:
+	_swap_held = true              # Shift held when aiming starts doesn't swap
+	model.visible = true
 	if gun:
 		gun.aiming = false
 	if camera_rig:

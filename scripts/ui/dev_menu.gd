@@ -58,16 +58,24 @@ func _ready() -> void:
 				_show_value(key, v)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+## _input, not _unhandled_input: a focused control in the menu would take Tab for focus
+## navigation first. Tab only opens and closes the menu.
+func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("dev_menu") and not BigMap.open:
 		toggle()
 		get_viewport().set_input_as_handled()
+	elif _panel.visible and event is InputEventKey and (event as InputEventKey).keycode == KEY_TAB:
+		get_viewport().set_input_as_handled()      # no Tab focus moves (Shift+Tab neither)
 
 
 func toggle() -> void:
 	_panel.visible = not _panel.visible
 	open = _panel.visible
 	player.input_enabled = not _panel.visible
+	if not _panel.visible:
+		var f := get_viewport().gui_get_focus_owner()
+		if f:
+			f.release_focus()
 	if _panel.visible:
 		_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

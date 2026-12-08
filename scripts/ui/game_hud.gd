@@ -12,10 +12,13 @@ extends Control
 
 const DESIGN_HEIGHT := 1080.0
 const WIDTH := 300.0
-const ICON := 70.0
-const BAR_X := 84.0
-const BAR_W := 196.0
-const BAR_H := 10.0
+const ICON := 76.0
+const ICON_RADIUS := 14.0
+const BAR_W := 172.0
+const BAR_X := WIDTH - BAR_W
+const BAR_H := 6.0
+const ARMOR_Y := 6.0
+const HEALTH_Y := 20.0
 const STAR_SIZE := 21.0
 const HEALTH := Color(0.71, 0.10, 0.11)
 const ARMOR := Color(0.88, 0.88, 0.88)
@@ -75,12 +78,12 @@ func _ready() -> void:
 	pivot_offset = Vector2(WIDTH, 0)
 	_money = MoneyCounter.new()
 	_money.color = MONEY
-	_money.position = Vector2(BAR_X - 30.0, 34.0)
-	_money.size = Vector2(WIDTH - BAR_X + 30.0, 38)
+	_money.position = Vector2(ICON + 6.0, 30.0)
+	_money.size = Vector2(WIDTH - ICON - 6.0, 38)
 	add_child(_money)
 	_weapon_label = HudFont.label(13, Color(0.95, 0.95, 0.95), 3)
 	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_weapon_label.position = Vector2(0, ICON + 1.0)
+	_weapon_label.position = Vector2(0, ICON + 2.0)
 	_weapon_label.size = Vector2(ICON, 16)
 	add_child(_weapon_label)
 	for id in WEAPON_ICONS:
@@ -107,19 +110,20 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## San Andreas order, right-aligned beside the weapon slot: armour (only drawn while you have
+## some, its place kept), health under it, the money, the wanted stars. O2 sits above the armour.
 func _draw() -> void:
 	if player == null:
 		return
 	var s := player.stats
 	_draw_weapon_icon(Rect2(0, 0, ICON, ICON))
-	var y := 4.0
 	if player.needs_air_bar():
-		_bar(Rect2(BAR_X + BAR_W * 0.5, y - 14.0, BAR_W * 0.5, BAR_H * 0.8), player.oxygen / player.max_oxygen, AIR, 0.0)
+		_bar(Rect2(BAR_X + BAR_W * 0.45, ARMOR_Y - 12.0, BAR_W * 0.55, BAR_H), player.oxygen / player.max_oxygen, AIR, 0.0)
+	if s.armor > 0.0 or _flash.armor > 0.0:
+		_bar(Rect2(BAR_X, ARMOR_Y, BAR_W, BAR_H), s.armor / s.MAX_ARMOR, ARMOR, _flash.armor)
 	var blink := s.health < s.MAX_HEALTH * 0.25 and fmod(_t, 0.6) < 0.3
-	_bar(Rect2(BAR_X, y, BAR_W, BAR_H), 0.0 if blink else s.health / s.MAX_HEALTH, HEALTH, _flash.health)
-	y += BAR_H + 7.0
-	_bar(Rect2(BAR_X, y, BAR_W, BAR_H), s.armor / s.MAX_ARMOR, ARMOR, _flash.armor)
-	_draw_stars(76.0)
+	_bar(Rect2(BAR_X, HEALTH_Y, BAR_W, BAR_H), 0.0 if blink else s.health / s.MAX_HEALTH, HEALTH, _flash.health)
+	_draw_stars(72.0)
 
 
 func _bar(r: Rect2, frac: float, col: Color, flash: float) -> void:
@@ -128,7 +132,7 @@ func _bar(r: Rect2, frac: float, col: Color, flash: float) -> void:
 	var w := r.size.x * clampf(frac, 0.0, 1.0)
 	if w > 0.0:
 		draw_rect(Rect2(r.position, Vector2(w, r.size.y)), col)
-		draw_rect(Rect2(r.position, Vector2(w, 2.0)), col.lightened(0.25))
+		draw_rect(Rect2(r.position, Vector2(w, 1.5)), col.lightened(0.3))
 	if flash > 0.0:
 		draw_rect(r, Color(1, 1, 1, flash * 1.6))
 
@@ -160,9 +164,19 @@ func _star_points(c: Vector2, outer: float, inner: float) -> PackedVector2Array:
 	return pts
 
 
+var _slot_box: StyleBoxFlat
+
+
+## The weapon slot: a rounded square, dark glass with a thin light rim.
 func _draw_weapon_icon(r: Rect2) -> void:
-	draw_circle(r.get_center(), r.size.x * 0.5, Color(0, 0, 0, 0.5))
-	draw_arc(r.get_center(), r.size.x * 0.5 - 1.0, 0, TAU, 48, Color(1, 1, 1, 0.2), 1.5, true)
+	if _slot_box == null:
+		_slot_box = StyleBoxFlat.new()
+		_slot_box.bg_color = Color(0, 0, 0, 0.5)
+		_slot_box.set_corner_radius_all(int(ICON_RADIUS))
+		_slot_box.set_border_width_all(2)
+		_slot_box.border_color = Color(1, 1, 1, 0.22)
+		_slot_box.anti_aliasing = true
+	draw_style_box(_slot_box, r)
 	var tex: Texture2D = _icons.get(player.stats.weapon)
 	if tex:
-		draw_texture_rect(tex, r.grow(-r.size.x * 0.13), false)
+		draw_texture_rect(tex, r.grow(-r.size.x * 0.12), false)

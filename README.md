@@ -23,6 +23,8 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Right mouse (hold) | With fists: fighting stance (face the camera, strafe). With a gun or throwable: aim over the right shoulder (closer camera, crosshair, walk only) |
 | Left mouse (gun) | Fire at the crosshair. Without RMB: from the hip (wider spread). SMG, assault rifle and LMG fire while held |
 | Left mouse (throwable) | Hold to wind up, let go to throw (longer hold, farther throw) |
+| Shift (aiming) | Swap the camera to the other shoulder |
+| Mouse wheel (aiming the sniper) | Zoom in / out (no scope) |
 | R | Reload (an empty clip reloads by itself) |
 | Mouse wheel | Next / previous weapon carried |
 | Middle mouse (hold) | Weapon wheel: time slows, point at a slot, let go to take it |
@@ -331,6 +333,7 @@ godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, 
 godot --headless --script res://tests/test_traffic.gd     # traffic drives the roads, stops behind you, carjack, run over, passenger door
 godot --headless --script res://tests/test_weapons.gd     # clips, semi/auto fire, reloads, wheel, aiming, kills + cash, pickups, grenade, Molotov fire, stone, bottle, WASTED
 godot --headless --script res://tests/test_world15.gd     # islets/bridges, teleport pads (F, prompt, clear landing), aquarium lid, radar, glass, car park
+godot --script res://tests/capture_v16b.gd -- /some/dir   # SA HUD, both shoulders, sniper zoom, speedometer; checks Tab only toggles the dev menu
 godot --script res://tests/capture_v16.gd -- /some/dir    # pickups + neon rings, aiming, each weapon in hand, weapon wheel, muzzle flash, grenade, Molotov fire, grass patches
 godot --script res://tests/capture_v15b.gd -- /some/dir   # wall close-up, calçada patterns, red Dynamo, ocean fish, museum map model
 godot --script res://tests/capture_v15.gd -- /some/dir    # streets, palm islet + cocktail, radar cube, ladder, pad prompt, car park, booth glass

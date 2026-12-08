@@ -77,7 +77,7 @@ func _draw() -> void:
 	draw_circle(c, 3.0, RED)
 	# digits and unit
 	var txt := "%d" % roundi(_kmh)
-	var fs := 40
+	var fs := 34
 	var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var tp := c + Vector2(-tw * 0.5, 50.0)
 	draw_string_outline(_font, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 7, Color.BLACK)
@@ -89,7 +89,8 @@ func _draw() -> void:
 	# rev bar
 	var v := player.vehicle as Vehicle if player and player.in_vehicle() else null
 	if v != null and is_instance_valid(v):
-		var bar := Rect2(c.x - 40.0, c.y + 18.0, 80.0, 5.0)
+		# between the hub and the digits, clear of the "0" label and the digit tops
+		var bar := Rect2(c.x - 30.0, c.y + 12.0, 60.0, 4.0)
 		draw_rect(bar.grow(1.5), Color(0, 0, 0, 0.8))
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(v.rpm, 0.0, 1.0), bar.size.y)),
 			RED if v.rpm > 0.85 else Color(0.96, 0.74, 0.22))

@@ -25,6 +25,12 @@ var aiming := false
 @export var aim_fov := 50.0
 var _aim := 0.0
 var _shake := 0.0
+## Which shoulder the aim camera sits over: 1 right, -1 left (Shift while aiming swaps it).
+var shoulder := 1.0
+var _side := 1.0
+## Sniper zoom while aiming (no scope, just a narrower view): the aim FOV, 0 = not zoomed.
+var zoom_fov := 0.0
+const ZOOM_MIN_FOV := 7.0
 ## Chase camera while driving (GTA): further back and higher per model, swings back behind the
 ## direction of travel when the mouse is left alone, wider field of view with speed.
 var vehicle: Vehicle
@@ -64,7 +70,8 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not death_cam:
-		rotate_by(event.relative * mouse_sensitivity)
+		# slower turning when the view is zoomed in, so the crosshair moves the same on screen
+		rotate_by(event.relative * mouse_sensitivity * clampf(camera.fov / base_fov, 0.1, 1.0))
 		_idle = 0.0
 	elif event.is_action_pressed("toggle_mouse"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
@@ -91,12 +98,15 @@ func _process(delta: float) -> void:
 		yaw_node.rotation.y = _death_yaw + sin(_death_t * 1.1) * 0.45 * k
 	_aim = move_toward(_aim, 1.0 if aiming and vehicle == null and not death_cam else 0.0, delta * 6.0)
 	var ae := smoothstep(0.0, 1.0, _aim)
-	pitch_node.position.x = aim_shoulder * ae
+	_side = move_toward(_side, shoulder, delta * 6.0)
+	pitch_node.position.x = aim_shoulder * ae * (smoothstep(-1.0, 1.0, _side) * 2.0 - 1.0)
+	if not aiming:
+		zoom_fov = 0.0
 	if not death_cam:
 		var want_len := lerpf(distance, aim_distance, ae)
 		arm.spring_length = lerpf(arm.spring_length, want_len, 1.0 - exp(-(4.0 + 14.0 * _aim) * delta))
 	var fov_goal := sprint_fov if sprinting else base_fov
-	fov_goal = lerpf(fov_goal, aim_fov, ae)
+	fov_goal = lerpf(fov_goal, zoom_fov if zoom_fov > 0.0 else aim_fov, ae)
 	if vehicle and is_instance_valid(vehicle):
 		_idle += delta
 		var vel := vehicle.linear_velocity
@@ -108,11 +118,23 @@ func _process(delta: float) -> void:
 			yaw_node.rotation.y = lerp_angle(yaw_node.rotation.y, want, k)
 			pitch_node.rotation.x = lerp_angle(pitch_node.rotation.x, deg_to_rad(-12.0), k)
 		fov_goal = base_fov + clampf(spd / 35.0, 0.0, 1.0) * 14.0
-	camera.fov = lerpf(camera.fov, fov_goal, 1.0 - exp(-4.0 * delta))
+	camera.fov = lerpf(camera.fov, fov_goal, 1.0 - exp(-(10.0 if zoom_fov > 0.0 else 4.0) * delta))
 	_shake = maxf(0.0, _shake - delta * 1.1)
 	var sk := _shake * _shake * 0.25
 	camera.h_offset = randf_range(-sk, sk)
 	camera.v_offset = randf_range(-sk, sk)
+
+
+## Shift while aiming: over the other shoulder.
+func swap_shoulder() -> void:
+	shoulder = -shoulder
+
+
+## Mouse wheel while aiming the sniper rifle: +1 zooms in, -1 out (back to the plain aim view).
+func zoom_step(dir: int) -> void:
+	var f := zoom_fov if zoom_fov > 0.0 else aim_fov
+	f = f * pow(0.7, dir)
+	zoom_fov = 0.0 if f >= aim_fov - 0.5 else clampf(f, ZOOM_MIN_FOV, aim_fov)
 
 
 ## An explosion nearby: the camera shakes (0..1), dying away over a second.

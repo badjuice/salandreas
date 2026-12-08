@@ -13,6 +13,25 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.16.1] - 2026-12-08
+
+### Added
+- Shift while aiming swaps the camera to the other shoulder (and back).
+- The sniper rifle zooms in with the mouse wheel while aiming (still no scope): the view
+  narrows down to 7°, mouse turning slows with it, and the player is hidden when zoomed in
+  tight. Letting go of RMB zooms back out. Away from the sniper the wheel still switches
+  weapons.
+
+### Changed
+- HUD laid out like San Andreas: the weapon in a rounded square slot with the ammo under it,
+  thinner bars right-aligned beside it with armour on top (only drawn while you have some) and
+  health under it, then the money and the wanted stars.
+
+### Fixed
+- Speedometer: the rev bar ran into the speed digits and the "0" on the dial.
+- Dev menu: Tab after changing a setting moved to the next setting instead of closing the
+  menu. Tab now only opens and closes it.
+
 ## [0.16.0] - 2026-12-08
 
 ### Added
