@@ -13,6 +13,7 @@ var _fade := 0.0
 var _dot := 0.0
 var _mark := ""
 var _mark_t := 0.0
+var _tick: AudioStreamPlayer
 
 
 func setup(p: Player) -> void:
@@ -24,6 +25,13 @@ func setup(p: Player) -> void:
 func show_marker(kind: String) -> void:
 	_mark = kind
 	_mark_t = MARK_TIME
+	# a soft tick with each marker, a brighter double note for a kill
+	if _tick == null:
+		_tick = AudioStreamPlayer.new()
+		_tick.volume_db = -14.0
+		add_child(_tick)
+	_tick.stream = GunSound.get_stream("killmark" if kind.ends_with("kill") else "hitmark")
+	_tick.play()
 
 
 func _ready() -> void:

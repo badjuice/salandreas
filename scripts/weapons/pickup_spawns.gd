@@ -4,7 +4,8 @@ extends RefCounted
 ## as markers in the world scene (PickupSpawns/*, meta "kind").
 ##   near the start: a pistol, a heart, body armour, a bottle and a stone a short walk away (GTA always leaves
 ##     the first weapon close by)
-##   town: guns, things to throw, hearts and armour on the sidewalks, at least 55 m apart
+##   town: guns (homemade Boca Bedj among them), things to throw, hearts and armour on the
+##     sidewalks, at least 55 m apart
 ##   the barren lands: a few out in the desert, as a reason to walk out there
 
 const SEED := 20261208
@@ -12,13 +13,13 @@ const GAP := 55.0
 const START := ["pistol", "health", "armor", "bottle", "rock"]
 ## scattered all over town: lots of the small stuff, fewer big guns
 const TOWN := [
-	"pistol", "smg", "health", "rock", "armor", "bottle", "assault_rifle", "molotov", "pistol",
-	"grenade", "health", "rock", "smg", "lmg", "bottle", "armor", "sniper", "pistol", "molotov",
-	"health", "rock", "assault_rifle", "grenade", "smg", "bottle", "armor", "pistol", "health",
-	"rock", "molotov", "lmg", "sniper", "bottle", "grenade", "smg", "pistol", "health", "rock",
-	"assault_rifle", "armor",
+	"pistol", "smg", "health", "rock", "armor", "boca_bedj_pistol", "bottle", "assault_rifle", "molotov",
+	"boca_bedj_shotgun", "grenade", "health", "rock", "smg", "lmg", "bottle", "armor", "sniper", "pistol",
+	"molotov", "boca_bedj_pistol", "health", "rock", "assault_rifle", "grenade", "smg", "bottle", "armor",
+	"boca_bedj_shotgun", "pistol", "health", "rock", "molotov", "lmg", "sniper", "bottle", "grenade", "smg",
+	"boca_bedj_pistol", "health", "rock", "assault_rifle", "armor", "boca_bedj_shotgun",
 ]
-const BARREN := ["sniper", "armor", "assault_rifle", "health", "grenade", "lmg", "molotov", "smg"]
+const BARREN := ["sniper", "armor", "assault_rifle", "health", "boca_bedj_shotgun", "grenade", "lmg", "molotov", "smg", "boca_bedj_pistol"]
 
 
 ## [{kind, pos: Vector3}]

@@ -10,6 +10,8 @@ const MUZZLE := {
 	"assault_rifle": Vector3(0, 0.055, -0.52),
 	"lmg": Vector3(0, 0.06, -0.68),
 	"sniper": Vector3(0, 0.05, -0.74),
+	"boca_bedj_pistol": Vector3(0, 0.055, -0.2),
+	"boca_bedj_shotgun": Vector3(0, 0.06, -0.6),
 }
 ## Where the ejection port is (casings fly out of it to the right).
 const PORT := {
@@ -96,6 +98,30 @@ static func mat(id: String) -> StandardMaterial3D:
 			m.albedo_color = Color(0.78, 0.6, 0.22)
 			m.metallic = 0.9
 			m.roughness = 0.3
+		"rust", "rust_dark":
+			# pitted iron: orange-brown rust blotched over dark metal (the Boca Bedj)
+			m.albedo_texture = _rust_texture(id == "rust_dark")
+			m.uv1_triplanar = true
+			m.uv1_scale = Vector3.ONE * 9.0
+			m.metallic = 0.3
+			m.roughness = 0.92
+		"plank":
+			# rough-sawn, weathered offcut: grey-brown with a streaky grain
+			m.albedo_texture = _grain_texture()
+			m.uv1_triplanar = true
+			m.uv1_scale = Vector3(4.0, 30.0, 4.0)
+			m.roughness = 1.0
+		"tape":
+			m.albedo_color = Color(0.08, 0.08, 0.09)
+			m.roughness = 0.55
+		"wire":
+			m.albedo_color = Color(0.5, 0.48, 0.44)
+			m.metallic = 0.8
+			m.roughness = 0.5
+		"tube":
+			# a strip of old inner tube: the striker's spring
+			m.albedo_color = Color(0.55, 0.1, 0.07)
+			m.roughness = 0.8
 	_mats[id] = m
 	return m
 
@@ -137,6 +163,48 @@ static func _make(id: String) -> ArrayMesh:
 				["metal", _box(0.006, 0.008, 0.008), _at(0, 0.07, -0.155)],          # front sight
 				["metal", _box(0.02, 0.008, 0.008), _at(0, 0.07, 0.025)],            # rear sight
 				["plastic", _box(0.033, 0.006, 0.03), _at(0, -0.075, 0.028, 14)],    # magazine base
+			]
+		"boca_bedj_pistol":
+			# a Boca Bedj: a length of pipe on a plank grip, lashed with wire and tape; a nail on
+			# a strip of inner tube for the striker, a bent rod for the trigger
+			parts = [
+				["rust", _cyl(0.012, 0.2), _at_z(0, 0.055, -0.095)],                # barrel pipe
+				["rust_dark", _cyl(0.0155, 0.014), _at_z(0, 0.055, -0.193)],        # muzzle collar
+				["rust_dark", _cyl(0.017, 0.06), _at_z(0, 0.055, 0.025)],           # breech sleeve
+				["rust_dark", _cyl(0.009, 0.012), _at_z(0, 0.055, 0.058)],          # end cap
+				["wire", _cyl(0.0135, 0.007), _at_z(0, 0.055, -0.04)],              # wire wraps
+				["wire", _cyl(0.0135, 0.007), _at_z(0, 0.055, -0.12)],
+				["plank", _box(0.026, 0.022, 0.16), _at(0, 0.032, -0.03)],          # plank under the barrel
+				["plank", _box(0.03, 0.11, 0.046), _at(0, -0.022, 0.03, 18)],       # grip
+				["tape", _box(0.033, 0.018, 0.049), _at(0, -0.002, 0.027, 18)],     # tape on the grip
+				["tape", _box(0.033, 0.014, 0.049), _at(0, -0.05, 0.042, 18)],
+				["tape", _box(0.03, 0.03, 0.03), _at(0, 0.045, -0.075)],            # tape lashing the pipe on
+				["rust_dark", _cyl(0.0035, 0.05), _at_z(0, 0.068, 0.07)],           # nail striker
+				["tube", _box(0.012, 0.006, 0.07), _at(0, 0.076, 0.045)],           # rubber band
+				["rust_dark", _box(0.004, 0.026, 0.004), _at(0, 0.006, -0.002)],    # trigger rod
+				["rust_dark", _box(0.004, 0.004, 0.05), _at(0, -0.012, -0.012)],    # guard wire
+			]
+		"boca_bedj_shotgun":
+			# the long one: water pipe on a plank stock, three wire lashings, a hinge of bent
+			# strap, the same nail-and-inner-tube striker
+			parts = [
+				["rust", _cyl(0.016, 0.56), _at_z(0, 0.06, -0.31)],                 # barrel pipe
+				["rust_dark", _cyl(0.02, 0.018), _at_z(0, 0.06, -0.59)],            # muzzle collar
+				["rust_dark", _cyl(0.021, 0.12), _at_z(0, 0.06, 0.0)],              # breech (a bigger pipe)
+				["rust_dark", _cyl(0.012, 0.014), _at_z(0, 0.06, 0.066)],           # end cap
+				["wire", _cyl(0.0175, 0.008), _at_z(0, 0.06, -0.12)],               # wire lashings
+				["wire", _cyl(0.0175, 0.008), _at_z(0, 0.06, -0.27)],
+				["wire", _cyl(0.0175, 0.008), _at_z(0, 0.06, -0.44)],
+				["plank", _box(0.034, 0.03, 0.42), _at(0, 0.03, -0.2)],             # fore plank
+				["plank", _box(0.036, 0.075, 0.3), _at(0, 0.02, 0.22, -6)],         # stock
+				["plank", _box(0.032, 0.1, 0.045), _at(0, -0.025, 0.045, 18)],      # grip
+				["tape", _box(0.039, 0.05, 0.04), _at(0, 0.045, 0.08)],             # tape at the joint
+				["tape", _box(0.035, 0.016, 0.048), _at(0, -0.01, 0.043, 18)],
+				["rust_dark", _box(0.04, 0.008, 0.07), _at(0, 0.082, -0.02)],       # hinge strap
+				["rust_dark", _cyl(0.004, 0.06), _at_z(0, 0.08, 0.09)],             # nail striker
+				["tube", _box(0.014, 0.007, 0.09), _at(0, 0.088, 0.06)],            # inner-tube spring
+				["rust_dark", _box(0.004, 0.028, 0.004), _at(0, 0.0, 0.0)],         # trigger rod
+				["rust_dark", _box(0.004, 0.004, 0.055), _at(0, -0.018, -0.01)],    # guard wire
 			]
 		"smg":
 			parts = [
@@ -254,6 +322,58 @@ static func _make(id: String) -> ArrayMesh:
 		st.commit(mesh)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, mat(m))
 	return mesh
+
+
+static var _rust_tex := {}
+
+
+static func _rust_texture(dark: bool) -> Texture2D:
+	if _rust_tex.has(dark):
+		return _rust_tex[dark]
+	var n := FastNoiseLite.new()
+	n.seed = 7 if dark else 3
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = 0.045
+	n.fractal_octaves = 5
+	var g := Gradient.new()
+	if dark:
+		g.offsets = PackedFloat32Array([0.0, 0.45, 0.7, 1.0])
+		g.colors = PackedColorArray([Color(0.09, 0.08, 0.075), Color(0.16, 0.11, 0.08), Color(0.32, 0.15, 0.06), Color(0.45, 0.22, 0.08)])
+	else:
+		g.offsets = PackedFloat32Array([0.0, 0.35, 0.55, 0.75, 1.0])
+		g.colors = PackedColorArray([Color(0.14, 0.12, 0.11), Color(0.3, 0.15, 0.07), Color(0.5, 0.24, 0.08), Color(0.64, 0.33, 0.11), Color(0.42, 0.2, 0.08)])
+	var t := NoiseTexture2D.new()
+	t.width = 128
+	t.height = 128
+	t.seamless = true
+	t.noise = n
+	t.color_ramp = g
+	_rust_tex[dark] = t
+	return t
+
+
+static var _grain: Texture2D
+
+
+static func _grain_texture() -> Texture2D:
+	if _grain:
+		return _grain
+	var n := FastNoiseLite.new()
+	n.seed = 11
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = 0.06
+	n.fractal_octaves = 4
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.4, 0.7, 1.0])
+	g.colors = PackedColorArray([Color(0.2, 0.15, 0.1), Color(0.33, 0.25, 0.17), Color(0.42, 0.34, 0.25), Color(0.5, 0.44, 0.36)])
+	var t := NoiseTexture2D.new()
+	t.width = 128
+	t.height = 128
+	t.seamless = true
+	t.noise = n
+	t.color_ramp = g
+	_grain = t
+	return t
 
 
 ## A flat neon ring broken into dashes (so its turning shows), 1 m across: the pickups' rings

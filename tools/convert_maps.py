@@ -53,7 +53,9 @@ DEFAULT_BUILDING_HEIGHT = 6.0
 DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Morro Curral
                  "sal-maps/topoexport-49FD94.zip",      # west: África 70, Bairro Novo, Palmeira road
                  "sal-maps/topoexport-10AB24.zip",      # north of the centre: Alta Santa Cruz, Hortelã de Cima
-                 "sal-maps/topoexport-3A7837.zip"]      # north-west, overlaps 10AB24 only
+                 "sal-maps/topoexport-3A7837.zip",      # north-west, overlaps 10AB24 only
+                 "sal-maps/topoexport-EBAEE2.zip",      # added 9 Dec 2026
+                 "sal-maps/topoexport-D71F3B.zip"]      # added 9 Dec 2026
 MERGE_MIN_VOTES = 20            # a translation vote this strong...
 MERGE_VOTE_RATIO = 2.0          # ...and this much above the runner-up means the exports really overlap
 ROOT = Path(__file__).resolve().parent.parent
@@ -310,11 +312,34 @@ def translation_vote(src, dst, lim=1500):
     return t, float(top), float(H.max())
 
 
-def align_similarity(src, dst, lim=1500, t0=None, translate_only=False):
+def translation_candidates(src, dst, lim, n=8):
+    """The n strongest translation votes (3 m bins, each peak's neighbours cleared)."""
+    diffs = (dst[None, :, :] - src[:, None, :]).reshape(-1, 2)
+    H, xe, ye = np.histogram2d(diffs[:, 0], diffs[:, 1], bins=[np.arange(-lim, lim, 3.0)] * 2)
+    out = []
+    for _ in range(n):
+        i, j = np.unravel_index(H.argmax(), H.shape)
+        if H[i, j] <= 0:
+            break
+        out.append(np.array([(xe[i] + xe[i + 1]) / 2, (ye[j] + ye[j + 1]) / 2]))
+        H[max(0, i - 3):i + 4, max(0, j - 3):j + 4] = 0
+    return out
+
+
+def align_similarity(src, dst, lim=4000, t0=None, translate_only=False):
     """Find R(theta), t with dst ≈ R src + t (both datasets are in metres, so scale is fixed at 1).
     Coarse translation vote over all point pairs, then ICP on close matches only (the two
-    exports cover different, partly overlapping areas, so most points have no partner)."""
-    t = translation_vote(src, dst, lim)[0] if t0 is None else np.asarray(t0, float)
+    exports cover different, partly overlapping areas, so most points have no partner). With
+    many points the top vote can be a coincidence: the best few votes are each refined and the
+    one matching the most points wins."""
+    if t0 is None:
+        best = None
+        for tc in translation_candidates(src, dst, lim):
+            r = align_similarity(src, dst, lim, t0=tc, translate_only=translate_only)
+            if best is None or (r[4], -r[3]) > (best[4], -best[3]):
+                best = r
+        return best
+    t = np.asarray(t0, float)
     R = np.eye(2)
     cutoff = 8.0
     for it in range(40):
@@ -380,32 +405,104 @@ def place_on_open_buildings(cent, gob):
     return t, top, second, resid, n
 
 
-SEAM_EDGE = 12.0        # m: a road end this close to an export's edge was cut by the export
-SEAM_REACH = 140.0      # m: furthest a cut road is joined to its continuation in a neighbour export
+SEAM_EDGE = 20.0        # m: a road end this close to an export's edge was cut by the export
+SEAM_REACH = 60.0       # m: furthest a cut road is joined to its continuation in a neighbour export
 SEAM_TURN = 35.0        # degrees: the two ends must point at each other within this
 
 
+def _bezier(p0, p1, p2, p3, step=3.0):
+    L = np.linalg.norm(p3 - p0) + 1e-6
+    n = max(2, int(L / step) + 1)
+    t = np.linspace(0.0, 1.0, n)[:, None]
+    return ((1 - t) ** 3) * p0 + 3 * ((1 - t) ** 2) * t * p1 + 3 * (1 - t) * (t ** 2) * p2 + (t ** 3) * p3
+
+
+def _extend(axes, a, k, piece):
+    """Carry road a on along `piece` (which starts at its end k): part of the same road, so later
+    steps don't drop the join as a short stub."""
+    axes[a] = np.vstack([axes[a], piece[1:]]) if k == 1 else np.vstack([piece[::-1][:-1], axes[a]])
+
+
+def _trim_end(axes, a, k, cut):
+    """Shorten road a by up to `cut` m at end k (0: start, 1: end), never below 8 m; returns the
+    new end point."""
+    ax = axes[a] if k == 1 else axes[a][::-1]
+    seg = np.linalg.norm(np.diff(ax, axis=0), axis=1)
+    total = float(seg.sum())
+    cut = min(cut, max(0.0, total - 8.0))
+    left = cut
+    m = len(ax) - 1
+    while left > 1e-6 and m > 0:
+        if seg[m - 1] <= left:
+            left -= seg[m - 1]
+            m -= 1
+        else:
+            t = left / seg[m - 1]
+            p = ax[m] + (ax[m - 1] - ax[m]) * t
+            ax = np.vstack([ax[:m], p])
+            left = 0.0
+            m = -1
+    if m >= 0:
+        ax = ax[:m + 1]
+    axes[a] = ax if k == 1 else ax[::-1]
+    return axes[a][-1] if k == 1 else axes[a][0]
+
+
 def stitch_seams(axes, axis_src, boxes):
-    """Exports cut roads at their frame, and neighbouring exports may leave a gap between them.
-    Join each road end cut by its export's edge to the end of a road from another export that
-    carries on in the same direction (the straight piece crosses the gap)."""
-    def cut_end(a, k):
-        x0, y0, x1, y1 = boxes[axis_src[a]]
-        p = axes[a][0 if k == 0 else -1]
-        return min(p[0] - x0, x1 - p[0], p[1] - y0, y1 - p[1]) < SEAM_EDGE
+    """Exports cut roads at their frame, and the road on the other side of a seam rarely lines up:
+    a gap, or a few metres sideways. Every road left dead-ending at an export edge with more
+    map beyond it is joined to where it carries on:
+      1. to a dead end of another export's road, on a smooth S-curve following both roads
+         (sideways offsets allowed), best pairs first;
+      2. otherwise to the nearest road ahead of it (a T-junction; a vertex is added there so
+         the game's road graph sees the junction)."""
+    axes[:] = [np.asarray(a, float) for a in axes]
+    def frame_edge(p, b):
+        x0, y0, x1, y1 = boxes[b]
+        d = [(p[0] - x0, np.array([-1.0, 0.0])), (x1 - p[0], np.array([1.0, 0.0])),
+             (p[1] - y0, np.array([0.0, -1.0])), (y1 - p[1], np.array([0.0, 1.0]))]
+        return min(d, key=lambda e: e[0])
+    def inside_any(p, skip):
+        return any(x0 <= p[0] <= x1 and y0 <= p[1] <= y1 for k, (x0, y0, x1, y1) in enumerate(boxes) if k != skip)
+    # all road points (every 3 m) in a hash, to tell dead ends and to find roads ahead
+    CELL = 16.0
+    grid = {}
+    for a, ax in enumerate(axes):
+        for q in resample(ax, 3.0):
+            grid.setdefault((int(q[0] // CELL), int(q[1] // CELL)), []).append((a, q))
+    def near_pts(p, r):
+        out = []
+        cx, cy = int(p[0] // CELL), int(p[1] // CELL)
+        k = int(r // CELL) + 1
+        for i in range(cx - k, cx + k + 1):
+            for j in range(cy - k, cy + k + 1):
+                out += grid.get((i, j), [])
+        return out
+    def is_other_end(b, v, src):
+        """v (on road b) is the cut-off end of a road from another export: two roads stopping
+        face to face at a seam don't meet yet."""
+        return axis_src[b] != src and min(np.linalg.norm(v - axes[b][0]), np.linalg.norm(v - axes[b][-1])) < 8.0
     ends = []
     for a, ax in enumerate(axes):
-        ax = np.asarray(ax)
+        if axis_src[a] < 0 or len(ax) < 2:
+            continue
         for k in (0, 1):
-            if not cut_end(a, k):
-                continue
             p = ax[0] if k == 0 else ax[-1]
             q = ax[min(3, len(ax) - 1)] if k == 0 else ax[max(-4, -len(ax))]
-            d = p - q
-            n = np.linalg.norm(d)
-            if n > 1e-6:
-                ends.append((a, k, p, d / n))
-    used = set()
+            dvec = p - q
+            n = np.linalg.norm(dvec)
+            if n < 1e-6:
+                continue
+            dvec = dvec / n
+            dist, out = frame_edge(p, axis_src[a])
+            if dist > SEAM_EDGE or not inside_any(p + out * 20.0, axis_src[a]):
+                continue                               # not at a seam (the map's outer edge, or mid-export)
+            if any(b != a and np.linalg.norm(v - p) < 6.0 and not is_other_end(b, v, axis_src[a])
+                   for b, v in near_pts(p, 6.0)):
+                continue                               # already meets another road (not just its cut end)
+            ends.append((a, k, p, dvec))
+    cos_g = math.cos(math.radians(75.0))
+    cos_par = math.cos(math.radians(55.0))
     pairs = []
     for i, (a, ka, pa, da) in enumerate(ends):
         for j in range(i + 1, len(ends)):
@@ -414,24 +511,81 @@ def stitch_seams(axes, axis_src, boxes):
                 continue
             gap = pb - pa
             L = np.linalg.norm(gap)
-            if L > SEAM_REACH or L < 0.5:
+            if L > SEAM_REACH or L < 0.3:
                 continue
             g = gap / L
-            cos_t = math.cos(math.radians(SEAM_TURN))
-            if np.dot(da, g) < cos_t or np.dot(db, -g) < cos_t:
-                continue
-            pairs.append((L, i, j))
+            fa, fb = float(np.dot(da, g)), float(np.dot(db, -g))
+            if float(np.dot(da, -db)) < cos_par:
+                continue                               # not the same road carrying on
+            ahead = float(np.dot(gap, da))
+            side = float(np.linalg.norm(gap - ahead * da))
+            if side > 15.0 or ahead < -6.0:
+                continue                               # too far sideways, or overlapping backwards
+            if L > 25.0 and (fa < cos_g or fb < cos_g):
+                continue                               # far apart: they must point at each other
+            pairs.append((L + 2.0 * side, i, j, L))
     pairs.sort()
-    joins = []
-    for L, i, j in pairs:
+    used = set()
+    n_pair = n_tee = 0
+    for _score, i, j, L in pairs:
         if i in used or j in used:
             continue
         used |= {i, j}
-        joins.append(np.array([ends[i][2], ends[j][2]]))
-    for seg in joins:
-        axes.append(seg)
-        axis_src.append(-1)
-    log(f"merge: {len(joins)} roads joined across export seams")
+        a, ka, pa, da = ends[i]
+        b, kb, pb, db = ends[j]
+        # sideways offset between the two: trim both back so the S-curve has room to be gentle
+        g = pb - pa
+        side = float(np.linalg.norm(g - np.dot(g, da) * da))
+        if side > 0.5:
+            cut = min(14.0, 5.0 * side)
+            pa = _trim_end(axes, a, ka, cut)
+            pb = _trim_end(axes, b, kb, cut)
+            L = float(np.linalg.norm(pb - pa))
+        h = max(L * 0.4, 3.0)
+        _extend(axes, a, ka, _bezier(pa, pa + da * h, pb + db * h, pb))
+        n_pair += 1
+    # T-junctions for the rest
+    cos_t = math.cos(math.radians(40.0))
+    for i, (a, ka, pa, da) in enumerate(ends):
+        if i in used:
+            continue
+        best = None
+        for b, v in near_pts(pa, 32.0):
+            if b == a:
+                continue
+            to = v - pa
+            L = np.linalg.norm(to)
+            if L < 1.0 or L > 32.0:
+                continue
+            c = float(np.dot(da, to / L))
+            if c < cos_t:
+                continue
+            score = L * (2.0 - c)
+            if best is None or score < best[0]:
+                best = (score, b, v, L)
+        if best is None:
+            continue
+        _s, b, v, L = best
+        ax = axes[b]
+        k = int(np.argmin(np.linalg.norm(ax - v, axis=1)))
+        if np.linalg.norm(ax[k] - v) > 2.0:            # make the meeting point a vertex of that road
+            seg = np.linalg.norm(np.diff(ax, axis=0), axis=1)
+            best_k, best_d = 0, 1e9
+            for m in range(len(ax) - 1):
+                ab = ax[m + 1] - ax[m]
+                t = float(np.clip(np.dot(v - ax[m], ab) / max(np.dot(ab, ab), 1e-9), 0, 1))
+                d = np.linalg.norm(ax[m] + ab * t - v)
+                if d < best_d:
+                    best_k, best_d = m, d
+            axes[b] = np.insert(ax, best_k + 1, v, axis=0)
+        _extend(axes, a, ka, _bezier(pa, pa + da * L * 0.45, v - (v - pa) * 0.2, v))
+        used.add(i)
+        for j2, (b2, kb2, pb2, _db2) in enumerate(ends):   # the road it joined counts as joined there too
+            if j2 not in used and b2 == b and np.linalg.norm(pb2 - v) < 12.0:
+                used.add(j2)
+        n_tee += 1
+    log(f"merge: seams: {len(ends)} roads dead-ending at an export edge; {n_pair} joined to their "
+        f"continuation, {n_tee} to the road ahead, {len(ends) - len(used)} left")
 
 
 def merge_topos(parts, open_buildings=None):
@@ -583,21 +737,73 @@ def _feather(hm, h2, both, step):
     return out
 
 
+SEAM_HEAL = 40.0   # m: each side of a seam the ground is eased towards a blurred copy (no steps)
+
+
+def _box_blur(a, r):
+    """Mean over a (2r+1)² square, three times over (close to a Gaussian), edges clamped."""
+    for _ in range(3):
+        for ax in (0, 1):
+            p = np.pad(a, [(r, r) if k == ax else (0, 0) for k in (0, 1)], mode="edge")
+            c = np.cumsum(p, axis=ax, dtype=np.float64)
+            c = np.concatenate([np.zeros_like(np.take(c, [0], axis=ax)), c], axis=ax)
+            a = ((np.take(c, range(2 * r + 1, c.shape[ax]), axis=ax) - np.take(c, range(0, c.shape[ax] - 2 * r - 1), axis=ax)) / (2 * r + 1)).astype(np.float32)
+    return a
+
+
+def _heal_seams(hm, owner, step):
+    """Where the ground comes from a different export (or the filled gap between two), the two
+    rarely meet exactly: steps of a metre or more along a straight line. Near every such seam the
+    height is eased towards a blurred copy, fully at the seam and not at all SEAM_HEAL m away."""
+    seam = np.zeros(hm.shape, bool)
+    seam[:, 1:] |= owner[:, 1:] != owner[:, :-1]
+    seam[:, :-1] |= owner[:, 1:] != owner[:, :-1]
+    seam[1:, :] |= owner[1:, :] != owner[:-1, :]
+    seam[:-1, :] |= owner[1:, :] != owner[:-1, :]
+    if not seam.any():
+        return hm
+    n = int(round(SEAM_HEAL / step))
+    dist = np.full(hm.shape, n + 1, np.int32)
+    dist[seam] = 0
+    front = seam.copy()
+    for d in range(1, n + 1):
+        g = front.copy()
+        g[1:, :] |= front[:-1, :]
+        g[:-1, :] |= front[1:, :]
+        g[:, 1:] |= front[:, :-1]
+        g[:, :-1] |= front[:, 1:]
+        new = g & (dist > d)
+        dist[new] = d
+        front = new
+    x = np.clip(1.0 - dist / n, 0.0, 1.0)
+    w = (x * x * (3 - 2 * x)).astype(np.float32)
+    soft = _box_blur(hm.astype(np.float32), max(1, int(round(10.0 / step))))
+    before = max(float(np.abs(np.diff(hm, axis=0))[seam[1:]].max()), float(np.abs(np.diff(hm, axis=1))[seam[:, 1:]].max()))
+    out = hm * (1.0 - w) + soft * w
+    after = max(float(np.abs(np.diff(out, axis=0))[seam[1:]].max()), float(np.abs(np.diff(out, axis=1))[seam[:, 1:]].max()))
+    log(f"merge: seams eased over {int((w > 0).sum())} cells ({SEAM_HEAL:.0f} m each side): biggest step {before:.2f} -> {after:.2f} m")
+    return out
+
+
 def merged_heightmap(tris, boxes, W, H, step):
     """Rasterizes each export on the union grid; the first export wins, later ones are shifted
-    in height to agree with it where they overlap, and the gaps of the union are filled."""
+    in height to agree with it where they overlap, and the gaps of the union are filled; then
+    the seams between them are eased."""
     hm = None
+    owner = None
     for i, tt in enumerate(tris):
         h = rasterize_heightmap(tt, W, H, step, fill=False)
         if hm is None:
             hm = h
+            owner = np.where(np.isnan(h), -1, 0).astype(np.int16)
             continue
         both = ~np.isnan(hm) & ~np.isnan(h)
         dz = float(np.median(hm[both] - h[both])) if both.any() else 0.0
         log(f"merge: export {i + 1} height offset {dz:+.2f} m over {int(both.sum())} shared cells")
         hm = _feather(hm, h + dz, both, step)
+        owner = np.where(np.isnan(hm) & ~np.isnan(h), i, owner).astype(np.int16)
         hm = np.where(np.isnan(hm), h + dz, hm)
-    return fill_holes(hm), np.isnan(hm)
+    return _heal_seams(fill_holes(hm), owner, step), np.isnan(hm)
 
 
 # ----------------------------------------------------------------- main -------
@@ -792,6 +998,8 @@ def main():
     green = [[[round(float(x), 3), round(float(z), 3)] for x, z in to_godot(p)] for p in topo["green"]]
     log(f"green areas: {len(green)}")
 
+    buildings = drop_overlapping(buildings)
+
     # --- OpenStreetMap: landmarks, POI names, street and district names ----------
     landmarks = {"areas": [], "points": [], "places": []}
     if Path(args.osm).exists():
@@ -873,6 +1081,36 @@ def main():
         import districts     # neighbourhoods + fictional street names on top of the output
         sys.argv = sys.argv[:1]
         districts.main()
+
+
+BUILDING_OVERLAP = 0.25   # two footprints sharing this much of the smaller one: the same building twice
+
+
+def drop_overlapping(buildings):
+    """Along a seam one export holds a building cut in half by its frame and the next export the
+    whole one; both survive the merge and stand inside each other. Keep the bigger of any two
+    footprints that overlap by more than BUILDING_OVERLAP of the smaller one."""
+    from shapely.geometry import Polygon
+    from shapely.strtree import STRtree
+    polys = [Polygon(b["footprint"]).buffer(0) for b in buildings]
+    tree = STRtree(polys)
+    drop = set()
+    order = sorted(range(len(polys)), key=lambda i: -polys[i].area)
+    for i in order:
+        if i in drop:
+            continue
+        for j in tree.query(polys[i]):
+            j = int(j)
+            if j == i or j in drop:
+                continue
+            small = min(polys[i].area, polys[j].area)
+            if small > 0 and polys[i].intersection(polys[j]).area > BUILDING_OVERLAP * small:
+                drop.add(j if polys[j].area <= polys[i].area else i)
+    kept = [b for k, b in enumerate(buildings) if k not in drop]
+    for k, b in enumerate(kept):
+        b["id"] = k
+    log(f"buildings: {len(drop)} dropped that stood inside another (the same building from two exports)")
+    return kept
 
 
 def h_grid(hm, ox, oz, gx, gz):

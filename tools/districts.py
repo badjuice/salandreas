@@ -28,8 +28,8 @@ from PIL import Image, ImageDraw
 DATA = Path(__file__).resolve().parent.parent / "data" / "espargos"
 SEED = 7
 TARGET_AREA = 95_000.0          # m² per district (the town is about 1 km²)
-SPLIT_BLOCK = 0.7               # blocks bigger than this × target are cut into pieces
-PIECE = 0.45                    # ... of about this × target, so the balancing has room
+SPLIT_BLOCK = 0.45              # blocks bigger than this × target are cut into pieces
+PIECE = 0.25                    # ... of about this × target, so the balancing has room
 LAND_MIN = 0.4                  # height above sea level that counts as land
 SPLIT_CLASSES = ("major", "minor", "unknown")
 
@@ -70,6 +70,33 @@ EXTRA_NAMES = [
     ("Zona Aeroporto", (-700.0, 300.0)),
     ("Ponta Leme Velho", (-500.0, -500.0)),
     ("Alto do Farol", (100.0, -600.0)),
+    # more for the bigger map (v0.20: six exports, mostly north and west of the centre)
+    ("Monte Vermelho", (-300.0, -1500.0)),
+    ("Rocha Salina", (450.0, -1450.0)),
+    ("Baía da Fiura", (-750.0, -1400.0)),
+    ("Joaquim Petinha", (150.0, -1250.0)),
+    ("Lomba", (-450.0, -1200.0)),
+    ("Covoada", (650.0, -1250.0)),
+    ("Tanque Velho", (-100.0, -1400.0)),
+    ("Achada Grande", (850.0, -900.0)),
+    ("Lajedo", (-650.0, -1050.0)),
+    ("Fontainhas", (300.0, -1100.0)),
+    ("Ribeira da Fonte", (-350.0, -1000.0)),
+    ("Chã de Pedras", (550.0, -950.0)),
+    ("Cova Funda", (-50.0, -1150.0)),
+    ("Morro Branco", (-850.0, -700.0)),
+    ("Terra Branca", (-200.0, -800.0)),
+    ("Chã de Areia", (-550.0, -800.0)),
+    ("Ponta do Morro", (900.0, -500.0)),
+    ("Monte Largo", (750.0, -800.0)),
+    ("Lajinha", (-700.0, 200.0)),
+    ("Achadinha", (-300.0, 300.0)),
+    ("Tchon de Baixo", (350.0, 600.0)),
+    ("Salineiros", (1000.0, 100.0)),
+    ("Cabeça de Vaca", (-1000.0, -200.0)),
+    ("Brandão", (100.0, 800.0)),
+    ("Rotcha Fora", (-850.0, 750.0)),
+    ("Morrinho Branco", (650.0, 700.0)),
 ]
 FORCED = {"Morro Curral": "volcano"}     # name -> place type that must own its own district
 
@@ -247,6 +274,10 @@ def main():
 
     # --- block adjacency: blocks touching across a road -----------------------------------
     full = fill_from_neighbours(blocks, land)
+    # weigh each block with the road and beach it will be given at the end (fill_from_neighbours
+    # below), or districts on a long beach end up far bigger than the balancing thought
+    fa = np.bincount(full.ravel(), minlength=int(blocks.max()) + 1) * cell
+    b_area = np.array([max(fa[b], ba) for b, ba in zip(ids, b_area)])
     idx = {b: i for i, b in enumerate(ids)}
     nbrs = [set() for _ in ids]
     for sh in ((0, 1), (1, 0)):
@@ -274,7 +305,7 @@ def main():
 
     # --- start: area-weighted k-means on blocks, then grow by the graph -------------------
     best = None
-    for attempt in range(12):
+    for attempt in range(36):
         pick = [rng.choice(len(ids), p=b_area / b_area.sum())]
         while len(pick) < k_total:     # k-means++ seeding, area weighted
             d = ((b_cent[:, None, :] - b_cent[pick][None]) ** 2).sum(-1).min(1) * b_area
@@ -287,7 +318,7 @@ def main():
                     cent[i] = (b_cent[a == i] * b_area[a == i, None]).sum(0) / b_area[a == i].sum()
         a = balance(a, k_total, b_area, b_cent, nbrs, connected, target)
         area = np.bincount(a, weights=b_area, minlength=k_total)
-        spread = np.abs(area / target - 1.0).max()
+        spread = np.abs(area / area.mean() - 1.0).max()      # as even as possible among themselves
         if best is None or spread < best[0]:
             best = (spread, a.copy())
     a = best[1]
@@ -443,7 +474,7 @@ def balance(a, k, area_b, cent_b, nbrs, connected, target):
                         a[u] = max(votes, key=votes.get)
             members = [i for i in range(len(a)) if a[i] == d]
             break
-    for _ in range(4000):
+    for _ in range(12000):
         area = np.bincount(a, weights=area_b, minlength=k)
         cent = np.array([(cent_b[a == d] * area_b[a == d, None]).sum(0) / max(area[d], 1.0) for d in range(k)])
         best, best_gain = None, 1e-4

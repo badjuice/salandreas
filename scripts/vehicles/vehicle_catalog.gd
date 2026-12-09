@@ -13,55 +13,58 @@ extends RefCounted
 ##
 ## Physics (see Vehicle): mass kg, engine N (at the wheels, total), top m/s, grip = road tyre
 ## friction, offroad_grip = multiplier off the paved roads, offroad_drag = extra slowing on
-## sand and rock (1/s), steer = max wheel angle (deg), cam = chase-camera distance and height.
+## sand and rock (1/s), off_top = top speed off the road (km/h: ruts, stones and soft sand),
+## off_kw = power at the wheels off the road (kW: what limits a climb), crawl = low-range pull
+## off the road at walking pace (x engine; 4x4s), steer = max wheel angle (deg), cam = chase-camera distance and height,
+## health = how much it takes before it burns and blows up (VehicleDamage; GTA cars: 1000).
 
 const IDS := ["nakato_dynamo", "nakato_aluguer", "nakato_hilo", "duna_cruiser", "brutus_monstro", "ventania_450"]
 
 const SPECS := {
 	"nakato_dynamo": {
 		"name": "Dynamo", "make": "Nakato", "badge": "NAKATO DYNAMO", "kind": "truck",
-		"mass": 3400.0, "engine": 14500.0, "top": 27.0, "brake": 26000.0, "grip": 1.05,
-		"offroad_grip": 0.6, "offroad_drag": 0.35, "steer": 34.0,
+		"health": 1500.0, "mass": 3400.0, "engine": 16000.0, "top": 27.0, "brake": 26000.0, "grip": 1.05,
+		"offroad_grip": 0.6, "offroad_drag": 0.04, "off_top": 62.0, "off_kw": 75.0, "crawl": 1.0, "steer": 34.0,
 		"radius": 0.42, "tyre_w": 0.26, "track": 1.62, "axles": [1.75, -1.7], "dual_rear": true,
 		"travel": 0.17, "com_y": 0.75, "cam": [9.0, 2.6],
 		"colors": [Color(0.72, 0.07, 0.06)],     # always red
 	},
 	"nakato_aluguer": {
 		"name": "Aluguer", "make": "Nakato", "badge": "NAKATO ALUGUER", "kind": "van",
-		"mass": 2100.0, "engine": 10500.0, "top": 36.0, "brake": 19000.0, "grip": 1.05,
-		"offroad_grip": 0.62, "offroad_drag": 0.28, "steer": 36.0,
+		"health": 1100.0, "mass": 2100.0, "engine": 10500.0, "top": 36.0, "brake": 19000.0, "grip": 1.05,
+		"offroad_grip": 0.62, "offroad_drag": 0.06, "off_top": 80.0, "off_kw": 80.0, "crawl": 1.0, "steer": 36.0,
 		"radius": 0.36, "tyre_w": 0.22, "track": 1.62, "axles": [1.45, -1.55], "dual_rear": false,
 		"travel": 0.16, "com_y": 0.72, "cam": [7.6, 2.2],
 		"colors": [Color(0.95, 0.95, 0.94), Color(0.95, 0.95, 0.94), Color(0.78, 0.79, 0.80), Color(0.86, 0.76, 0.42)],
 	},
 	"nakato_hilo": {
 		"name": "Hilo", "make": "Nakato", "badge": "NAKATO HILO", "kind": "pickup",
-		"mass": 1850.0, "engine": 11500.0, "top": 42.0, "brake": 18000.0, "grip": 1.12,
-		"offroad_grip": 0.88, "offroad_drag": 0.06, "steer": 36.0,
+		"health": 1000.0, "mass": 1850.0, "engine": 11500.0, "top": 42.0, "brake": 18000.0, "grip": 1.12,
+		"offroad_grip": 0.88, "offroad_drag": 0.02, "off_top": 118.0, "off_kw": 110.0, "crawl": 1.35, "steer": 36.0,
 		"radius": 0.39, "tyre_w": 0.25, "track": 1.56, "axles": [1.5, -1.5], "dual_rear": false,
 		"travel": 0.2, "com_y": 0.65, "cam": [6.6, 2.0],
 		"colors": [Color(0.94, 0.94, 0.93), Color(0.72, 0.73, 0.75), Color(0.62, 0.08, 0.08), Color(0.10, 0.11, 0.12), Color(0.18, 0.33, 0.55)],
 	},
 	"duna_cruiser": {
 		"name": "Duna Cruiser", "make": "Nakato", "badge": "DUNA CRUISER", "kind": "wagon",
-		"mass": 2250.0, "engine": 13500.0, "top": 40.0, "brake": 20000.0, "grip": 1.1,
-		"offroad_grip": 0.95, "offroad_drag": 0.03, "steer": 35.0,
+		"health": 1250.0, "mass": 2250.0, "engine": 13500.0, "top": 40.0, "brake": 20000.0, "grip": 1.1,
+		"offroad_grip": 1.0, "offroad_drag": 0.015, "off_top": 112.0, "off_kw": 125.0, "crawl": 1.6, "steer": 35.0,
 		"radius": 0.41, "tyre_w": 0.27, "track": 1.58, "axles": [1.4, -1.45], "dual_rear": false,
 		"travel": 0.22, "com_y": 0.72, "cam": [7.0, 2.1],
 		"colors": [Color(0.94, 0.93, 0.90), Color(0.80, 0.72, 0.56), Color(0.30, 0.36, 0.26), Color(0.70, 0.71, 0.72)],
 	},
 	"brutus_monstro": {
 		"name": "Monstro", "make": "Brutus", "badge": "BRUTUS MONSTRO", "kind": "quad",
-		"mass": 380.0, "engine": 3300.0, "top": 30.0, "brake": 4200.0, "grip": 1.15,
-		"offroad_grip": 1.0, "offroad_drag": 0.0, "steer": 32.0,
+		"health": 650.0, "mass": 380.0, "engine": 3300.0, "top": 30.0, "brake": 4200.0, "grip": 1.15,
+		"offroad_grip": 1.0, "offroad_drag": 0.0, "off_top": 95.0, "off_kw": 26.0, "crawl": 1.2, "steer": 32.0,
 		"radius": 0.42, "tyre_w": 0.34, "track": 1.3, "axles": [0.68, -0.66], "dual_rear": false,
 		"travel": 0.2, "com_y": 0.55, "cam": [4.6, 1.6],
 		"colors": [Color(0.78, 0.10, 0.08), Color(0.95, 0.78, 0.10), Color(0.12, 0.12, 0.13), Color(0.20, 0.55, 0.20)],
 	},
 	"ventania_450": {
 		"name": "450 EXC", "make": "Ventania", "badge": "VENTANIA 450 EXC", "kind": "bike",
-		"mass": 230.0, "engine": 2300.0, "top": 38.0, "brake": 2800.0, "grip": 1.2,
-		"offroad_grip": 0.97, "offroad_drag": 0.0, "steer": 26.0,
+		"health": 500.0, "mass": 230.0, "engine": 2300.0, "top": 38.0, "brake": 2800.0, "grip": 1.2,
+		"offroad_grip": 0.97, "offroad_drag": 0.0, "off_top": 128.0, "off_kw": 24.0, "crawl": 1.0, "steer": 26.0,
 		"radius": 0.36, "tyre_w": 0.11, "track": 0.5, "axles": [0.74, -0.72], "dual_rear": false,
 		"travel": 0.2, "com_y": 0.55, "cam": [4.2, 1.6],
 		"colors": [Color(0.97, 0.42, 0.02), Color(0.97, 0.42, 0.02), Color(0.95, 0.95, 0.95)],

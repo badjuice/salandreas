@@ -2,7 +2,7 @@ shader_type canvas_item;
 
 // Round minimap: clips the viewport texture to a circle and draws a border ring.
 
-uniform float border_width = 0.055;
+uniform float border_width = 0.075;    // of the radius; Minimap.BORDER must match
 uniform vec4 border_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 
 void fragment() {

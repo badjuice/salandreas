@@ -44,6 +44,7 @@ static func spray(parent: Node, pos: Vector3, dir: Vector3, n := 14, speed := 2.
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(p)
 	p.global_position = pos
+	Fx.placed(p)
 	parent.get_tree().create_timer(1.5).timeout.connect(p.queue_free)
 
 
@@ -123,6 +124,7 @@ static func mist(parent: Node, pos: Vector3, size := 0.22) -> void:
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(p)
 	p.global_position = pos
+	Fx.placed(p)
 	parent.get_tree().create_timer(1.0).timeout.connect(p.queue_free)
 
 

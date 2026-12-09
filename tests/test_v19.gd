@@ -68,7 +68,8 @@ func _run() -> void:
 	_check(cross2.visible and not player.gun.aiming, "the centre dot shows on foot")
 
 	# --- an empty car runs down quickly ------------------------------------------------------
-	var v := _nearest_car()
+	var v := _clear_car()
+	_check(v != null, "a parked car with 60 m of clear road ahead")
 	if v:
 		v.global_position = v.global_position + Vector3.UP * 0.4
 		await _frames(30)
@@ -131,6 +132,32 @@ func _nearest_car() -> Vehicle:
 				bd = d
 				best = v
 	return best
+
+
+## The nearest parked car with nothing in front of it for 60 m and level ground there (it is
+## pushed forward and must roll to a stop by itself, not into something).
+func _clear_car() -> Vehicle:
+	var cars: Array = []
+	for n in get_nodes_in_group("vehicles"):
+		var v := n as Vehicle
+		if v and v.has_doors() and not v.has_meta("traffic") and v.driver == null:
+			cars.append(v)
+	cars.sort_custom(func(a: Vehicle, b: Vehicle) -> bool:
+		return a.global_position.distance_to(player.global_position) < b.global_position.distance_to(player.global_position))
+	var space := player.get_world_3d().direct_space_state
+	for v: Vehicle in cars:
+		var f := -v.global_basis.z
+		f = Vector3(f.x, 0, f.z).normalized()
+		var from := v.global_position + Vector3.UP * 0.9 + f * 3.0
+		var q := PhysicsRayQueryParameters3D.create(from, from + f * 60.0, 1 | 4 | 8 | 16, [v.get_rid()])
+		if not space.intersect_ray(q).is_empty():
+			continue
+		var g := PhysicsRayQueryParameters3D.create(v.global_position + f * 60.0 + Vector3.UP * 40.0, v.global_position + f * 60.0 + Vector3.DOWN * 40.0, 1)
+		var hit := space.intersect_ray(g)
+		if hit.is_empty() or absf((hit.position as Vector3).y - v.global_position.y) > 3.0:
+			continue
+		return v
+	return null
 
 
 func _check(ok: bool, what: String) -> void:

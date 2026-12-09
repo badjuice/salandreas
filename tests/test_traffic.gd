@@ -94,11 +94,19 @@ func _run() -> void:
 		var wp := p._walk_point(0.0)
 		if Vector2(wp.x - p.global_position.x, wp.z - p.global_position.z).length() < 2.5:
 			walk_ok += 1
+		else:
+			# or on a street (road or sidewalk), crossing at a junction
+			var pr := graph.nearest(p.global_position, 20.0, true)
+			if int(pr[0]) >= 0:
+				var at: Vector3 = graph.sample(pr[0], graph.project(pr[0], p.global_position))[0]
+				var half := graph.widths[int(pr[0])] * 0.5 + graph.sidewalks[int(pr[0])] + 0.5
+				if Vector2(at.x - p.global_position.x, at.z - p.global_position.z).length() < half:
+					walk_ok += 1
 	_check(walk_ok >= walkers.size() - 1, "pedestrians keep to the streets (%d of %d)" % [walk_ok, walkers.size()])
 
 	# --- stops behind the player -----------------------------------------------------------
 	traffic.enabled = false
-	var car: Vehicle = _fastest(driving)
+	var car: Vehicle = _fastest(driving, graph)
 	var ai: TrafficDriver = car.ai
 	var fwd := -car.global_basis.z
 	var ahead := graph.lane_point(ai.road, ai.s + 30.0 * ai.dir, ai.dir, ai.lane)
@@ -220,12 +228,18 @@ func _run() -> void:
 	quit(1 if failures else 0)
 
 
-func _fastest(list: Array) -> Vehicle:
-	var best: Vehicle = list[0]
+## The fastest car with 45 m of its road still ahead (the player is put 30 m in front of it;
+## near a road's end that spot would be clamped to the junction, right under its nose).
+func _fastest(list: Array, graph: RoadGraph) -> Vehicle:
+	var best: Vehicle = null
 	for v: Vehicle in list:
-		if v.speed() > best.speed():
+		var ai: TrafficDriver = v.ai
+		var left := graph.length(ai.road) - ai.s if ai.dir > 0 else ai.s
+		if left < 45.0:
+			continue
+		if best == null or v.speed() > best.speed():
 			best = v
-	return best
+	return best if best else list[0]
 
 
 ## Middle of the stadium pitch: flat and open.

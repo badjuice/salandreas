@@ -51,12 +51,17 @@ static func rows_for(id: String) -> Array:
 	if WeaponCatalog.is_gun(id):
 		var best := _best()
 		var rpm := 60.0 / float(s.rate)
-		rows.append(["Damage", "%d" % roundi(float(s.damage) * int(s.get("pellets", 1))), float(s.damage) / best.damage])
+		var total := float(s.damage) * int(s.get("pellets", 1))
+		rows.append(["Damage", "%d" % roundi(total) + (" (%d pellets)" % int(s.pellets) if int(s.get("pellets", 1)) > 1 else ""), minf(1.0, total / best.damage)])
 		rows.append(["Fire rate", "%d rpm %s" % [roundi(rpm), "auto" if s.auto else "semi"], rpm / best.rpm])
 		# accuracy from the aimed cone: 0° = 100 %, 2.5° = 0 %
 		var acc := clampf(1.0 - float(s.spread) / 2.5, 0.05, 1.0)
 		rows.append(["Accuracy", "%d %%" % roundi(acc * 100.0), acc])
-		rows.append(["Range", "%d m" % roundi(float(s.range)), float(s.range) / best.range])
+		if s.has("far"):
+			# falloff guns: the distance they still hurt at
+			rows.append(["Range", "close: %d m" % roundi(float(s.far)), float(s.far) / best.range])
+		else:
+			rows.append(["Range", "%d m" % roundi(float(s.range)), float(s.range) / best.range])
 		rows.append(["Magazine", "%d" % int(s.clip), -1.0])
 		rows.append(["Max carried", "%d + %d" % [int(s.clip), int(s.get("max", 0))], -1.0])
 		rows.append(["Reload", "%.1f s" % float(s.reload), -1.0])

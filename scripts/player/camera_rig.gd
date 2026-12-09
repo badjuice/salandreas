@@ -25,6 +25,9 @@ var aiming := false
 @export var aim_fov := 50.0
 var _aim := 0.0
 var _shake := 0.0
+var _shake_t := 0.0
+var _applied_punch := 0.0
+var _punch := 0.0             # FOV kick (degrees), an explosion's blast or a heavy shot
 ## Which shoulder the aim camera sits over: 1 right, -1 left (Shift while aiming swaps it).
 var shoulder := 1.0
 var _side := 1.0
@@ -118,11 +121,18 @@ func _process(delta: float) -> void:
 			yaw_node.rotation.y = lerp_angle(yaw_node.rotation.y, want, k)
 			pitch_node.rotation.x = lerp_angle(pitch_node.rotation.x, deg_to_rad(-12.0), k)
 		fov_goal = base_fov + clampf(spd / 35.0, 0.0, 1.0) * 14.0
-	camera.fov = lerpf(camera.fov, fov_goal, 1.0 - exp(-(10.0 if zoom_fov > 0.0 else 4.0) * delta))
+	# the punch rides on top of the eased field of view (taken off before easing, put back after)
+	var fov_base := lerpf(camera.fov - _applied_punch, fov_goal, 1.0 - exp(-(10.0 if zoom_fov > 0.0 else 4.0) * delta))
+	_punch = move_toward(_punch, 0.0, delta * maxf(12.0, absf(_punch) * 6.0))
+	_applied_punch = _punch
+	camera.fov = fov_base + _punch
+	# shake: a few sines at odd rates (smooth, not frame-to-frame noise), a little roll
 	_shake = maxf(0.0, _shake - delta * 1.1)
-	var sk := _shake * _shake * 0.25
-	camera.h_offset = randf_range(-sk, sk)
-	camera.v_offset = randf_range(-sk, sk)
+	_shake_t += delta * (18.0 + 10.0 * _shake)
+	var sk := _shake * _shake * 0.3
+	camera.h_offset = (sin(_shake_t * 1.0) * 0.6 + sin(_shake_t * 2.3 + 1.7) * 0.4) * sk
+	camera.v_offset = (sin(_shake_t * 1.3 + 0.5) * 0.6 + sin(_shake_t * 2.9 + 2.2) * 0.4) * sk
+	camera.rotation.z = sin(_shake_t * 0.9 + 0.3) * sk * 0.05
 
 
 ## Shift while aiming: over the other shoulder.
@@ -140,6 +150,11 @@ func zoom_step(dir: int) -> void:
 ## An explosion nearby: the camera shakes (0..1), dying away over a second.
 func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
+
+
+## A kick of the field of view (degrees; positive widens): a blast's push, a heavy gun's shot.
+func punch(degrees: float) -> void:
+	_punch = degrees if absf(degrees) > absf(_punch) else _punch
 
 
 func yaw() -> float:

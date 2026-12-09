@@ -28,6 +28,7 @@ static func launch(parent: Node, id: String, from: Vector3, vel: Vector3, by: No
 	t.name = "Thrown_" + id
 	parent.add_child(t)
 	t.global_position = from
+	t.reset_physics_interpolation()
 	t.linear_velocity = vel
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()

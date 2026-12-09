@@ -139,6 +139,21 @@ func _bar(r: Rect2, frac: float, col: Color, flash: float) -> void:
 		draw_rect(r, Color(1, 1, 1, flash * 1.6))
 
 
+## The outline of a rounded rectangle (corner radius rad, seg points per corner), clockwise.
+static func rounded_rect(r: Rect2, rad: float, seg: int) -> PackedVector2Array:
+	rad = minf(rad, minf(r.size.x, r.size.y) * 0.5)
+	var pts := PackedVector2Array()
+	var corners := [[r.position + Vector2(r.size.x - rad, rad), -PI * 0.5],
+		[r.position + r.size - Vector2(rad, rad), 0.0],
+		[r.position + Vector2(rad, r.size.y - rad), PI * 0.5],
+		[r.position + Vector2(rad, rad), PI]]
+	for cn in corners:
+		for i in seg + 1:
+			var a: float = float(cn[1]) + PI * 0.5 * i / seg
+			pts.append((cn[0] as Vector2) + Vector2(cos(a), sin(a)) * rad)
+	return pts
+
+
 func _draw_stars(y: float) -> void:
 	if player.stats.wanted <= 0:
 		return
@@ -171,22 +186,22 @@ func _star_points(c: Vector2, outer: float, inner: float) -> PackedVector2Array:
 	return pts
 
 
-var _slot_box: StyleBoxFlat
-
-
-## The weapon slot: a rounded square in the weapon's colour (as on the wheel) with a black
-## rim, the white icon on it.
+## The weapon slot: a rounded square in the weapon's colour (as on the wheel), lit from above:
+## a gradient from a lighter top to a darker bottom, with a black rim and the white icon on it.
 func _draw_weapon_icon(r: Rect2) -> void:
-	if _slot_box == null:
-		_slot_box = StyleBoxFlat.new()
-		_slot_box.set_corner_radius_all(int(ICON_RADIUS))
-		_slot_box.set_border_width_all(3)
-		_slot_box.border_color = Color(0, 0, 0, 0.9)
-		_slot_box.anti_aliasing = true
 	var col := WeaponCatalog.color_of(player.stats.weapon)
-	col.a = 0.92
-	_slot_box.bg_color = col
-	draw_style_box(_slot_box, r)
+	var top := col.lightened(0.32)
+	var bottom := col.darkened(0.38)
+	top.a = 0.94
+	bottom.a = 0.94
+	var pts := rounded_rect(r, ICON_RADIUS, 6)
+	var cols := PackedColorArray()
+	for q in pts:
+		cols.append(top.lerp(bottom, clampf((q.y - r.position.y) / r.size.y, 0.0, 1.0)))
+	draw_polygon(pts, cols)
+	var rim := pts.duplicate()
+	rim.append(pts[0])
+	draw_polyline(rim, Color(0, 0, 0, 0.9), 3.0, true)
 	var tex: Texture2D = _icons.get(player.stats.weapon)
 	if tex:
-		draw_texture_rect(tex, r.grow(-r.size.x * 0.12), false)
+		draw_texture_rect(tex, r.grow(-r.size.x * 0.03), false)     # big: nearly the whole tile

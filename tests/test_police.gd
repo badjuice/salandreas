@@ -100,14 +100,17 @@ func _run() -> void:
 	var w0 := st.wanted
 	var c2 := Police.create_cop(rng)
 	main.add_child(c2)
-	c2.place_at(Transform3D(Basis(), player.global_position + Vector3(2.0, 0.0, 0.0)), "stand")
+	c2.place_at(Transform3D(Basis(), player.global_position + Vector3(4.0, 0.0, 0.0)), "stand")   # out of the player's reach: the drop isn't picked up at once
 	await _frames(10)
+	var stood := c2.global_position
 	c2.take_hit(500.0, player, "bullet")
 	await _frames(int(2.0 * 60.0))
 	_check(st.wanted >= w0 + 2, "killing a cop: at least two more stars (%d -> %d)" % [w0, st.wanted])
 	var dropped := false
 	for pk in root.get_tree().get_nodes_in_group("pickups"):
-		if (pk as Pickup).kind in ["pistol", "nightstick"] and (pk as Node3D).global_position.distance_to(c2.global_position) < 3.0:
+		var at := (pk as Node3D).global_position
+		# by where the cop stood or by the body (the shot's push can carry the body a few metres)
+		if (pk as Pickup).kind in ["pistol", "nightstick"] and minf(at.distance_to(stood), at.distance_to(c2.global_position)) < 3.0:
 			dropped = true
 	_check(dropped, "a dead cop drops what was in the hand (pistol or nightstick)")
 

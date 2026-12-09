@@ -14,7 +14,7 @@ const WALK := 1.15
 const RUN := 3.9
 const GRAVITY := 22.0
 
-enum Mode { WALK, STAND, TALK, SIT, FLEE, RAGDOLL, DEAD, DRIVE }
+enum Mode { WALK, STAND, TALK, SIT, FLEE, RAGDOLL, DEAD, DRIVE, FIGHT }
 
 var mode := Mode.WALK
 var health := MAX_HEALTH
@@ -48,6 +48,18 @@ var _dead_t := 0.0
 var _body_t := 0.0                # time lying dead
 var _cash_dropped := false
 var _pool: Decal = null           # the one blood pool under the body
+
+# fighting back (GTA SA: hit someone and, unless you've a gun out, they often hit back)
+const FIGHT_REACH := 1.15                # stands this close to swing
+const FIGHT_GIVE_UP := 28.0              # further than this: lets it go
+const FIGHT_LONGEST := 30.0              # seconds before they've had enough
+const SWING_LAND := 0.28                 # the punch connects this far into the swing
+const SWING_TIME := 0.62
+var temper := 0.0                        # 0..1, rolled once: who fights back and how hard
+var foe: Player = null
+var _swing_t := -1.0
+var _swing_cd := 0.0
+var _swing_n := 0
 
 
 static func create(rng: RandomNumberGenerator) -> Pedestrian:
@@ -132,6 +144,7 @@ func remove_body() -> void:
 
 
 func _ready() -> void:
+	temper = _rng.randf()
 	if _skel:
 		_hips = _skel.find_bone("DEF-hips")
 	_play_for_mode()
@@ -213,6 +226,8 @@ func _physics_process(delta: float) -> void:
 			_gravity_only(delta)
 		Mode.SIT:
 			model.position = _hip_align()
+		Mode.FIGHT:
+			_fight(delta)
 		Mode.RAGDOLL, Mode.DEAD:
 			_ragdoll_update(delta)
 		Mode.DRIVE:
@@ -375,14 +390,23 @@ func take_hit(damage: float, by: Node3D, kind: String) -> void:
 		_hit_token += 1
 		_stun = 0.9
 		var token := _hit_token
+		_swing_t = -1.0
 		get_tree().create_timer(0.9).timeout.connect(func() -> void:
 			if is_instance_valid(self) and not is_down() and token == _hit_token:
-				_flee_from(from))
+				if by is Player and fights_back(by):
+					start_fight(by)
+				else:
+					_flee_from(from))
 
 
 ## Gunfire nearby (GTA panic): anyone walking, standing about or chatting runs from it.
 ## People sitting down and the ones already running or down are left as they are.
 func hear_gunshot(from: Vector3) -> void:
+	if mode == Mode.FIGHT:
+		if temper < 0.9 or health < 50.0:     # only the hardest keep swinging through gunfire
+			stop_fight()
+			_flee_from(from)
+		return
 	if mode in [Mode.WALK, Mode.STAND, Mode.TALK] and _stun <= 0.0:
 		if graph and road < 0:
 			# standing at a spot off the network: run for the nearest sidewalk
@@ -440,6 +464,112 @@ func _burning(delta: float) -> void:
 	if _burn <= 0.0 and _burn_fx:
 		_burn_fx.queue_free()
 		_burn_fx = null
+
+
+# ------------------------------------------------------------------ fighting --
+## Would they square up to the player after a hit? Not with a gun out (then they run), not
+## when badly hurt, and only the hot-headed (about 60 % of people).
+func fights_back(p: Player) -> bool:
+	if is_in_group("police") or p == null or p.stats.is_dead() or p.vehicle != null:
+		return false
+	if p.gun and p.gun.is_armed():
+		return false
+	return temper > 0.4 and health > 35.0
+
+
+func start_fight(p: Player) -> void:
+	_snap_to_sidewalk()
+	foe = p
+	mode = Mode.FIGHT
+	_t = 0.0
+	_swing_t = -1.0
+	_swing_cd = _rng.randf_range(0.15, 0.4)     # the first one comes quick
+	_clip = ""
+
+
+## Back to walking the sidewalks (or standing, off the network).
+func stop_fight() -> void:
+	foe = null
+	_swing_t = -1.0
+	_snap_to_sidewalk()
+	mode = Mode.WALK if graph and road >= 0 else Mode.STAND
+	_play_for_mode()
+
+
+func _snap_to_sidewalk() -> void:
+	if graph == null:
+		return
+	var near := graph.nearest(global_position, 40.0)
+	if int(near[0]) >= 0:
+		road = near[0]
+		s = near[1]
+
+
+func _fight(delta: float) -> void:
+	if not is_instance_valid(foe) or foe.stats.is_dead() or foe.vehicle != null:
+		stop_fight()
+		return
+	var to := foe.global_position - global_position
+	to.y = 0.0
+	var d := to.length()
+	if d > FIGHT_GIVE_UP or _t > FIGHT_LONGEST:
+		stop_fight()
+		return
+	if health < 30.0:                           # beaten: give up and run
+		foe = null
+		_flee_from(global_position - to)
+		return
+	var face := to.normalized() if d > 0.01 else -model.global_basis.z
+	model.rotation.y = lerp_angle(model.rotation.y, atan2(-face.x, -face.z), 1.0 - exp(-12.0 * delta))
+	var want := Vector3.ZERO
+	if _swing_t >= 0.0:
+		_swing(delta, d, face)
+	elif d > FIGHT_REACH:
+		var spd := RUN if d > 3.5 else WALK * 1.8
+		want = face * spd
+		_play("Jog_Fwd" if d > 3.5 else "Walk", spd / (4.5 if d > 3.5 else 1.8))
+	else:
+		_play("Punch_Enter")                    # fists up (the clip ends in the guard)
+		_swing_cd -= delta
+		if _swing_cd <= 0.0:
+			_swing_t = 0.0
+			_swing_n += 1
+			_clip = ""
+	velocity.x = want.x
+	velocity.z = want.z
+	velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+	move_and_slide()
+
+
+## A jab or a cross at the player: lands SWING_LAND in if they're still in front and in reach.
+func _swing(delta: float, d: float, face: Vector3) -> void:
+	var was := _swing_t
+	_swing_t += delta
+	var cross := _swing_n % 3 == 0
+	_play("Punch_Cross" if cross else "Punch_Jab", 1.3)
+	if was < SWING_LAND and _swing_t >= SWING_LAND and d < FIGHT_REACH + 0.45:
+		var dmg := (7.0 if cross else 4.5) * (0.8 + temper * 0.5)
+		foe.stats.damage(dmg, "melee")
+		foe.velocity += face * (2.6 if cross else 1.4)
+		if foe.camera_rig:
+			foe.camera_rig.shake(0.25 if cross else 0.15)
+		Fx.placed(_punch_dust(foe.global_position + Vector3.UP * 1.3 - face * 0.25))
+	if _swing_t > SWING_TIME:
+		_swing_t = -1.0
+		_swing_cd = _rng.randf_range(0.5, 1.3) * (1.4 - temper * 0.6)
+
+
+func _punch_dust(at: Vector3) -> CPUParticles3D:
+	var p := Fx.particles("dust", 5, 0.35, Vector2(0.12, 0.3))
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.initial_velocity_min = 0.6
+	p.initial_velocity_max = 1.4
+	p.spread = 180.0
+	get_parent().add_child(p)
+	p.global_position = at
+	p.finished.connect(p.queue_free)
+	return p
 
 
 func _flee_from(p: Vector3) -> void:

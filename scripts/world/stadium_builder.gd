@@ -234,6 +234,8 @@ static func _find_lot(map: MapData) -> Dictionary:
 		if not pts.is_empty():
 			break
 	if pts.is_empty():
+		pts = _open_patch(map, poly, door, out_dir)    # out in open land: no roads close it in
+	if pts.is_empty():
 		return {}
 	var gate := door
 	var hull := Geometry2D.convex_hull(pts)
@@ -313,6 +315,31 @@ static func _find_lot(map: MapData) -> Dictionary:
 
 ## Flood fill (1 m cells) from `start` over land clear of roads, buildings and the stadium;
 ## stops at `cap` cells (the patch is not closed in).
+## A 50 x 36 m stretch of clear ground out from the gate (turned a little either way if
+## something is in the way), for a stadium standing in open land. Empty if there is none.
+static func _open_patch(map: MapData, poly: PackedVector2Array, door: Vector2, out_dir: Vector2) -> PackedVector2Array:
+	for turn: float in [0.0, 0.5, -0.5, 1.0, -1.0, 1.57, -1.57]:
+		for dist: float in [30.0, 42.0, 56.0]:
+			var o := out_dir.rotated(turn)
+			var side := Vector2(-o.y, o.x)
+			var c := door + o * dist
+			var pts := PackedVector2Array()
+			var total := 0
+			for i in range(-25, 26):
+				for j in range(-18, 19):
+					var q := c + side * float(i) + o * float(j)
+					q = Vector2(roundf(q.x), roundf(q.y))
+					total += 1
+					if map.road_clearance(q, true) < 2.0 or map.inside_building(q, 1.5) \
+							or Geometry2D.is_point_in_polygon(q, poly) or map.height_at(q.x, q.y) < map.sea_level + 1.0 \
+							or not map.contains(q, 5.0):
+						continue
+					pts.append(q)
+			if pts.size() >= total * 0.85:
+				return pts
+	return PackedVector2Array()
+
+
 static func _fill(map: MapData, poly: PackedVector2Array, start: Vector2i, seen: Dictionary, cap: int) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	var todo: Array[Vector2i] = [start]

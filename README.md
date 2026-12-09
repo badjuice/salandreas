@@ -14,7 +14,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Shift (hold) | Sprint |
 | Alt (hold) | Walk |
 | Space | Jump (hold for a full jump, tap for a hop). At a low wall: speed vault, hands on top (thin walls) or climb onto it (thick ones). Steps up to 36 cm are just walked up |
-| C / Ctrl | Crouch (toggle). While running: roll |
+| C / Ctrl | Crouch (toggle). While running: slide (feet first, carries the speed) |
 | Q | Roll |
 | Jump at a wall | Under 2.5 m: climb straight up. Up to about 3.5 m: grab the ledge and hang; A/D shimmy, W or Space climb up, S or C let go, S+Space kick off |
 | Walk into a ladder | Climb it (W/S), Space jumps off |
@@ -22,7 +22,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Fall towards deep water | High dive, head first. A fall of about 6 m onto anything else: ragdoll, then get up |
 | Right mouse (hold) | With fists: fighting stance (face the camera, strafe). With a gun or throwable: aim over the right shoulder (closer camera, crosshair, walk only) |
 | Left mouse (gun) | Fire at the crosshair. Without RMB: from the hip (wider spread). SMG, assault rifle and LMG fire while held |
-| Left mouse (throwable) | Hold to wind up, let go to throw (longer hold, farther throw) |
+| Left mouse (throwable) | Hold to wind up, let go to throw (longer hold, farther throw). While aiming or winding up, a dotted arc shows the flight and a ring the landing; it turns red when it locks on to a person or car near the aim |
 | Shift (aiming) | Swap the camera to the other shoulder |
 | Mouse wheel (aiming the sniper) | Zoom in / out (no scope) |
 | R | Reload (an empty clip reloads by itself) |
@@ -32,7 +32,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Left mouse (in stance) | Punch. Three in a row: jab, cross, then a hook that knocks people down; pause and it starts over at the jab |
 | F (in stance) | Kick |
 | Space (in stance) | Dodge |
-| F | Get in / out of a vehicle (at speed: jump out); on a teleport pad: teleport |
+| F | Get in / out of a vehicle (at speed: jump out); next to an overturned car: push it back over; on a teleport pad: teleport |
 | In a vehicle | W accelerate, S brake / reverse, A/D steer, Space handbrake, H horn |
 | Esc | Free / recapture the mouse |
 | M | Big map (wheel zoom, drag or WASD pan, C centre on player, M/Esc close) |
@@ -71,13 +71,16 @@ builders change; the results are saved in the project.
 
 1. **Convert** (Python) reads the topo exports listed in `DEFAULT_TOPOS` (`~/Desktop/sal-maps/`)
    and writes `data/espargos/`. The export tool stops at about 1 km², so the town comes in
-   several exports (four now: the centre, the west, and two side by side north of them). The
+   several exports (six now: the centre, the west, two side by side north of them, one further
+   west and one to the south). The
    first is the reference; each further one is aligned on the buildings it shares with what is
    already merged, its duplicates are dropped and the heightmaps are joined. An export that
    shares no buildings with any merged one (the north pair sits a few metres past the old
    map's edge) is placed by matching both to Google Open Buildings instead
    (`data/openbuildings/espargos.csv`, about 2 m). Roads an export cut at its edge are joined
-   straight across the seam to their continuation in the neighbouring export. Ground no
+   to their continuation in the neighbouring export on a smooth S-curve (or, with none, to
+   the road straight ahead as a T-junction); roads cut off at the outer edge carry on to the
+   ring road; the ground is eased 40 m each side of every seam so no step shows. Ground no
    export covers gets rolling relief (made up, so it is never flat). The converter writes
    heightmap, building footprints with heights, road centrelines with width/class/sidewalk flag,
    tree positions, green areas, plus `debug_layout.png` to eyeball the result.
@@ -199,6 +202,20 @@ out in the desert. A car you jump out of runs down quickly (stalled in gear). Th
 - Tyre smoke from wheelspin, skids and locked brakes; sparks where the body scrapes a wall or
   another car. Anyone in front of a moving vehicle is hit (`Vehicle._hit_people`): a shove at
   walking pace, hurt above 4 m/s, knocked down limp above 6.5 m/s.
+- Damage (`scripts/vehicles/vehicle_damage.gd`, GTA SA): 1000 health for a car (Dynamo 1500,
+  Duna 1250, Aluguer 1100, quad 650, bike 500; `health` in the catalog). Bullets, blasts (7×
+  their damage), fire under it and hard crashes or landings (over 7 m/s of sudden change) take
+  it down. Below 65 % the engine smokes white, below 40 % black and it loses 30 % of its power,
+  below 25 % it is on fire and blows up 6 s later; a car left on its roof for 3.5 s catches
+  fire too. The explosion (radius 9 m) hurts and throws everything round it and can set off
+  the cars beside it; the wreck is charred black, glassless and dead, burns for 14 s and
+  smokes for 45. Whoever drives it is blown out (the player, nearly always WASTED) or killed;
+  traffic drivers stop and run as soon as their car catches fire. Wrecks go back to their
+  spawn when the player is far away, like moved cars.
+- Nothing keeps a car on its wheels (bikes are balanced only while ridden or parked upright):
+  a car on its side or roof offers "Press F to flip ... back over" (`Vehicle.is_overturned`,
+  `prompt`, `use`; the player's `PUSH` state plays `Push_Loop` while `Vehicle._flip_assist`
+  lifts and turns it upright, rolling away from the player).
 
 ## Traffic and pedestrians
 
@@ -214,7 +231,9 @@ out in the desert. A car you jump out of runs down quickly (stalled in gear). Th
   (120-140 %); trucks and vans are slower.
 - `scripts/characters/pedestrian.gd`: the same mannequin in everyday clothes. People walk the
   sidewalks, flee when nudged or hit, go down as a ragdoll when run over or punched hard, and
-  get up and run (unless dead). The crowd in the stadium stand and the people on the quay are
+  get up and run (unless dead). Hit by the player's fists or a melee weapon, a hot-headed
+  one (`temper` above 0.4, rolled once) fights back instead (`Mode.FIGHT`: closes in, guard
+  up, jabs and crosses that hurt the player) unless the player has a gun out. The crowd in the stadium stand and the people on the quay are
   placed from the baked `PedSpots`.
 - Gunfire and explosions make everyone within 45 m run; people standing at a spot head for
   the nearest sidewalk first. Blasts throw them as ragdolls, fire makes them burn and run.
@@ -294,7 +313,7 @@ best graphics settings for a machine and to see what costs what:
 
 ## Player, camera, minimap
 
-- `scripts/player/player.gd`: movement, jumping, crouch, roll, stepping up stairs, speed vault,
+- `scripts/player/player.gd`: movement, jumping, crouch, running slide, roll, stepping up stairs, speed vault,
   ledge hang and shimmy, climbing up, ladders, swimming, diving and high dives, ragdoll falls
   (a small state machine), and the animation state machine (built in code from the Quaternius
   animation library). The library has no climbing, vault or dive clips, so SkeletonModifier3Ds
@@ -326,8 +345,8 @@ best graphics settings for a machine and to see what costs what:
 
 - `weapon_catalog.gd`: fists, the pistol (17-round clip), SMG (50, automatic), assault rifle
   (30, automatic), light machine gun (100, automatic, slow to walk with and to reload), sniper
-  rifle (5, 110 damage, long range, no scope), and the throwables: grenade, Molotov, bottle
-  and calçada stone. Damage, rate, spread, range, reload time, recoil, walk speed, throw speed
+  rifle (5, 110 damage, long range, no scope), the two homemade Boca Bedj, and the throwables:
+  grenade, Molotov, bottle and calçada stone. Damage, rate, spread, range, reload time, recoil, walk speed, throw speed
   and mass, ammo in a pickup and the wheel slot.
 - `gunplay.gd` (`Gunplay`, a child of the player): the weapon in the right hand (measured
   against the `Pistol_Aim_Neutral` pose), aiming, firing, reloads and throwing. A shot is a
@@ -336,14 +355,32 @@ best graphics settings for a machine and to see what costs what:
   pushes rigid bodies and ragdolls, and leaves a bullet-hole decal (also on cars, where it
   moves with them). Effects: muzzle flash and light, a tracer, brass casings that bounce and
   lie for 8 s, recoil on the gun and the camera, dust, sparks off cars, blood off people.
-  Throwables wind up while LMB is held and fly along the camera with an upward loft.
+  Throwables wind up while LMB is held and fly along the camera with an upward loft (the spec's
+  `loft`: grenades high, stones flat). `throw_plan(power)` gives the launch (with aim assist on
+  a person or car within `ASSIST_ANGLE` of the aim: the speed is solved to land on them) and
+  `predict()` steps the same gravity and drag to draw the arc and the landing ring.
 - `throwable.gd` (`Throwable`): the thrown rigid body. Grenades go off after 3 s; bottles and
   Molotovs shatter on the first thing they touch; stones hurt above 5 m/s and lie for 30 s.
+- Boca Bedj ("old mouth" in Kriolu, Cape Verde's homemade guns), pipe, plank, wire, tape and
+  rust: the **pistol** (handgun class, 70 damage) and the **shotgun** (its own shotgun class,
+  9 pellets of 18). One round a magazine, a slow reload (1.8 / 2.4 s), heavy recoil, a cloud of
+  powder smoke with each shot and no casings. Deadly up close only: full damage to 4 / 3 m,
+  falling to a tenth by 14 / 12 m (`near` / `far`, `WeaponCatalog.falloff`). Found around town
+  and out in the desert, and at the shooting range.
 - `explosion.gd`: a shape query over the player, people, ragdolls, cars and props within the
-  radius (damage and impulse fall off with distance), plus fireball, smoke, debris, light,
-  scorch decal, camera shake and sound.
-- `fire_patch.gd`: the Molotov's fire, seven flames dropped onto the ground around the hit;
-  people in it catch fire (`Pedestrian.ignite`), the player takes damage.
+  radius (damage and impulse fall off with distance; vehicles take damage and catch fire), and
+  the effect in layers: a white-hot flash, the fireball, its darker rolling body, a column of
+  black smoke drifting with the wind, a ring of sand thrown out along the ground, a shockwave
+  ring, spark streaks, tumbling debris, a flickering light, a scorch mark; close by the camera
+  shakes and the view kicks out (`CameraRig.punch`).
+- `fx.gd` (`Fx`): the particle looks shared by fire, smoke and blasts, on the game's own sprite
+  sheets in `assets/textures/fx/` (`tools/.venv/bin/python tools/make_fx.py`): four billowing
+  puffs, a 16-frame licking-flame flipbook, fiery bursts, a spark streak and the shockwave ring.
+  `Fx.placed()` after putting an effect in the world: physics interpolation is on, and a burst
+  would otherwise go off where the node was a frame before.
+- `fire_patch.gd`: the Molotov's fire, seven beds of flames dropped onto the ground around the
+  hit, with black smoke and embers; people in it catch fire (`Pedestrian.ignite`), the player
+  takes damage, a car over it catches fire in about 5 s.
 - Aiming plays the legs from idle/walk and the arms from `Pistol_Aim_Down/Neutral/Up`, blended
   by the pitch to the crosshair; `Pistol_Reload` and a throwing swing play over it. The camera
   moves over the right shoulder, closer and narrower (`camera_rig.gd`), and
@@ -351,8 +388,8 @@ best graphics settings for a machine and to see what costs what:
   shot) and turn red over a living person. Not aiming, on foot, it's a white dot with a black
   rim in the middle of the screen. Hit markers: an X when a bullet hits someone, an X with a
   dash either side for a headshot, red when it kills (`Gunplay.marker`).
-- Weapon classes (GTA SA slots, `WeaponCatalog.CLASSES`): hand, melee, handgun, SMG, rifle,
-  heavy, sniper, thrown. You carry one weapon of each; walking over a different weapon of a
+- Weapon classes (GTA SA slots, `WeaponCatalog.CLASSES`): hand, melee, handgun, shotgun, SMG,
+  rifle, heavy, sniper, thrown. You carry one weapon of each; walking over a different weapon of a
   class you have shows "Press F to swap the Grenade for the Molotov", and swapping drops yours
   (with what's left in it) behind you. Each weapon has its own colour (`color`), so two of one
   class look different on the HUD and the wheel.
@@ -360,7 +397,10 @@ best graphics settings for a machine and to see what costs what:
   one star.
 - `scripts/ui/weapon_wheel.gd`: the middle-mouse weapon wheel, one slot per class clockwise
   from the top, each in the colour of the weapon it holds (empty ones dark, with the class
-  name), time at 25 % while it's open.
+  name), time at 25 % while it's open. A slim ring: slices 95 px deep at 1080p.
+- Juice: heavy guns (recoil 8+) shake the camera a little and kick the field of view; a soft
+  tick with each hit marker (a double note for a kill); the screen edges flash red when you're
+  hurt and pulse while health is low (`scripts/ui/hurt_flash.gd`).
 - `gun_sound.gd`: shots, explosion, glass, throw, fire, dry click, reload, pickup and cash
   sounds, all synthesised (noise crack, falling thump, echo tail), so there are still no audio
   files.
@@ -380,6 +420,10 @@ best graphics settings for a machine and to see what costs what:
   back after 45 s; health and armour stay put when you're full. Dropped cash goes after 60 s.
   WASTED loses every weapon.
 
+The "Sal in Salandreas" page (a private claude.ai artifact: the map of Sal with every scan of
+the game's area, coloured by how faithful each part is) is built by `tools/salmap/` (see its
+README): OSM basemap tiles, one overlay and the numbers per scan.
+
 ## Tests
 
 ```
@@ -392,11 +436,15 @@ godot --headless --script res://tests/test_districts.gd   # neighbourhoods cover
 godot --headless --script res://tests/test_stadium.gd     # walk in through the players' entrance and tunnel; wall out of reach
 godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, every model drives, bail out, off-road, drowning
 godot --headless --script res://tests/test_traffic.gd     # traffic drives the roads, stops behind you, carjack, run over, passenger door
+godot --script res://tests/test_v20.gd                     # wheel slot, Boca Bedj (one round, falloff), car smoke/fire/explosion/chain/crash/molotov, blown out, traffic flees, slide, flip back, fight back, minimap blips, hurt flash
+godot --script res://tests/probe_offroad.gd               # vehicle numbers: 0-50/0-80, top speed on road and off it, slope parking; MODE=climb for hills
 godot --script res://tests/test_v19.gd                     # hit markers, centre dot, empty car stops, same drop with the wheel open, parked cars, north map
 godot --script res://tests/test_v18.gd                     # weapon classes + swap, icons + colours, nightstick, traffic paces, car sizes
 godot --script res://tests/test_police.gd                  # stars for crimes, cops come, BUSTED + release at the station, shooting, losing them, cop kill
 godot --headless --script res://tests/test_weapons.gd     # clips, semi/auto fire, reloads, wheel, aiming, kills + cash, pickups, grenade, Molotov fire, stone, bottle, WASTED
 godot --headless --script res://tests/test_world15.gd     # islets/bridges, teleport pads (F, prompt, clear landing), aquarium lid, radar, glass, car park
+godot --script res://tests/capture_v20.gd -- /some/dir    # wheel, Boca Bedj in hand + models, car smoking/burning/exploding, wreck, grenade, Molotov, hurt flash (ONLY=throw: the throwing arcs)
+godot --script res://tests/capture_seam.gd -- /some/dir   # where two map exports meet, from the air (roads carried across, no steps)
 godot --script res://tests/capture_v19.gd -- /some/dir    # centre dot, hit markers, white stars, purple location, 50 cm squares, museum model, the north from the air
 godot --script res://tests/capture_v18.gd -- /some/dir    # bigger HUD, class wheel, swap prompt, nightstick, seated in each car, cop with nightstick
 godot --script res://tests/capture_v17.gd -- /some/dir    # police chasing, aiming and firing, radar dots, BUSTED, release

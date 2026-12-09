@@ -6,6 +6,7 @@ extends Node3D
 
 const TICK := 0.25
 const FLAME_R := 0.9            # a flame burns what is this close to it
+const VEHICLE_BURN := 38.0      # a tick to a car over the flames (of 1000: alight in ~5 s)
 
 var radius := 3.0
 var damage := 6.0               # per tick to the player
@@ -27,53 +28,15 @@ static func ignite(parent: Node, at: Vector3, r: float, dmg: float, seconds: flo
 	f.name = "Fire"
 	parent.add_child(f)
 	f.global_position = at
+	Fx.placed(f)
 	f._spread()
 	GunSound.play_at(parent, at, "ignite", 0.0)
 	return f
 
 
-## Hot flickering puffs rising: the flames (also the burning rag in flight, burning people).
+## Licking flames (the fire patches, the burning rag in flight, burning people): Fx.flames.
 static func flame_particles(size: float, n: int, spread_r: float) -> CPUParticles3D:
-	var p := CPUParticles3D.new()
-	p.layers = 2              # not render layer 1: decals (scorch, holes) skip it
-	p.amount = n
-	p.lifetime = 0.55
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = spread_r
-	p.direction = Vector3.UP
-	p.spread = 12.0
-	p.gravity = Vector3(0, 2.5, 0)
-	p.initial_velocity_min = 0.4
-	p.initial_velocity_max = 1.1
-	p.scale_amount_min = size * 0.6
-	p.scale_amount_max = size * 1.2
-	var curve := Curve.new()
-	curve.add_point(Vector2(0, 0.6))
-	curve.add_point(Vector2(0.3, 1.0))
-	curve.add_point(Vector2(1, 0.1))
-	p.scale_amount_curve = curve
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(1.0, 0.92, 0.45, 0.0))
-	ramp.add_point(0.08, Color(1.0, 0.85, 0.3, 0.95))
-	ramp.add_point(0.45, Color(1.0, 0.42, 0.04, 0.9))
-	ramp.add_point(0.8, Color(0.55, 0.12, 0.02, 0.5))
-	ramp.set_color(ramp.get_point_count() - 1, Color(0.15, 0.1, 0.08, 0.0))
-	p.color_ramp = ramp
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = Explosion._puff_texture()
-	m.proximity_fade_enabled = true    # soft edges where the quads cut into the ground
-	m.proximity_fade_distance = 0.6
-	m.disable_fog = true
-	q.material = m
-	p.mesh = q
-	p.emitting = true
-	return p
+	return Fx.flames(size * 1.3, n, spread_r)
 
 
 ## Flames dropped onto the ground around the break, more of them near the middle.
@@ -93,6 +56,15 @@ func _spread() -> void:
 		var fl := flame_particles(rng.randf_range(0.5, 0.8), 14, 0.35)
 		add_child(fl)
 		fl.global_position = at + Vector3.UP * 0.15
+		Fx.placed(fl)
+	# black smoke off the burning fuel, embers drifting up
+	if not _flames.is_empty():
+		var sm := Fx.smoke_column(1.4, 14, 0.85, 3.2)
+		add_child(sm)
+		sm.position = Vector3.UP * 1.0
+		var em := Fx.embers(10, radius * 0.6)
+		add_child(em)
+		em.position = Vector3.UP * 0.4
 	_light = OmniLight3D.new()
 	_light.light_color = Color(1.0, 0.55, 0.2)
 	_light.light_energy = 3.0
@@ -111,7 +83,12 @@ func _physics_process(delta: float) -> void:
 	_light.light_energy = (2.4 + sin(_t * 23.0) * 0.5 + sin(_t * 37.0) * 0.3) * fade
 	for c in get_children():
 		if c is CPUParticles3D:
-			(c as CPUParticles3D).scale_amount_max = 0.9 * fade + 0.1
+			var cp := c as CPUParticles3D
+			if not cp.has_meta("s0"):
+				cp.set_meta("s0", cp.scale_amount_max)
+			cp.scale_amount_max = float(cp.get_meta("s0")) * (0.9 * fade + 0.1)
+			if fade < 0.3:
+				cp.emitting = false
 	_tick -= delta
 	if _tick > 0.0:
 		return
@@ -120,6 +97,11 @@ func _physics_process(delta: float) -> void:
 		var ped := n as Pedestrian
 		if ped and _in_flames(ped.global_position):
 			ped.ignite(global_position)
+	# a car parked over the fire: its paint and tyres burn, then the car catches fire
+	for n in get_tree().get_nodes_in_group("vehicles"):
+		var v := n as Vehicle
+		if v and v.global_position.distance_squared_to(global_position) < (radius + 2.5) * (radius + 2.5) and _under_car(v):
+			v.take_hit(VEHICLE_BURN, by, "fire")
 	var pl := get_tree().get_first_node_in_group("player") as Player
 	if pl and not pl.in_vehicle() and _in_flames(pl.global_position):
 		pl.stats.damage(damage, "fire")
@@ -130,5 +112,15 @@ func _in_flames(p: Vector3) -> bool:
 		return false
 	for f in _flames:
 		if absf(p.y - f.y) < 2.0 and Vector2(p.x - f.x, p.z - f.z).length() < FLAME_R:
+			return true
+	return false
+
+
+## A flame under or right beside the car's body.
+func _under_car(v: Vehicle) -> bool:
+	var hs: Vector3 = v.get_meta("half_size", Vector3(0.9, 0.9, 2.4))
+	for f in _flames:
+		var lp := v.to_local(f)
+		if absf(lp.x) < hs.x + 0.6 and absf(lp.z) < hs.z + 0.6 and lp.y < hs.y * 2.0 + 0.5 and lp.y > -1.5:
 			return true
 	return false

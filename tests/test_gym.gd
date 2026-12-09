@@ -161,11 +161,11 @@ func _roll_and_water(main: Node) -> void:
 	await _frames(2)
 	player.crouch_input = false
 	await _frames(5)
-	_check(player.state == Player.State.ROLL, "crouch while sprinting rolls (state %s)" % Player.State.keys()[player.state])
-	await _frames(60)
+	_check(player.state == Player.State.SLIDE, "crouch while sprinting slides (state %s)" % Player.State.keys()[player.state])
+	await _frames(150)
 	_release()
 	await _frames(10)
-	_check(player.state == Player.State.GROUND and not player.crouching, "roll ends standing")
+	_check(player.state == Player.State.GROUND and not player.crouching, "the slide ends standing")
 	# deep water south of the gym
 	# (the shore and the sea bed are irregular: look for 4+ m of water off the south side)
 	var p := c + Vector2(0, isl.radii.y + 40.0)

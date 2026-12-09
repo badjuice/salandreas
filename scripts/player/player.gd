@@ -21,7 +21,7 @@ signal jumped
 signal landed(fall_speed: float)
 signal state_changed(state: int)
 
-enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH, KICK, ENTER_VEHICLE, DRIVE, EXIT_VEHICLE, BAIL, DEAD, RAGDOLL }
+enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH, KICK, ENTER_VEHICLE, DRIVE, EXIT_VEHICLE, BAIL, DEAD, RAGDOLL, SLIDE, PUSH }
 
 @export_group("Speeds")
 @export var walk_speed := 2.0
@@ -50,6 +50,9 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export_group("Roll and vault")
 @export var roll_speed := 7.5
 @export var roll_time := 0.7
+@export var slide_decel := 8.5       # m/s² of friction in a running slide (C while running)
+@export var slide_turn := 1.3        # rad/s it can be steered
+@export var push_time := 1.4         # pushing an overturned car back onto its wheels
 @export var step_max := 0.36            # steps and curbs up to this are walked up (stairs: one step at a time)
 @export var vault_min := 0.45           # obstacle heights (above the feet) that can be vaulted
 @export var vault_max := 1.4
@@ -148,6 +151,8 @@ signal run_over(v: Vehicle, speed: float)
 ## Something the player can use with F where they stand (a teleport pad): it has prompt() ->
 ## String for the help box and use(player) -> bool. Set and cleared by the thing itself.
 var interactable: Node = null
+var _flip_scan := 0.0
+var _slide_dust: CPUParticles3D
 var vehicle: Vehicle                # the one we're getting into, driving or getting out of
 var horn_input := false
 var noclip := false                 # dev menu: fly through everything (Space up, C down, Shift fast)
@@ -278,6 +283,10 @@ func _physics_process(delta: float) -> void:
 		_fly(delta)
 		return
 
+	if state == State.GROUND:
+		_scan_overturned(delta)
+	elif interactable is Vehicle:
+		interactable = null
 	match state:
 		State.GROUND, State.AIR:
 			if _gun_stance(delta, jump_pressed):
@@ -300,6 +309,10 @@ func _physics_process(delta: float) -> void:
 			_kick_move(delta)
 		State.ROLL:
 			_roll(delta)
+		State.SLIDE:
+			_slide(delta, jump_pressed)
+		State.PUSH:
+			_push(delta)
 		State.VAULT:
 			_vault(delta)
 		State.HANG:
@@ -403,9 +416,12 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 	var wish := _wish_dir()
 	var hspeed := horizontal_speed()
 
-	# crouch toggle / roll (crouch while running is a roll)
-	if on_floor and (roll_pressed or (crouch_pressed and hspeed > jog_speed * 0.8 and not crouching)):
+	# crouch toggle / roll (Q) / slide (crouch while running: feet first along the ground)
+	if on_floor and roll_pressed:
 		_start_roll(wish if wish.length() > 0.1 else _facing())
+		return
+	if on_floor and crouch_pressed and hspeed > jog_speed * 0.8 and not crouching:
+		_start_slide()
 		return
 	if crouch_pressed and on_floor:
 		if crouching:
@@ -685,6 +701,135 @@ func _roll(delta: float) -> void:
 		_set_body_height(crouch_height if crouching else stand_height)
 		_set_state(State.GROUND if is_on_floor() else State.AIR)
 		_travel("crouch" if crouching else "move")
+
+
+# -------------------------------------------------------------------- slide --
+
+## Crouch while running: drop into a slide, feet first, leaning back, sand flying; it carries
+## the run's speed and dies away with the friction (steerable a little). Ends crouched under
+## something low, standing otherwise; a jump or running off an edge ends it early.
+func _start_slide() -> void:
+	var h := Vector3(velocity.x, 0, velocity.z)
+	var dir := h.normalized() if h.length() > 0.5 else _facing()
+	_move = {"dir": dir, "speed": maxf(h.length() * 1.08, jog_speed), "air": 0.0}
+	model.rotation.y = atan2(-dir.x, -dir.z)
+	_set_body_height(crouch_height)
+	_set_state(State.SLIDE)
+	_travel("slide")
+	if _slide_dust == null:
+		_slide_dust = Fx.particles("dust", 16, 0.9, Vector2(0.35, 0.8))
+		_slide_dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		_slide_dust.emission_sphere_radius = 0.2
+		_slide_dust.direction = Vector3.UP
+		_slide_dust.spread = 40.0
+		_slide_dust.initial_velocity_min = 0.6
+		_slide_dust.initial_velocity_max = 1.8
+		_slide_dust.gravity = Vector3(0, 0.4, 0)
+		_slide_dust.damping_min = 1.5
+		_slide_dust.damping_max = 3.0
+		_slide_dust.color_ramp = Fx.smoke_ramp(0.0, 0.5)
+		_slide_dust.color = Color(0.92, 0.82, 0.66)
+		add_child(_slide_dust)
+		_slide_dust.position = Vector3(0, 0.1, -0.4)
+	_slide_dust.emitting = true
+
+
+func _slide(delta: float, jump_pressed: bool) -> void:
+	var dir: Vector3 = _move.dir
+	var speed: float = _move.speed
+	speed = move_toward(speed, 0.0, slide_decel * delta)
+	_move.speed = speed
+	# a little steering towards where the keys point
+	var wish := _wish_dir()
+	if wish.length() > 0.3:
+		var a := dir.signed_angle_to(Vector3(wish.x, 0, wish.z).normalized(), Vector3.UP)
+		dir = dir.rotated(Vector3.UP, clampf(a, -slide_turn * delta, slide_turn * delta))
+		_move.dir = dir
+		model.rotation.y = atan2(-dir.x, -dir.z)
+	velocity.x = dir.x * speed
+	velocity.z = dir.z * speed
+	if is_on_floor():
+		velocity.y = -1.0
+		_move.air = 0.0
+	else:
+		velocity.y = maxf(velocity.y - _gravity * fall_gravity_scale * delta, -max_fall_speed)
+		_move.air = float(_move.air) + delta
+	move_and_slide()
+	# leaning back, hips low (eased in and out)
+	var lean := smoothstep(0.0, 0.15, _t) * smoothstep(0.0, 0.25, speed / maxf(1.0, jog_speed))
+	model.rotation.x = 0.5 * lean        # positive: the chest goes back (the model faces -Z)
+	model.position.y = -0.4 * lean       # the seat of the sitting pose down on the ground
+	if _slide_dust:
+		_slide_dust.emitting = is_on_floor() and speed > 3.0
+	var done := speed < crouch_speed * 1.1 or _t > 2.0
+	if float(_move.air) > 0.2 or (jump_pressed and _can_stand()) or done:
+		model.rotation.x = 0.0
+		model.position.y = 0.0
+		if _slide_dust:
+			_slide_dust.emitting = false
+		crouching = not _can_stand()
+		_set_body_height(crouch_height if crouching else stand_height)
+		if float(_move.air) > 0.2:
+			_set_state(State.AIR)
+			_travel("air")
+			return
+		_set_state(State.GROUND)
+		_travel("crouch" if crouching else "move")
+		if jump_pressed and not crouching:
+			velocity.y = sqrt(2.0 * _gravity * rise_gravity_scale * jump_height)
+			_set_state(State.AIR)
+			_travel("jump_start")
+
+
+# --------------------------------------------------------------- flip a car --
+
+## Next to a car lying on its side or roof (and stopped): it offers "Press F to flip ..." (the
+## Vehicle is the interactable), and F pushes it back over onto its wheels.
+func _scan_overturned(delta: float) -> void:
+	_flip_scan -= delta
+	if _flip_scan > 0.0:
+		return
+	_flip_scan = 0.2
+	if interactable != null and not (interactable is Vehicle):
+		return
+	var best: Vehicle = null
+	var bd := 4.2
+	var upright := INF        # an upright car closer than the overturned one: F gets in it instead
+	for n in get_tree().get_nodes_in_group("vehicles"):
+		var v := n as Vehicle
+		if v == null:
+			continue
+		var d := v.global_position.distance_to(global_position)
+		if v.is_overturned():
+			if d < bd:
+				bd = d
+				best = v
+		elif v.global_basis.y.y > 0.3 and not v.is_wrecked():
+			upright = minf(upright, d)
+	interactable = best if best and bd < upright else null
+
+
+## Vehicle.use(): lean into it and push (the car does the turning, Vehicle.flip_upright).
+func start_push(v: Vehicle) -> void:
+	var to := v.global_position - global_position
+	to.y = 0.0
+	if to.length() > 0.01:
+		model.rotation.y = atan2(-to.x, -to.z)
+	velocity = Vector3.ZERO
+	_move = {"car": v}
+	_set_state(State.PUSH)
+	_travel("push")
+
+
+func _push(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 20.0 * delta)
+	velocity.z = move_toward(velocity.z, 0.0, 20.0 * delta)
+	if not is_on_floor():
+		velocity.y = maxf(velocity.y - _gravity * fall_gravity_scale * delta, -max_fall_speed)
+	move_and_slide()
+	if _t >= push_time:
+		_set_state(State.GROUND)
+		_travel("move")
 
 
 # -------------------------------------------------------------------- vault --
@@ -1374,7 +1519,7 @@ func _try_enter_vehicle() -> bool:
 	var best_side := 0
 	for n in get_tree().get_nodes_in_group("vehicles"):
 		var v := n as Vehicle
-		if v == null or v.global_basis.y.y < 0.3:
+		if v == null or v.global_basis.y.y < 0.3 or v.is_wrecked():
 			continue
 		# someone else at the wheel: only an NPC, and slow enough to catch (GTA carjack)
 		if v.driver != null and not (v.is_npc_driven() and v.speed() < jack_speed):
@@ -1713,6 +1858,23 @@ func _bail_out() -> void:
 	stats.damage(minf(maxf(0.0, spd - 8.0) * bail_damage_per_ms, bail_damage_max), "bail")
 
 
+## The vehicle blew up with us in it (VehicleDamage): thrown out limp and badly hurt (GTA:
+## almost always WASTED; armour can't stop it all).
+func blown_out_of_vehicle(v: Vehicle) -> void:
+	if vehicle != v:
+		return
+	var side := -v.global_basis.x
+	_leave_vehicle_now(true)
+	global_position = v.global_position + side * 1.6 + Vector3.UP * 1.2
+	reset_physics_interpolation()
+	var vel := v.linear_velocity + side * 7.0 + Vector3.UP * 7.0
+	velocity = vel * 2.0          # dying ragdolls at half the velocity they had (_on_died)
+	_set_state(State.AIR)
+	stats.damage(260.0, "explosion")
+	if not stats.is_dead():
+		start_ragdoll(vel)
+
+
 ## Tumbling along the ground after bailing out, until slow enough to get up.
 func _bail(delta: float) -> void:
 	if _ragdoll and _ragdoll.active:
@@ -1969,7 +2131,7 @@ func horizontal_speed() -> float:
 
 
 func is_crouching() -> bool:
-	return crouching or state == State.ROLL
+	return crouching or state in [State.ROLL, State.SLIDE]
 
 
 func _facing() -> Vector3:
@@ -1985,6 +2147,7 @@ func _set_state(s: State) -> void:
 	if s != State.HANG and model:
 		model.position.y = 0.0
 		model.rotation.z = 0.0
+		model.rotation.x = 0.0
 	if s == state:
 		return
 	state = s
@@ -2077,6 +2240,9 @@ func _setup_animation() -> void:
 	sm.add_node("sit_out", _scaled(_anim_node("Sitting_Exit")), Vector2(1500, 500))
 	sm.add_node("interact", _scaled(_anim_node("Interact")), Vector2(1300, 600))
 	sm.add_node("aim", _aim_tree(), Vector2(1100, 500))
+	# the slide: the seated pose (legs out in front), leaned back and dropped to the ground in code
+	sm.add_node("slide", _anim_node("Sitting_Idle"), Vector2(700, 500))
+	sm.add_node("push", _anim_node("Push"), Vector2(1500, 700))
 
 	_connect(sm, "Start", "move", 0.0, AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO)
 	for from in ["move", "land", "air", "crouch"]:
@@ -2093,8 +2259,8 @@ func _setup_animation() -> void:
 	# the new states connect to everything; longer blends between the calm ones (no snapping),
 	# short ones into the quick moves (a punch has to start now)
 	var all := ["move", "air", "land", "jump_start", "crouch", "swim", "roll", "hang", "climb", "ladder", "hit", "fight", "jab", "cross",
-		"hook", "swing", "drive", "sit_in", "sit_out", "interact", "aim"]
-	var quick := ["jab", "cross", "hook", "swing", "roll", "hit", "jump_start"]
+		"hook", "swing", "drive", "sit_in", "sit_out", "interact", "aim", "slide", "push"]
+	var quick := ["jab", "cross", "hook", "swing", "roll", "hit", "jump_start", "slide"]
 	var snappy := ["aim", "fight", "move", "crouch"]      # on-foot modes the player flips between
 	for a in all:
 		for b in all:

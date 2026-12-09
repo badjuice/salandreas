@@ -30,6 +30,7 @@ var dir := 1
 var lane := 1.6                      # metres right of the centre line
 var cruise := 1.0                    # this driver's taste for speed
 var halted := false                  # the player is coming for the car: stop and wait
+var fire_exit := false               # the car is on fire: stop, get out and run (GTA)
 var home: Node                       # where the driver goes when pulled out (TrafficManager)
 
 var turning_round := 0.0             # > 0: U-turn at a dead end (seconds left)
@@ -103,6 +104,14 @@ func _physics_process(delta: float) -> void:
 	if v.freeze:
 		return
 	var b := v.global_basis
+	if fire_exit:
+		v.throttle = 0.0
+		v.handbrake = true
+		if v.speed() < 4.0:
+			var ped := eject(-b.x, false)
+			if ped:
+				ped.hear_gunshot(v.global_position)
+		return
 	if b.y.y < 0.4 or v.engine_dead or halted:
 		v.throttle = 0.0
 		v.handbrake = true
@@ -272,7 +281,12 @@ func _pick_next() -> Array:
 
 
 ## The player pulls the driver out (Player carjacking): out of the seat, thrown down.
-func eject(outward: Vector3) -> Pedestrian:
+## The car caught fire (VehicleDamage): brake, then out and away from it.
+func bail_from_fire() -> void:
+	fire_exit = true
+
+
+func eject(outward: Vector3, limp := true) -> Pedestrian:
 	if not is_instance_valid(body):
 		return null
 	var p := body
@@ -287,7 +301,8 @@ func eject(outward: Vector3) -> Pedestrian:
 	p.model.position = Vector3.ZERO
 	v.set_driver(null)
 	v.ai = null
-	p.thrown_out(outward)
+	if limp:
+		p.thrown_out(outward)
 	p.graph = graph
 	var near := graph.nearest(p.global_position, 30.0)
 	p.road = near[0]

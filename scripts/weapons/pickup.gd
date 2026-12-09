@@ -8,7 +8,7 @@ extends Area3D
 ## left alone when already full (as in GTA). Weapons, health and armour come back after
 ## `respawn` seconds; dropped cash is one-off and disappears after a minute.
 
-const SPIN := 1.6
+const SPIN := 0.9                 # rad/s: a slow, showy turn
 const BOB := 0.06
 const HEIGHT := 1.0
 const FAR := 90.0               # further from the player than this: not animated
@@ -45,6 +45,7 @@ static func drop_cash(parent: Node, at: Vector3, escudos: int) -> Pickup:
 	p.lifetime = 60.0
 	parent.add_child(p)
 	p.global_position = at
+	p.reset_physics_interpolation()
 	return p
 
 
@@ -68,7 +69,7 @@ func _ready() -> void:
 	var mi := WeaponModel.build(kind)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# guns side on, big enough to see from the street (GTA pickups are oversized)
-	var big := {"pistol": 2.4, "smg": 2.2, "assault_rifle": 1.4, "lmg": 1.2, "sniper": 1.1,
+	var big := {"pistol": 2.4, "smg": 2.2, "assault_rifle": 1.4, "lmg": 1.2, "sniper": 1.1, "boca_bedj_pistol": 2.3, "boca_bedj_shotgun": 1.3,
 		"grenade": 2.6, "molotov": 2.2, "bottle": 2.2, "rock": 2.0, "cash": 1.8}
 	mi.scale = Vector3.ONE * float(big.get(kind, 1.0))
 	if WeaponCatalog.is_gun(kind):
@@ -135,7 +136,7 @@ func _process(delta: float) -> void:
 			and global_position.distance_squared_to(Vehicle.focus.global_position) > FAR * FAR:
 		return
 	_model.rotation.y = _t * SPIN
-	_model.position.y = HEIGHT + sin(_t * 2.2) * BOB
+	_model.position.y = HEIGHT + sin(_t * 1.4) * BOB
 	if kind != "cash":
 		for i in _rings.size():
 			var lv := ring_level(i, _t)

@@ -211,6 +211,92 @@ def relief(shape, step, rng, real, amp, ramp):
     return (n * (t * t * (3 - 2 * t))).astype(np.float32)
 
 
+EXTEND_MAX = 320.0             # m: longest stretch of made-up road from a cut-off end to the ring road
+
+
+def _extend_to_ring(roads, buildings, dist_of, h_at, fake_mask, ox, oz, step, r0):
+    """A road the exports cut off at the edge of the real ground just stops in the made-up land
+    around it. Carry each such dead end on, straight along its last direction, to the ring road
+    (or to another road it reaches first: a junction), unless a building is in the way."""
+    if fake_mask is None:
+        return 0
+    rows, cols = fake_mask.shape
+    def made_up(p):
+        c, r = int((p[0] - ox) / step), int((p[1] - oz) / step)
+        return not (0 <= r < rows and 0 <= c < cols) or bool(fake_mask[r, c])
+    CELL = 16.0
+    grid = {}
+    for k, r in enumerate(roads):
+        for q in r["points"]:
+            grid.setdefault((int(q[0] // CELL), int(q[2] // CELL)), []).append((k, np.array([q[0], q[2]])))
+    def near(p, rad, skip):
+        best = None
+        cx, cy = int(p[0] // CELL), int(p[1] // CELL)
+        for i in (cx - 1, cx, cx + 1):
+            for j in (cy - 1, cy, cy + 1):
+                for k, v in grid.get((i, j), []):
+                    if k != skip:
+                        d = float(np.linalg.norm(v - p))
+                        if d < rad and (best is None or d < best[0]):
+                            best = (d, v)
+        return best
+    bc = [(np.mean(np.array(b["footprint"]), 0), float(np.max(np.linalg.norm(np.array(b["footprint"]) - np.mean(np.array(b["footprint"]), 0), axis=1))))
+          for b in buildings]
+    bgrid = {}
+    for c, rad in bc:
+        bgrid.setdefault((int(c[0] // 32), int(c[1] // 32)), []).append((c, rad))
+    def blocked(p):
+        cx, cy = int(p[0] // 32), int(p[1] // 32)
+        for i in (cx - 1, cx, cx + 1):
+            for j in (cy - 1, cy, cy + 1):
+                for c, rad in bgrid.get((i, j), []):
+                    if np.linalg.norm(c - p) < rad + 2.5:
+                        return True
+        return False
+    n = 0
+    for k, r in enumerate(roads):
+        pts = r["points"]
+        if len(pts) < 2:
+            continue
+        for end in (0, 1):
+            P = np.array([[q[0], q[2]] for q in (pts[:4] if end == 0 else pts[-4:])])
+            p = P[0] if end == 0 else P[-1]
+            q = P[-1] if end == 0 else P[0]
+            d = p - q
+            if np.linalg.norm(d) < 1e-6:
+                continue
+            d /= np.linalg.norm(d)
+            if near(p, 6.0, k) is not None:
+                continue                                # meets another road already
+            if float(dist_of([p])[0]) < r0 + 3.0 or not made_up(p + d * 20.0):
+                continue                                # by the ring road, or real map carries on
+            ext = []
+            x = p.copy()
+            ok = False
+            for _ in range(int(EXTEND_MAX / 4.0)):
+                x = x + d * 4.0
+                if blocked(x):
+                    break
+                dd = float(dist_of([x])[0])
+                if dd <= 0.0:
+                    ext.append(x)                       # on the ring road's line (it joins within 6 m)
+                    ok = True
+                    break
+                hit = near(x, 5.0, k)
+                if hit is not None:
+                    ext.append(hit[1])
+                    ok = True
+                    break
+                ext.append(x.copy())
+            if not ok or not ext:
+                continue
+            new = [[round(float(a[0]), 3), round(float(h_at(a[0], a[1])), 3), round(float(a[1]), 3)] for a in ext]
+            r["points"] = (new[::-1] + list(pts)) if end == 0 else (list(pts) + new)
+            pts = r["points"]
+            n += 1
+    return n
+
+
 def apply(hm_in, meta, buildings, roads, trees, landmarks, green, sidewalk_width, log, fake_mask=None):
     rng = np.random.default_rng(SEED)
     sea = SEA_LEVEL
@@ -450,6 +536,9 @@ def apply(hm_in, meta, buildings, roads, trees, landmarks, green, sidewalk_width
             nr = dict(r)
             nr["points"] = [[round(float(x), 3), round(float(h_at(x, z)), 3), round(float(z), 3)] for x, z in pc]
             new_roads.append(nr)
+    # ---- roads the exports cut off at the map's outer edge: carried on to the ring road --------
+    n_ext = _extend_to_ring(new_roads, kept, dist_of, h_at, fake_mask, ox, oz, step, R0)
+    log(f"roads: {n_ext} dead ends at the map's edge carried on to the ring road")
     ring = {
         "class": "major", "width": ROAD_WIDTH, "sidewalk": True, "sidewalk_width": sidewalk_width,
         "building_density": 0.0, "name": ROAD_NAME, "ring": True,

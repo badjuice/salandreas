@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sal in Salandreas</title>
+<meta name="claude:search" content="A map of the island of Sal showing how much of it has been rebuilt in a game, scan by scan. Step through past scans on a timeline to see the playable area grow, coloured by how faithful each part is to the real place, with a table comparing the numbers and candidate squares for the next export. Like a survey history or coverage map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: a surveyor's planning sheet, plain and exact
+   IDEA: the export-planning map pinned on the studio wall, with a stack of past survey sheets beside it
+   PICTURE: the map itself, filling the screen, one scan drawn at a time, the previous one as a ghost outline
+   COLOUR and TYPE: Metro diagram card: white, red edge, amber terrain, violet invented, blue candidates; Figtree
+   LAYOUT: one screen: a slim title bar, the map filling the rest with its key on it; scans, numbers and
+   next exports as tabs in a narrow column */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#101418,#e9edf2);--mute:light-dark(#56606b,#9aa6b2);--line:light-dark(#e3e7ec,#262c35);--card:light-dark(#f6f8fa,#161b22);--sel:light-dark(#fff1ef,#2a1715);--red:#e6261f;--blue:#0a5cff;--amber:#ffb400}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Figtree,system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;overflow:hidden}
+header{padding:10px 16px 8px;display:flex;gap:6px 18px;align-items:baseline;flex-wrap:wrap}
+h1{font-size:clamp(20px,2.2vw,28px);line-height:1.1;margin:0;font-weight:800}
+.sub{color:var(--mute);margin:0;font-size:14px;flex:1 1 420px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:12px;padding:0 16px 12px;min-height:0}
+#map{height:100%;min-height:0;border-radius:10px;border:1px solid var(--line);background:#aad3df}
+aside{display:flex;flex-direction:column;gap:8px;min-height:0}
+.tabs{display:flex;gap:4px;background:var(--card);border-radius:10px;padding:4px}
+.tabs button{flex:1;font:600 14px Figtree,sans-serif;min-height:40px;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px #0002}
+.pane{flex:1;min-height:0;overflow-y:auto;background:var(--card);border-radius:10px;padding:10px;overscroll-behavior:contain}
+.pane[hidden]{display:none}
+.tl{display:flex;flex-direction:column}
+.scan{display:grid;grid-template-columns:20px 1fr auto;gap:0 8px;align-items:start;text-align:left;width:100%;min-height:40px;padding:6px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;cursor:pointer}
+.scan .dot{grid-row:span 2;width:14px;height:14px;margin:3px 3px 0;border-radius:50%;border:3px solid var(--mute);background:var(--bg);position:relative}
+.scan:not(:last-child) .dot::after{content:"";position:absolute;left:2px;top:11px;width:4px;height:34px;background:var(--line)}
+.scan b{font-weight:800}
+.scan small{color:var(--mute);font-size:12px;white-space:nowrap}
+.scan .km{font-weight:800;white-space:nowrap}
+.scan p{grid-column:2/4;margin:2px 0 0;font-size:13px;color:var(--mute);display:none}
+.scan[aria-pressed=true]{background:var(--sel)}
+.scan[aria-pressed=true] .dot{border-color:var(--red);background:var(--red)}
+.scan[aria-pressed=true] p{display:block}
+.scan:focus-visible,button:focus-visible,.cand:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+button.b{font:600 14px Figtree,sans-serif;min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+label.tg{display:flex;gap:8px;align-items:center;font-size:14px;min-height:40px;cursor:pointer}
+label.tg input{width:18px;height:18px;accent-color:var(--red)}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.facts dt{color:var(--mute)}.facts dd{margin:0;text-align:right;font-weight:600}
+.cand{border:2px dashed var(--blue);border-radius:10px;padding:8px 10px;background:var(--bg);cursor:pointer;margin-bottom:8px}
+.cand.done{border-color:var(--line);border-style:solid}
+.cand h3{margin:0;font-size:16px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.cand h3 small{font-size:12px;color:var(--blue);font-weight:600;white-space:nowrap}
+.cand.done h3 small{color:var(--mute)}
+.cand p{margin:3px 0 4px;font-size:13px;color:var(--mute)}
+.bb{font:12px/1.4 ui-monospace,monospace;white-space:nowrap;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{font-size:12px;color:var(--mute);font-weight:600;vertical-align:bottom;white-space:normal}
+tbody tr{cursor:pointer}
+tbody tr.on{background:var(--sel)}
+.bar{display:inline-block;height:8px;border-radius:2px;background:var(--amber);vertical-align:middle;margin-right:5px}
+.note{font-size:12px;color:var(--mute);margin:8px 0 0}
+.legend{background:light-dark(#fffffff2,#0e1116f2);color:var(--ink);padding:7px 9px;border-radius:8px;font:12px/1.3 Figtree,sans-serif;display:grid;grid-template-columns:16px auto;gap:3px 6px;align-items:center;box-shadow:0 1px 4px #0003;max-width:250px}
+.legend b{grid-column:1/3;font-size:11px;color:var(--mute);font-weight:600}
+.sw{width:16px;height:10px;border-radius:2px}
+.mapbtn{display:flex;flex-direction:column;gap:4px}
+.mapbtn button{font:600 13px Figtree,sans-serif;min-height:34px;padding:0 10px;border-radius:6px;border:1px solid #0003;background:light-dark(#fff,#161b22);color:var(--ink);cursor:pointer;box-shadow:0 1px 3px #0003}
+.leaflet-tooltip{font:13px Figtree,sans-serif}
+.keybtn{display:none;font:600 14px Figtree,system-ui,sans-serif;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid #0003;background:light-dark(#fff,#161b22);color:var(--ink);cursor:pointer;box-shadow:0 1px 3px #0003}
+/* short or narrow screens: the key folds away behind a button */
+@media(max-height:620px),(max-width:900px){.legend{display:none}.legend.open{display:grid}.keybtn{display:block}}
+/* phones and narrow windows: map on top, tabs under it, the page scrolls */
+@media(max-width:900px){
+  body{display:block;height:auto;overflow:auto}
+  header{padding:8px 12px 6px}h1{font-size:20px}.sub{font-size:13px;flex-basis:100%}
+  main{grid-template-columns:minmax(0,1fr);padding:0 8px 16px;gap:8px}
+  #map{height:58dvh;min-height:300px;border-radius:8px}
+  .tabs{position:sticky;top:0;z-index:1000}
+  .tabs button{min-height:44px}
+  .pane{overflow:visible;flex:none}
+  .scan{min-height:48px}
+  .mapbtn button{min-height:40px;font-size:14px}
+  .legend{max-width:220px;font-size:13px}
+  .leaflet-tooltip{font-size:12px;padding:2px 5px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<h1>How much of Sal is in the game, scan by scan</h1>
+<p class="sub" id="sub">Pick a scan to see what it held, coloured by how faithful each part is to the real place. Red: that scan's map edge; dashed: the one before.</p>
+</header>
+<main>
+<div id="map" role="img" aria-label="Map of Sal with the Salandreas game area for the selected scan"></div>
+<aside>
+<div class="tabs" role="tablist">
+<button type="button" role="tab" aria-selected="true" aria-controls="p-scans" id="t-scans">Scans</button>
+<button type="button" role="tab" aria-selected="false" aria-controls="p-nums" id="t-nums">Numbers</button>
+<button type="button" role="tab" aria-selected="false" aria-controls="p-next" id="t-next">Next exports</button>
+</div>
+<div class="pane" id="p-scans" role="tabpanel" aria-labelledby="t-scans">
+<div class="tl" id="tl"></div>
+<div class="row"><button class="b" id="play" type="button">Play the history</button>
+<label class="tg"><input type="checkbox" id="ghost" checked> Previous edge</label></div>
+<dl class="facts" id="facts"></dl>
+</div>
+<div class="pane" id="p-nums" role="tabpanel" aria-labelledby="t-nums" hidden>
+<table id="tab">
+<thead><tr><th>Scan</th><th>Real ground km²</th><th>Town km²</th><th>Invented km²</th><th>Buildings</th><th>Roads km</th></tr></thead>
+<tbody></tbody></table>
+<p class="note" id="share"></p>
+<p class="note">Each scan is rebuilt from the game's data at that release and measured the same way on a 2 m grid. Scans are placed by matching their buildings to the v0.18 map, which sits on eight named OSM places (1 to 4 m off). Map tiles © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, embedded as images: the island at zoom 14, Palmeira to Pedra de Lume and Murdeira to Buracona at zoom 15.</p>
+</div>
+<div class="pane" id="p-next" role="tabpanel" aria-labelledby="t-next" hidden>
+<div id="cands"></div>
+</div>
+</aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const C = window.CANDS = [];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const box = c => `${c.w.toFixed(5)}, ${c.s.toFixed(5)}, ${c.e.toFixed(5)}, ${c.n.toFixed(5)}`;
+const num = (x, d = 2) => Number(x).toFixed(d);
+const tl = document.getElementById("tl"), list = document.getElementById("cands"), tbody = document.querySelector("#tab tbody");
+const map = L.map("map", {zoomSnap: 0.25, maxZoom: 18, minZoom: 10});
+map.attributionControl.setPrefix(false);
+let D = null, cur = -1, timer = null;
+const over = [], edges = [], cands = {};
+let ghost = null, extras = L.layerGroup();
+
+// key and view buttons live on the map, so the page fits one screen
+const legend = L.control({position: "bottomleft"});
+legend.onAdd = () => { const d = L.DomUtil.create("div", "legend"); d.innerHTML = `<b>Fidelity, highest first</b>
+<span class="sw" style="background:#7a2c00"></span><span>Real buildings</span>
+<span class="sw" style="background:#3c3c42"></span><span>Real roads</span>
+<span class="sw" style="background:#f05a28;opacity:.6"></span><span>Real ground in town</span>
+<span class="sw" style="background:#ffb400;opacity:.6"></span><span>Real open terrain</span>
+<span class="sw" style="background:#965028;opacity:.75"></span><span>Real shape, reshaped rock</span>
+<span class="sw" style="background:#a03cdc;opacity:.6"></span><span>Invented: coast, beaches, islets</span>
+<span class="sw" style="background:#266ec8;opacity:.35"></span><span>Invented sea in the map</span>
+<span class="sw" style="border:3px solid var(--red)"></span><span>Map edge of the scan</span>
+<span class="sw" style="border:2px dashed var(--blue)"></span><span>Candidate next export</span>`;
+  L.DomEvent.disableClickPropagation(d); return d; };
+legend.addTo(map);
+const keyc = L.control({position: "bottomleft"});
+keyc.onAdd = () => { const b = L.DomUtil.create("button", "keybtn"); b.type = "button"; b.textContent = "Key"; b.setAttribute("aria-expanded", "false");
+  L.DomEvent.disableClickPropagation(b);
+  b.addEventListener("click", () => { const l = document.querySelector(".legend"); const open = l.classList.toggle("open"); b.setAttribute("aria-expanded", open); b.textContent = open ? "Hide key" : "Key"; });
+  return b; };
+keyc.addTo(map);
+const views = L.control({position: "topright"});
+views.onAdd = () => { const d = L.DomUtil.create("div", "mapbtn"); d.innerHTML = `<button type="button" id="all">Whole island</button><button type="button" id="town">Back to the game</button>`;
+  L.DomEvent.disableClickPropagation(d); return d; };
+views.addTo(map);
+
+fetch("data.json").then(r => r.json()).then(d => {
+  D = d;
+  C.push(...d.candidates);
+  L.imageOverlay(d.island.img, d.island.bounds, {attribution: "© OpenStreetMap contributors"}).addTo(map);
+  if (d.area) L.imageOverlay(d.area.img, d.area.bounds).addTo(map);
+  L.imageOverlay(d.detail.img, d.detail.bounds).addTo(map);
+  d.scans.forEach((s, i) => {
+    over[i] = L.imageOverlay(s.img, s.bounds, {opacity: 0});
+    over[i].addTo(map);
+    edges[i] = L.polygon(s.edge, {color: "#e6261f", weight: 4, fill: false});
+  });
+  for (const i of d.islets)
+    extras.addLayer(L.polygon(i.pts, {stroke: false, fillOpacity: 0}).bindTooltip(`${esc(i.name)} (invented)`, {sticky: true}));
+  for (const b of d.bridges)
+    extras.addLayer(L.polyline(b.pts, {color: "#7a1fb0", weight: 3, dashArray: "2 5"}).bindTooltip(`${esc(b.name)} (invented)`));
+  for (const c of C) {
+    cands[c.id] = L.rectangle([[c.s, c.w], [c.n, c.e]], {color: c.done ? "#56606b" : "#0a5cff", weight: c.next ? 4 : 3, dashArray: c.next || c.done ? null : "9 7", fill: false})
+      .bindTooltip(`${esc(c.name)}: ${c.pct}% in the game`, {permanent: !c.done, direction: "center"})
+      .on("click", () => focus(c.id)).addTo(map);
+  }
+  tl.innerHTML = d.scans.map((s, i) => `<button class="scan" type="button" aria-pressed="false" data-i="${i}">
+    <span class="dot"></span><span><b>${esc(s.label)}</b> <small>${esc(s.id)} · ${esc(s.date)}</small></span><span class="km">${num(s.stats.real_km2)} km²</span>
+    <p>${esc(s.note)}</p></button>`).join("");
+  const maxR = Math.max(...d.scans.map(s => s.stats.real_km2));
+  tbody.innerHTML = d.scans.map((s, i) => {
+    const t = s.stats;
+    return `<tr data-i="${i}"><td><b>${esc(s.id)}</b></td>
+    <td><span class="bar" style="width:${Math.round(36 * t.real_km2 / maxR)}px"></span>${num(t.real_km2)}</td>
+    <td>${num(t.town_km2)}</td><td>${num(t.invented_km2)}</td>
+    <td>${Number(t.buildings).toLocaleString("en")}</td><td>${num(t.road_km, 1)}</td></tr>`;
+  }).join("");
+  const first = d.scans[0].stats, last = d.scans[d.scans.length - 1].stats;
+  document.getElementById("sub").textContent = `${d.scans.length} scans of Espargos, from the first ${num(first.frame[0], 1)} × ${num(first.frame[1], 1)} km square to today's ${num(last.frame[0], 1)} × ${num(last.frame[1], 1)} km. Pick a scan to see what it held, coloured by how faithful each part is to the real place. Red: its map edge; dashed: the one before.`;
+  document.getElementById("share").textContent = `Sal is about ${d.sal_km2} km², so today's real ground is ${num(100 * last.real_km2 / d.sal_km2, 1)}% of the island. Real ground grew from ${num(first.real_km2)} to ${num(last.real_km2)} km² (×${num(last.real_km2 / first.real_km2, 1)}).`;
+  renderCands();
+  const h = location.hash.slice(1), hi = d.scans.findIndex(s => s.id.replace(/\./g, "-") === h);
+  show(hi >= 0 ? hi : d.scans.length - 1, false);
+  home();
+  document.getElementById("all").addEventListener("click", () => map.flyTo([16.72, -22.94], 11, {duration: .6}));
+  document.getElementById("town").addEventListener("click", home);
+}).catch(() => { document.getElementById("map").textContent = "The map data did not load."; });
+
+function renderCands() {
+  list.innerHTML = C.map(c => `<div class="cand${c.done ? " done" : ""}" tabindex="0" data-id="${c.id}">
+  <h3>${esc(c.name)}<small>${c.done ? `done in ${esc(c.done)}` : c.next ? "recommended next" : "1 km²"} · ${c.pct}% in</small></h3>
+  <p>${esc(c.what)}</p>
+  <div class="bb">lon ${c.w.toFixed(5)} … ${c.e.toFixed(5)} · lat ${c.s.toFixed(5)} … ${c.n.toFixed(5)}</div>
+  ${c.done ? "" : `<div class="row"><button class="b" type="button" data-copy="${c.id}">Copy bbox (W,S,E,N)</button></div>`}</div>`).join("");
+}
+function facts(s) {
+  const t = s.stats;
+  document.getElementById("facts").innerHTML = `<dt>Map edge</dt><dd>${num(t.frame[0])} × ${num(t.frame[1])} km</dd>
+  <dt>Real ground</dt><dd>${num(t.real_km2)} km² (town ${num(t.town_km2)})</dd>
+  <dt>Invented land / sea</dt><dd>${num(t.invented_km2)} / ${num(t.sea_km2)} km²</dd>
+  <dt>Buildings · roads</dt><dd>${Number(t.buildings).toLocaleString("en")} · ${num(t.road_km, 1)} km</dd>`;
+}
+function show(i, pan = true) {
+  if (!D || i === cur) return;
+  over.forEach((o, k) => o.setOpacity(k === i ? 1 : 0));
+  edges.forEach(e => e.remove());
+  if (ghost) ghost.remove();
+  edges[i].bindTooltip(`${esc(D.scans[i].label)}: ${num(D.scans[i].stats.real_km2)} km² real ground, ${D.scans[i].stats.buildings} buildings`, {sticky: true}).addTo(map);
+  if (i > 0 && document.getElementById("ghost").checked)
+    ghost = L.polygon(D.scans[i - 1].edge, {color: "#0a5cff", weight: 2, dashArray: "6 6", fill: false, interactive: false}).addTo(map);
+  if (i >= 1) extras.addTo(map); else extras.remove();
+  cur = i;
+  for (const b of tl.querySelectorAll(".scan")) b.setAttribute("aria-pressed", b.dataset.i == i);
+  for (const r of tbody.rows) r.classList.toggle("on", r.dataset.i == i);
+  facts(D.scans[i]);
+  history.replaceState(null, "", "#" + D.scans[i].id.replace(/\./g, "-"));
+  if (pan) map.flyToBounds(edges[i].getBounds(), {padding: [20, 20], duration: .6});
+}
+function home() {
+  if (!edges.length) return;
+  const b = edges[edges.length - 1].getBounds();
+  const nx = C.find(c => c.next);
+  if (nx) b.extend(cands[nx.id].getBounds());
+  map.fitBounds(b, {padding: [10, 10]});
+}
+function focus(id) {
+  tab("next");
+  if (matchMedia("(max-width: 900px)").matches) document.getElementById("map").scrollIntoView({behavior: "smooth", block: "start"});
+  map.flyToBounds(cands[id].getBounds(), {padding: [30, 30], duration: .6});
+  for (const el of list.querySelectorAll(".cand")) el.style.background = el.dataset.id === id ? "light-dark(#e8f0ff,#14233f)" : "";
+  list.querySelector(`[data-id="${id}"]`)?.scrollIntoView({block: "nearest"});
+}
+function tab(name) {
+  for (const t of ["scans", "nums", "next"]) {
+    document.getElementById("t-" + t).setAttribute("aria-selected", t === name);
+    document.getElementById("p-" + t).hidden = t !== name;
+  }
+}
+for (const t of ["scans", "nums", "next"]) document.getElementById("t-" + t).addEventListener("click", () => tab(t));
+function stop() { clearInterval(timer); timer = null; document.getElementById("play").textContent = "Play the history"; }
+tl.addEventListener("click", e => { const b = e.target.closest(".scan"); if (b) { stop(); show(+b.dataset.i); } });
+tbody.addEventListener("click", e => { const r = e.target.closest("tr"); if (r) { stop(); show(+r.dataset.i); } });
+document.getElementById("ghost").addEventListener("change", () => { const i = cur; cur = -1; show(i, false); });
+document.getElementById("play").addEventListener("click", e => {
+  if (timer) return stop();
+  e.target.textContent = "Stop";
+  let i = 0; cur = -1; show(0, false); home();
+  timer = setInterval(() => { i++; if (i >= D.scans.length) return stop(); show(i, false); }, 1600);
+});
+list.addEventListener("click", e => {
+  const b = e.target.closest("button[data-copy]");
+  if (b) {
+    const c = C.find(x => x.id === b.dataset.copy);
+    navigator.clipboard.writeText(box(c)).then(() => { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy bbox (W,S,E,N)", 1500); })
+      .catch(() => { b.textContent = box(c); });
+    return;
+  }
+  const card = e.target.closest(".cand");
+  if (card) focus(card.dataset.id);
+});
+list.addEventListener("keydown", e => { const card = e.target.closest(".cand"); if (card && (e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); focus(card.dataset.id); } });
+window.addEventListener("hashchange", () => { if (!D) return; const i = D.scans.findIndex(s => s.id.replace(/\./g, "-") === location.hash.slice(1)); if (i >= 0) show(i); });
+}
+</script>
+</body>
+</html>

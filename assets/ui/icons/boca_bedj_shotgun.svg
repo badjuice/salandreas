@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- Salandreas Boca Bedj shotgun icon (homemade: long water pipe on a plank stock, wire lashings, tape; white on transparent, black outline) -->
+<g transform="rotate(-24 128 128)" stroke="#000" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" fill="#f4f4f4">
+<path d="M6 120 L62 112 L98 112 L104 128 L92 150 L84 174 Q82 182 74 182 L62 182 Q56 180 58 170 L64 146 L12 154 Q4 152 4 142 Z"/>
+<rect x="70" y="100" width="62" height="26" rx="5"/>
+<rect x="126" y="105" width="124" height="16" rx="3"/>
+<rect x="92" y="122" width="110" height="14" rx="3"/>
+<rect x="236" y="100" width="16" height="26" rx="3"/>
+</g>
+<g transform="rotate(-24 128 128)" stroke="#000" stroke-width="5" fill="none" stroke-linecap="round">
+<path d="M150 100 L150 140 M184 100 L184 140 M218 100 L218 126"/>
+<path d="M66 150 L94 150"/>
+</g>
+</svg>

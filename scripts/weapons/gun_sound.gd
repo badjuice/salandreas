@@ -27,6 +27,7 @@ static func play_at(parent: Node, pos: Vector3, id: String, db := 0.0) -> void:
 	a.max_distance = 300.0
 	parent.add_child(a)
 	a.global_position = pos
+	Fx.placed(a)
 	a.finished.connect(a.queue_free)
 	a.play()
 
@@ -44,6 +45,11 @@ static func _make(id: String) -> AudioStreamWAV:
 			data = _shot(rng, 0.45, 0.03, 0.13, 95.0, 1.0)
 		"lmg":
 			data = _shot(rng, 0.5, 0.035, 0.15, 80.0, 1.0)
+		"boca_bedj_pistol":
+			# homemade: a dull heavy bang with a long rattling tail
+			data = _shot(rng, 0.75, 0.05, 0.22, 85.0, 1.0)
+		"boca_bedj_shotgun":
+			data = _shot(rng, 1.1, 0.065, 0.34, 58.0, 1.0)
 		"sniper":
 			data = _shot(rng, 1.3, 0.05, 0.4, 60.0, 1.0)
 		"explosion":
@@ -58,6 +64,10 @@ static func _make(id: String) -> AudioStreamWAV:
 			data = _clicks(rng, [0.0], 0.08)
 		"reload":
 			data = _clicks(rng, [0.0, 0.32, 0.62], 0.8)
+		"hitmark":
+			data = _chime([2400.0], 0.035)
+		"killmark":
+			data = _chime([1800.0, 2700.0], 0.045)
 		"pickup":
 			data = _chime([880.0, 1320.0, 1760.0], 0.09)
 		"cash":

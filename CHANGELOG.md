@@ -13,6 +13,123 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.20.0] - 2026-12-09
+
+### Added
+- The map grew to six topographic exports: one stretching it about 400 m further west, towards
+  the airport fence, and one south of the centre (aligned on the 258 and 28 buildings they
+  share with the map, 3 to 31 cm off). The map is 2.5 × 4.1 km with the sea (was 2.4 × 3.2),
+  with 4.5 km² of real ground (was 3.1), 3640 buildings and 93 km of roads. 26 more real and
+  Kriolu-flavoured district names (Monte Vermelho, Rocha Salina, Baía da Fiura, Lomba,
+  Covoada…) so every one of the 59 districts has a proper name.
+- The Boca Bedj, Cape Verde's homemade guns ("old mouth" in Kriolu), in two variants: a
+  pistol (handgun class) and a shotgun (9 pellets). Pipe on a plank, wire lashings, tape, a
+  nail on a strip of inner tube for the striker, all rusty. One round a magazine, the slowest
+  reloads in the game (3.4 s pistol, 4.2 s shotgun), a big kick and a cloud of powder smoke; deadly up close, next to harmless across
+  the street (full damage to 4 / 3 m, a tenth by 14 / 12 m). Pickups around town, in the
+  desert and at the shooting range; their own icons and sounds.
+- A shotgun class on the weapon wheel (9 slots).
+- Vehicle damage, GTA style: cars have health (1000; trucks more, the quad and the bike less)
+  and lose it to bullets, explosions, fire under them and hard crashes. The engine smokes
+  white, then black (and loses power), then catches fire and blows up about 6 s later. A car
+  left on its roof (with someone in it) catches fire. The explosion hurts and throws
+  everything around it and sets off the cars around it, by the gap between the bodies: under
+  1.5 m they go up with it at once, under 5 m they catch fire and go up 6 s later, out to 9 m
+  they're left smoking (up to half their health). Grenades measure to the nearest point of a
+  car's body too, so one against the door hits hardest. The wreck is thrown up, charred black, burns and smokes, and
+  can't be driven. The driver is blown out (the player, almost always WASTED) or killed;
+  traffic drivers stop and run from a burning car.
+- Flip a car back over: next to a car lying on its side or roof, "Press F to flip the Nakato
+  Hilo back over"; the player leans into it and pushes it back onto its wheels.
+- A running slide: crouch while running and the player drops into a feet-first slide, leaning
+  back with sand flying, carrying the run's speed (about 8 m from a sprint), steerable a little;
+  a jump gets out of it. Q still rolls.
+- People fight back: punch or club someone and, unless you've got a gun out, most of them
+  (the hot-headed 60 %) put their fists up, close in and throw jabs and crosses at you (5–9 HP
+  a hit, a shove and a camera knock), until you're 28 m away, they're badly hurt (then they
+  run), or about 30 s go by. Gunfire sends most of them running; only the toughest keep
+  swinging.
+- A red flash at the screen edges when you're hurt, and a slow red pulse while health is low.
+- A soft tick with each hit marker, a brighter double note for a kill.
+- Throwing arc: aiming or winding up a throwable shows where it will fly, a dotted arc to the
+  first thing it would hit (worked out with the same gravity and air drag as the real throw),
+  with a ring where it lands, as wide as a grenade's blast or a Molotov's fire.
+- Throw aim assist: with a person or a car within 7° of the aim, in sight and in range, the
+  throw locks on (the arc turns red) and is thrown just hard enough to land at their feet,
+  whatever the wind-up.
+
+### Changed
+- The weapon wheel's slices are slimmer (95 px deep at 1080p instead of 170) and the weapon
+  icons in them bigger (100 px, 112 for the highlighted one, from 84); the count sits in the
+  icon's corner. The icon in the HUD's weapon box fills it (it was inset by 12 %).
+- Minimap: the border ring is thinner and the blips out of range sit centred on it (about
+  three times as wide as the ring) instead of just inside it; every blip is about 25 % bigger, and N
+  sits on the ring too.
+- Cars are no longer kept on their wheels: the tyre forces act lower (25 % of the way to the
+  centre of mass instead of 65 %), the speed downforce is a third of what it was and the quad
+  lost its roll stabiliser, so kerbs, ramps, crashes and blasts can roll them. The bike is only
+  balanced while ridden or standing parked. An empty car on its roof no longer catches fire
+  (one with someone stuck in it still does).
+- Explosions rebuilt in layers on new sprite sheets (`tools/make_fx.py`, our own pixels, no
+  downloads): a white-hot flash, a fireball over a darker rolling body, a column of black
+  smoke drifting with the wind, sand thrown out in a ring, a shockwave over the ground, spark
+  streaks, tumbling debris and a flickering light. Close by the camera shakes and the view
+  kicks out.
+- Fire: licking flames (a 16-frame flipbook) instead of round puffs, with black smoke and
+  embers rising off Molotov fires and burning cars.
+- Camera shake is smooth (a few sines with a little roll) instead of frame-to-frame jitter.
+- Heavy guns (sniper, Boca Bedj) kick the camera a little when they fire.
+- Off-road driving is realistic: away from paved roads each vehicle has its own top speed
+  (truck about 50 km/h, van 60, Hilo and Duna Cruiser about 100, quad 90, bike 110), a power
+  limit, so a steep climb is slow going (the 4x4s take a 20° slope at about 40 km/h and 30° at
+  about 28), and low-range pull at a crawl for the 4x4s. The two-wheel-drive van and truck
+  manage 10° hills easily and 15° slowly, and stall on 20° loose ground. Paved roads are
+  unchanged.
+- Pickups turn and bob more slowly (0.9 rad/s instead of 1.6).
+- Each throwable has its own arc: grenades are lobbed high (about 3 m above the hand on a level
+  throw, where a stone rises 0.7 m), Molotovs a little lower, bottles and stones thrown flat.
+
+### Fixed
+- Where two topographic exports meet, roads stopped at the seam or missed the road on the other
+  side by a few metres. Every road cut by a seam now joins the road it continues as (on a
+  smooth S-curve, even when the two are offset sideways) or, failing that, the road straight
+  ahead of it (a T-junction). Roads the exports cut off at the outer edge carry on through the
+  made-up land to the ring road. The ground along the seams no longer steps up or down (up to
+  5 m) in a straight line: it is eased over 40 m each side. 24 buildings stood twice on a
+  seam, inside each other (one export's copy cut in half by its edge, the other's whole): the
+  cut copy is gone.
+- Since the map grew, everything taken from OpenStreetMap sat about 280 m off: the stadium,
+  the squares, pitches, fuel stations, the hospital, police station and other tagged buildings,
+  real street names and the place names (Morro Curral's summit trail started in the wrong
+  place). Lining OSM up with the map took the single best guess of the offset, which was a
+  coincidence among six exports' worth of buildings (66 matched) and outside the range searched
+  for the real one. Now the strongest few guesses are each refined over a wider range and the
+  best wins: 615 buildings match, 0.9 m apart. The same goes for the map that gives roads their
+  class.
+- Districts by the long southern beaches were up to 75 % bigger than the rest: the balancing
+  didn't count the beach and road land they take over at the end. It does now (all within
+  25 % of the mean), and large empty blocks are cut finer so it has room to work.
+- The stadium car park needed a patch of land closed in by roads across from the gate; with the
+  map grown that patch opened up. Out in open land it now goes on clear ground in front of the
+  gate.
+- Parked cars slid slowly downhill, sideways across a slope most of all: the handbrake let the
+  rear tyres slip sideways (it's what makes handbrake turns work) and the tyres only damped
+  movement instead of holding. Standing still, tyres now hold against the slope; parked cars
+  don't move on a 15° hill. (Their masses were already realistic: more weight pulls downhill
+  as much as it adds grip.)
+- A car's explosion put its effects (flash light, scorch, debris) inside the node that holds the
+  vehicles, which broke code walking through the vehicles.
+- Particle bursts (blood, bullet puffs, explosions, the bottle's glass) went off at the
+  world's origin for their first frame and never showed where they belonged: physics
+  interpolation moved them from where they were created. They are now placed first.
+- Explosion and fire particles were always drawn 1 m across whatever their size (billboards
+  dropped the scale).
+
+### Polish ✨
+- The weapon wheel's slices and the HUD's weapon box are shaded with a gradient of the weapon's
+  colour (lighter at the rim, darker towards the centre; lit from the top in the box, with
+  rounded corners) instead of one flat colour.
+
 ## [0.19.0] - 2026-12-08
 
 ### Added

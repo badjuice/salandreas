@@ -5,10 +5,13 @@ extends Control
 ## player's camera, so "up" on the minimap is the direction the camera looks; the player
 ## arrow in the centre shows which way the character faces.
 ## Blips (police, hospital, fire station, stadium) come from Marker3D nodes in the "map_blip"
-## group; out-of-range blips stick to the rim, like in GTA.
+## group; out-of-range blips ride on the border ring, like in GTA, about three times as wide as the ring
+## is thick.
 
 const LAYER := 1 << 19
 const CAMERA_HEIGHT := 450.0    # minimap geometry sits at y = 400
+const BORDER := 0.075           # the ring's width as a share of the radius (minimap_circle.gdshader)
+const BLIP_OVER := 2.8          # a blip's diameter (with its outline) over the ring's width
 
 @export var player_path: NodePath
 @export var view_size := 180.0          # metres shown across the map at rest
@@ -91,7 +94,7 @@ func _process(delta: float) -> void:
 	var facing := -player.model.global_basis.z
 	arrow.rotation = _screen_angle(facing, yaw)
 	var n_angle := _screen_angle(Vector3.FORWARD, yaw)   # world north is -Z
-	var radius := size.x * 0.5 - 14.0
+	var radius := _ring_radius()
 	north.position = size * 0.5 + Vector2(sin(n_angle), -cos(n_angle)) * radius - north.size * 0.5
 	_blip_layer.queue_redraw()
 
@@ -105,14 +108,15 @@ func _draw_blips() -> void:
 	var p := player.get_global_transform_interpolated().origin
 	var px_per_m := size.x / cam.size
 	var c := size * 0.5
-	var rim := size.x * 0.5 - 13.0
+	var ring := _ring_radius()
+	var rim := ring - _ring_width() * 0.5      # inside this the blip is on the map itself
+	var k := _blip_scale()
 	for b in blips:
 		var rel := Vector2(b.global_position.x - p.x, b.global_position.z - p.z)
 		var s := Vector2(rel.dot(right), -rel.dot(fwd)) * px_per_m
-		var far := s.length() > rim
-		if far:
-			s = s.normalized() * rim
-		draw_icon(_blip_layer, c + s, String(b.get_meta("blip", "")), 0.8 if far else 1.0)
+		if s.length() > rim:
+			s = s.normalized() * ring        # centred on the border ring
+		draw_icon(_blip_layer, c + s, String(b.get_meta("blip", "")), k)
 	# police after the player: small dots flashing blue and red, only inside the radar
 	if Wanted.instance and player.stats.wanted > 0:
 		var red := fmod(Time.get_ticks_msec() / 1000.0, 0.5) < 0.25
@@ -125,6 +129,20 @@ func _draw_blips() -> void:
 				continue
 			_blip_layer.draw_circle(c + s, 5.0, Color.BLACK)
 			_blip_layer.draw_circle(c + s, 3.6, Color(0.9, 0.12, 0.1) if red else Color(0.2, 0.4, 1.0))
+
+
+## The border ring's width and the radius of its middle line, in pixels.
+func _ring_width() -> float:
+	return size.x * 0.5 * BORDER
+
+
+func _ring_radius() -> float:
+	return size.x * 0.5 - _ring_width() * 0.5
+
+
+## draw_icon's scale so a blip is BLIP_OVER times the ring's width across (radius 9 + 1.5 outline at 1).
+func _blip_scale() -> float:
+	return _ring_width() * BLIP_OVER * 0.5 / 10.5
 
 
 ## Blip icon (police star, hospital cross, fire, anchor, ball), also used by the big map.

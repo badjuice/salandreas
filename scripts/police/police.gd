@@ -231,6 +231,7 @@ func drop_cash_bundles(total: int) -> void:
 	g.lifetime = 60.0
 	get_parent().add_child(g)
 	g.global_position = global_position + Vector3(_rng.randf_range(-0.6, 0.6), 0, _rng.randf_range(-0.6, 0.6))
+	g.reset_physics_interpolation()
 	if _gun:
 		_gun.visible = false
 	if _stick:

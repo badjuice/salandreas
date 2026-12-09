@@ -8,7 +8,9 @@ extends RigidBody3D
 ##   engine force fading out towards top speed, brakes, reverse once stopped, handbrake
 ##     (rear wheels lock and lose side grip: slides), steering that narrows with speed
 ##   a little control in the air (pitch with W/S, roll with A/D), downforce
-##   bike and quad: kept upright by a roll stabiliser; the bike leans into turns visually
+##   nothing keeps a car on its wheels: a hard turn at speed, a kerb, a ramp or a blast can
+##   roll it; the player pushes it back over (F next to it, flip_upright)
+##   bike: balanced by a roll stabiliser while ridden (or parked upright), leans into turns
 ##   water: the engine dies for good once water covers the EnginePoint (GTA), lights go out,
 ##     the vehicle floats a moment and slowly sinks
 ## Parked vehicles hold the handbrake; far from the player they freeze (no physics cost).
@@ -78,6 +80,10 @@ var _sound: VehicleSound
 var _freeze_check := 0.0
 var _lean := 0.0
 var _float_pts: Array[Vector3] = []
+var damage: VehicleDamage      # health, smoke, fire, the explosion
+const FLIP_TIME := 1.6
+var _flip_t := 0.0
+var _flip_away := Vector3.RIGHT
 
 
 func _ready() -> void:
@@ -135,6 +141,9 @@ func _ready() -> void:
 	_setup_fx()
 	contact_monitor = true
 	max_contacts_reported = 4
+	damage = VehicleDamage.new()
+	add_child(damage)
+	damage.setup(self)
 
 
 ## Per-vehicle copies of the paint and light materials (colour, brake lights, dead engine).
@@ -156,6 +165,71 @@ func _instance_materials() -> void:
 			m.set_surface_override_material(s, copies[mat.resource_name])
 	_tail_mat = copies.get("veh_tail")
 	_head_mat = copies.get("veh_head")
+
+
+## Shot, blown up, burnt (Gunplay, Explosion, FirePatch): the vehicle's health.
+func take_hit(amount: float, by: Node3D = null, kind := "bullet") -> void:
+	if damage:
+		damage.hurt(amount, by, kind)
+
+
+func is_wrecked() -> bool:
+	return damage != null and damage.wrecked
+
+
+func on_fire() -> bool:
+	return damage != null and damage.burning
+
+
+## On its side or roof and (nearly) stopped: the player can push it back over.
+func is_overturned() -> bool:
+	return global_basis.y.y < 0.5 and linear_velocity.length() < 2.0 and driver == null and not is_wrecked() and _flip_t <= 0.0
+
+
+## The interactable side (Player._scan_overturned): the prompt and F.
+func prompt() -> String:
+	return "Press F to flip the %s back over" % title()
+
+
+func use(p: Node3D) -> bool:
+	if not is_overturned():
+		return false
+	var away := global_position - p.global_position
+	away.y = 0.0
+	_flip_away = away.normalized() if away.length() > 0.01 else global_basis.x
+	_flip_t = FLIP_TIME
+	freeze = false
+	sleeping = false
+	if p.has_method("start_push"):
+		p.call("start_push", self)
+	return true
+
+
+## Pushed over (GTA-style help, not a simulation of a person's strength): lifted a little and
+## turned about the axis that brings its roof up, rolling away from whoever pushes.
+func _flip_assist(dt: float) -> void:
+	_flip_t -= dt
+	var up := global_basis.y
+	var axis := up.cross(Vector3.UP)
+	if axis.length() < 0.25:
+		# on its roof: roll it sideways, away from the player
+		axis = Vector3.UP.cross(_flip_away)
+	axis = axis.normalized()
+	var ang := acos(clampf(up.y, -1.0, 1.0))
+	var inertia := mass * 0.9
+	apply_torque(axis * (ang * inertia * 7.0) - angular_velocity * inertia * 3.2)
+	if up.y < 0.6:
+		apply_central_force(Vector3.UP * mass * 9.8 * 0.55)
+	if up.y > 0.93 and _flip_t < FLIP_TIME - 0.4:
+		_flip_t = 0.0
+		angular_velocity *= 0.3
+
+
+## Engine power left: a badly hurt engine (black smoke) pulls less.
+func power() -> float:
+	if damage == null:
+		return 1.0
+	return 0.7 if damage.fraction() < VehicleDamage.SMOKE_BLACK else 1.0
 
 
 func title() -> String:
@@ -255,6 +329,8 @@ func _physics_process(dt: float) -> void:
 	if freeze:
 		return
 	_water(dt)
+	if _flip_t > 0.0:
+		_flip_assist(dt)
 	if sleeping and driver == null:
 		return
 	var b := global_basis
@@ -331,16 +407,31 @@ func _physics_process(dt: float) -> void:
 		if submerged > 0.3:
 			mu *= 0.5
 		var rear_hb: bool = hb and not w.front
-		var lat := -vs * m_w / dt * (0.12 if rear_hb else 0.6)
+		var parked := driver == null and hb
+		var lat := -vs * m_w / dt * (0.6 if (parked or not rear_hb) else 0.12)
+		# standing still, tyres hold against the slope (static friction): without this a car
+		# parked across a hill creeps sideways, and a parked one rolls along it
+		var g := Vector3.DOWN * 9.8 * gravity_scale * m_w
+		if absf(vs) < HOLD_SPEED:
+			lat -= g.dot(right)
 		var lon := 0.0
 		if w.driven and absf(thr) > 0.05 and not braking:
 			if thr > 0.0:
-				var x := clampf(spd / top, 0.0, 1.0)
-				lon += thr * float(spec.engine) * ENGINE_GAIN / driven * clampf(1.0 - x * x * x, 0.0, 1.0)
+				var top_w := top
+				var fe := float(spec.engine) * ENGINE_GAIN * power() / driven
+				if is_off:
+					# off the road: a realistic top speed, low-range pull at a crawl, and a power
+					# limit (force falls with speed, so a steep climb is slow going)
+					var ot := float(spec.get("off_top", top * 3.6)) / 3.6
+					top_w = minf(top, ot)
+					fe *= lerpf(float(spec.get("crawl", 1.0)), 1.0, clampf(absf(spd) / (ot * 0.35), 0.0, 1.0))
+					fe = minf(fe, float(spec.get("off_kw", 1e6)) * 1000.0 * power() / driven / maxf(absf(spd), 1.5))
+				var x := clampf(spd / top_w, 0.0, 1.0)
+				lon += thr * fe * clampf(1.0 - x * x * x, 0.0, 1.0)
 			else:
 				var rev := top * 0.3
 				var x := clampf(-spd / rev, 0.0, 1.0)
-				lon += thr * float(spec.engine) * ENGINE_GAIN * 0.6 / driven * clampf(1.0 - x * x, 0.0, 1.0)
+				lon += thr * float(spec.engine) * ENGINE_GAIN * 0.6 * power() / driven * clampf(1.0 - x * x, 0.0, 1.0)
 		var stop_f := -vl * m_w / dt
 		var coasting := absf(thr) < 0.05
 		if braking:
@@ -348,9 +439,13 @@ func _physics_process(dt: float) -> void:
 			lon += clampf(stop_f, -bf, bf)
 		elif rear_hb:
 			lon += stop_f              # rear wheels locked: as hard as the tyres allow
+			if parked and absf(vl) < HOLD_SPEED:
+				lon -= g.dot(f)
 		elif hb:
 			# front wheels: some braking under the handbrake, all four held when parked
 			lon += stop_f * (0.9 if driver == null else 0.45)
+			if parked and absf(vl) < HOLD_SPEED:
+				lon -= g.dot(f)
 		elif not w.driven or coasting:
 			# rolling resistance (a constant deceleration, so the car really stops) plus
 			# engine braking off the throttle; off-road sand drags harder
@@ -378,8 +473,9 @@ func _physics_process(dt: float) -> void:
 		var fv := Vector2(lon, lat)
 		if fv.length() > lim:
 			fv = fv.normalized() * lim
-		# forces at a point raised toward the centre of mass (less body roll, no tipping on curbs)
-		var at := contact + up * (up.dot(com - contact) * 0.65)
+		# forces at a point raised a little toward the centre of mass (tames the body roll, but a
+		# hard turn at speed can still tip it over: cars aren't protected from flipping)
+		var at := contact + up * (up.dot(com - contact) * 0.25)
 		apply_force(f * fv.x + right * fv.y, at - global_position)
 		_wheel_visual(w, dt, vl)
 	# anti-roll bars
@@ -395,13 +491,13 @@ func _physics_process(dt: float) -> void:
 	# downforce, air control, stabilisers
 	apply_central_force(-linear_velocity * linear_velocity.length() * mass * 0.00035)    # air drag
 	if grounded_wheels > 0:
-		apply_central_force(-up * spd * spd * mass * 0.0015)
+		apply_central_force(-up * spd * spd * mass * 0.0005)
 	elif driver != null:
 		apply_torque(b.x * (-throttle * mass * 0.9) + fwd * (steer_input * mass * 0.9))
 	var kind := String(spec.kind)
-	if kind in ["bike", "quad"] and up.y > 0.2:
-		var kp := mass * (24.0 if kind == "bike" else 6.0)
-		var kd := mass * (4.0 if kind == "bike" else 1.5)
+	if kind == "bike" and up.y > 0.2 and (driver != null or (up.y > 0.95 and spd < 1.0)):
+		var kp := mass * 24.0
+		var kd := mass * 4.0
 		var roll := b.x.y
 		apply_torque(fwd * (roll * kp - angular_velocity.dot(fwd) * kd))
 	if kind == "bike":

@@ -90,7 +90,7 @@ func spec() -> Dictionary:
 
 ## Shown in the hand? (put away while swimming, climbing, driving, ragdolling...)
 func _gun_visible() -> bool:
-	return (is_armed() or _melee_in_hand()) and _hide_t <= 0.0 and player.state in [Player.State.GROUND, Player.State.AIR, Player.State.ROLL,
+	return (is_armed() or _melee_in_hand()) and _hide_t <= 0.0 and player.state in [Player.State.GROUND, Player.State.AIR, Player.State.ROLL, Player.State.SLIDE,
 		Player.State.VAULT, Player.State.PUNCH, Player.State.KICK]
 
 
@@ -110,12 +110,14 @@ func tick(delta: float, trigger: bool, pressed: bool, reload_pressed: bool) -> v
 		aiming = false
 		reloading = 0.0
 		charge = -1.0
+		_hide_trajectory()
 		return
 	var st := player.stats
 	var s := spec()
 	if is_throwing():
 		_tick_throw(delta, trigger, pressed)
 		return
+	_hide_trajectory()
 	if reloading > 0.0:
 		reloading -= delta
 		if reloading <= 0.0:
@@ -145,6 +147,11 @@ func _tick_throw(delta: float, trigger: bool, pressed: bool) -> void:
 	_update_aim_point()
 	if _rag_fire:
 		_rag_fire.emitting = _gun_id == "molotov" and _gun != null and _gun.is_visible_in_tree()
+	# the arc it would fly, while aiming (RMB) or winding up
+	if (charge >= 0.0 or player.lock_input) and _hide_t <= 0.0 and player.stats.reserve() > 0:
+		_show_trajectory(clampf(maxf(charge, 0.0), 0.0, 1.0))
+	else:
+		_hide_trajectory()
 	if charge < 0.0:
 		if pressed and _cooldown <= 0.0 and _hide_t <= 0.0:
 			charge = 0.0
@@ -158,6 +165,198 @@ func _tick_throw(delta: float, trigger: bool, pressed: bool) -> void:
 	charge = -1.0
 
 
+# ------------------------------------------------------------- throw plan --
+const ASSIST_ANGLE := 7.0       # degrees off the aim a target can be and still be locked on to
+const ASSIST_MIN := 3.0         # m: closer targets aren't assisted
+const TRAJ_STEP := 1.0 / 30.0   # s per point of the preview
+const TRAJ_MAX := 150           # points (5 s)
+var assist_target: Node3D = null      # what the throw is locked on to (tests, HUD)
+var _traj: MeshInstance3D
+var _traj_mesh: ImmediateMesh
+var _ring: MeshInstance3D
+
+
+## Where and how hard a throw at `power` (0..1) goes: {start, vel, target}. Lofted by the
+## throwable's own amount (grenades high, stones flat); with a person or a vehicle near the
+## aim (ASSIST_ANGLE) and in sight, it is aimed to land on them: turned towards them and thrown
+## just hard enough (within the throwable's range), keeping the arc's shape.
+func throw_plan(power: float) -> Dictionary:
+	var s := spec()
+	var cam := player.camera_rig.camera
+	var dir := -cam.global_basis.z
+	dir = (dir + Vector3.UP * (float(s.get("loft", 0.22)) * (1.0 - absf(dir.y)))).normalized()
+	var range_v: Array = s.get("throw", [9.0, 20.0])
+	var speed := lerpf(float(range_v[0]), float(range_v[1]), power)
+	var from := muzzle_position()
+	var start := from + Vector3(dir.x, 0, dir.z).normalized() * 0.35 + Vector3.UP * 0.1
+	var carry := Vector3(player.velocity.x, 0.0, player.velocity.z)
+	var target := _assist_target(cam)
+	assist_target = target
+	if target:
+		var aim_at := _target_point(target)
+		var flat := Vector3(aim_at.x - start.x, 0.0, aim_at.z - start.z)
+		var d := flat.length()
+		var h := aim_at.y - start.y
+		# keep the launch angle, solve the speed: v² = g d² / (2 cos²θ (d tanθ - h))
+		var th := asin(clampf(dir.y, -0.95, 0.95))
+		var den := 2.0 * cos(th) * cos(th) * (d * tan(th) - h)
+		if den > 0.01:
+			var v := sqrt(_gravity() * d * d / den)
+			v *= 1.0 + 0.004 * d                   # a little over for the air's drag
+			if v <= float(range_v[1]) * 1.15:
+				var fl := flat / d
+				dir = (fl * cos(th) + Vector3.UP * sin(th)).normalized()
+				speed = maxf(v, 2.0)
+				start = from + fl * 0.35 + Vector3.UP * 0.1
+				carry = Vector3.ZERO                  # aimed: the run-up is allowed for
+			else:
+				assist_target = null
+		else:
+			assist_target = null
+	return {"start": start, "vel": dir * speed + carry, "target": assist_target}
+
+
+func _gravity() -> float:
+	return float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+
+
+## A person (not down) or a vehicle (not a wreck) close to the camera's aim, in sight, within
+## throwing range: the nearest to the aim line.
+func _assist_target(cam: Camera3D) -> Node3D:
+	var origin := cam.global_position
+	var fwd := -cam.global_basis.z
+	var best: Node3D = null
+	var best_a := deg_to_rad(ASSIST_ANGLE)
+	var reach := 45.0
+	var cands: Array = []
+	cands.append_array(get_tree().get_nodes_in_group("pedestrians"))
+	cands.append_array(get_tree().get_nodes_in_group("vehicles"))
+	for n in cands:
+		var t := n as Node3D
+		if t == null or not t.is_visible_in_tree() or t == player.vehicle:
+			continue
+		if t is Pedestrian and (t as Pedestrian).is_down():
+			continue
+		if t is Vehicle and (t as Vehicle).is_wrecked():
+			continue
+		var p := _target_point(t)
+		var to := p - origin
+		var dist := Vector3(p.x - player.global_position.x, 0, p.z - player.global_position.z).length()
+		if dist < ASSIST_MIN or dist > reach:
+			continue
+		var a := fwd.angle_to(to)
+		if a >= best_a:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(origin, p, 1 | 4 | 8, [player.get_rid()])
+		var hit := player.get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty() and hit.collider != t and (hit.position as Vector3).distance_to(p) > 1.5:
+			continue
+		best = t
+		best_a = a
+	return best
+
+
+## Where to land a throw on a target: at a person's feet, beside a car's middle.
+func _target_point(t: Node3D) -> Vector3:
+	return t.global_position + (Vector3.UP * 0.3 if t is Vehicle else Vector3.ZERO)
+
+
+## The predicted flight (gravity and the default air drag, as the physics does), up to the first
+## thing it would hit: [points, landing point, landing normal].
+func predict(start: Vector3, vel: Vector3) -> Array:
+	var pts := PackedVector3Array([start])
+	var g := Vector3.DOWN * _gravity()
+	var damp := float(ProjectSettings.get_setting("physics/3d/default_linear_damp", 0.1))
+	var space := player.get_world_3d().direct_space_state
+	var p := start
+	var v := vel
+	var sub := 2
+	var dt := TRAJ_STEP / sub
+	for i in TRAJ_MAX:
+		var q0 := p
+		for k in sub:
+			v += g * dt
+			v *= maxf(0.0, 1.0 - damp * dt)
+			p += v * dt
+		var q := PhysicsRayQueryParameters3D.create(q0, p, Throwable.MASK, [player.get_rid()])
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			pts.append(hit.position)
+			return [pts, hit.position, hit.normal]
+		pts.append(p)
+	return [pts, p, Vector3.UP]
+
+
+func _show_trajectory(power: float) -> void:
+	if _traj == null:
+		_traj_mesh = ImmediateMesh.new()
+		_traj = MeshInstance3D.new()
+		_traj.name = "ThrowArc"
+		_traj.mesh = _traj_mesh
+		_traj.top_level = true
+		_traj.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.vertex_color_use_as_albedo = true
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_traj.material_override = m
+		_fx_root().add_child(_traj)
+		_ring = MeshInstance3D.new()
+		_ring.name = "ThrowLanding"
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(2, 2)
+		_ring.mesh = pm
+		_ring.top_level = true
+		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var rm := StandardMaterial3D.new()
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rm.albedo_texture = Fx.tex("ring")
+		rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_ring.material_override = rm
+		_fx_root().add_child(_ring)
+		_traj.global_transform = Transform3D.IDENTITY
+		_traj.reset_physics_interpolation()
+	var plan := throw_plan(power)
+	var r := predict(plan.start, plan.vel)
+	var pts: PackedVector3Array = r[0]
+	var locked: bool = plan.target != null
+	var col := Color(1.0, 0.25, 0.2) if locked else Color(1.0, 0.95, 0.85)
+	# a dotted ribbon facing the camera, fading in from the hand
+	var cam := player.camera_rig.camera.global_position
+	_traj_mesh.clear_surfaces()
+	_traj_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := pts.size()
+	for i in range(5, n - 1, 2):               # from a little past the hand (close dashes look like blocks)
+		var a := pts[i]
+		var b := pts[i + 1]
+		var side := (b - a).cross(cam - a).normalized() * 0.035
+		var c := col
+		c.a = 0.85 * clampf(float(i - 4) / 6.0, 0.2, 1.0)
+		for v in [a - side, a + side, b + side, a - side, b + side, b - side]:
+			_traj_mesh.surface_set_color(c)
+			_traj_mesh.surface_add_vertex(v)
+	_traj_mesh.surface_end()
+	_traj.visible = true
+	# the landing ring, as wide as the blast or the fire (a small mark for bottles and stones)
+	var rad := float(spec().get("radius", 0.6))
+	var nrm: Vector3 = r[2]
+	var up := nrm if nrm.length() > 0.5 else Vector3.UP
+	var x := up.cross(Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
+	var z := x.cross(up)
+	_ring.global_transform = Transform3D(Basis(x, up, z).scaled(Vector3(rad, 1, rad)), (r[1] as Vector3) + up * 0.06)
+	_ring.reset_physics_interpolation()
+	(_ring.material_override as StandardMaterial3D).albedo_color = Color(col.r, col.g, col.b, 0.55)
+	_ring.visible = true
+
+
+func _hide_trajectory() -> void:
+	if _traj:
+		_traj.visible = false
+		_ring.visible = false
+
+
 func _throw(power: float) -> void:
 	var id := player.stats.weapon
 	var s := spec()
@@ -167,16 +366,9 @@ func _throw(power: float) -> void:
 	thrown += 1
 	_cooldown = 0.6
 	_hide_t = 0.45
-	var cam := player.camera_rig.camera
-	var dir := -cam.global_basis.z
-	# lofted: the flatter the aim, the more it is thrown upwards
-	dir = (dir + Vector3.UP * (0.22 * (1.0 - absf(dir.y)))).normalized()
-	var range_v: Array = s.get("throw", [9.0, 20.0])
-	var speed := lerpf(float(range_v[0]), float(range_v[1]), power)
-	var vel := dir * speed + Vector3(player.velocity.x, 0.0, player.velocity.z)
-	# start a little in front of the hand, out of the body
-	var start := from + Vector3(dir.x, 0, dir.z).normalized() * 0.35 + Vector3.UP * 0.1
-	last_thrown = Throwable.launch(_fx_root(), id, start, vel, player)
+	var t := throw_plan(power)
+	_hide_trajectory()
+	last_thrown = Throwable.launch(_fx_root(), id, t.start, t.vel, player)
 	_play("throw")
 	player.call("_gun_throw_anim")
 	if not aiming:
@@ -235,10 +427,18 @@ func _fire(s: Dictionary) -> void:
 			end = near.position
 		_tracer(muzzle, end, i == 0 or _rng.randf() < 0.6)
 		if not hit.is_empty():
-			_impact(hit, (end - chest).normalized(), s)
+			var fall := WeaponCatalog.falloff(player.stats.weapon, chest.distance_to(end))
+			_impact(hit, (end - chest).normalized(), s, fall)
 	_recoil = minf(_recoil + 0.3, 1.2)
 	_muzzle_flash()
-	_eject_casing()
+	if bool(s.get("casings", true)):
+		_eject_casing()
+	if bool(s.get("smoke", false)):
+		_powder_smoke(muzzle, fwd)
+	# heavy guns kick the view (a little shake, a FOV punch)
+	if player.camera_rig and float(s.recoil) >= 8.0:
+		player.camera_rig.shake(clampf(float(s.recoil) / 40.0, 0.0, 0.45))
+		player.camera_rig.punch(-clampf(float(s.recoil) * 0.18, 0.0, 3.0))
 	_play(player.stats.weapon)
 	if player.camera_rig:
 		player.camera_rig.rotate_by(Vector2(_rng.randf_range(-0.2, 0.2), -1.0) * deg_to_rad(float(s.recoil)) * 0.12)
@@ -277,11 +477,11 @@ static func hittable(c: Object) -> Node:
 	return null
 
 
-func _impact(hit: Dictionary, dir: Vector3, s: Dictionary) -> void:
+func _impact(hit: Dictionary, dir: Vector3, s: Dictionary, fall := 1.0) -> void:
 	var c: Object = hit.collider
 	var pos: Vector3 = hit.position
 	var target := hittable(c)
-	var dmg: float = s.damage
+	var dmg: float = float(s.damage) * fall
 	var person := target is Pedestrian or c is PhysicalBone3D
 	var head := false
 	if target is Pedestrian:
@@ -289,7 +489,7 @@ func _impact(hit: Dictionary, dir: Vector3, s: Dictionary) -> void:
 		if not ped.is_down() and pos.y - ped.global_position.y > 1.5:
 			dmg *= HEADSHOT
 			head = true
-	var push: float = s.push
+	var push: float = float(s.push) * fall
 	if c is RigidBody3D:
 		(c as RigidBody3D).apply_impulse(dir * push * 2.0, pos - (c as RigidBody3D).global_position)
 	elif c is PhysicalBone3D:
@@ -429,8 +629,35 @@ func _muzzle_flash() -> void:
 	_flash_t = 0.05
 	if _flash:
 		_flash.rotation.z = _rng.randf() * TAU
-		var big := {"assault_rifle": 1.3, "lmg": 1.5, "sniper": 1.8}
+		var big := {"assault_rifle": 1.3, "lmg": 1.5, "sniper": 1.8, "boca_bedj_pistol": 1.5, "boca_bedj_shotgun": 2.2}
 		_flash.scale = Vector3.ONE * _rng.randf_range(0.8, 1.25) * float(big.get(_gun_id, 1.0))
+
+
+## Homemade guns: a grey-brown cloud of black powder out of the muzzle, hanging a moment.
+func _powder_smoke(at: Vector3, fwd: Vector3) -> void:
+	var p := Fx.particles("smoke", 14, 1.8, Vector2(0.4, 0.9))
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.05
+	p.direction = fwd
+	p.spread = 18.0
+	p.initial_velocity_min = 1.5
+	p.initial_velocity_max = 5.0
+	p.damping_min = 4.0
+	p.damping_max = 7.0
+	p.gravity = Vector3(0.2, 0.5, 0.1)
+	var grow := Curve.new()
+	grow.max_value = 2.0
+	grow.add_point(Vector2(0, 0.3))
+	grow.add_point(Vector2(1, 2.0))
+	p.scale_amount_curve = grow
+	p.color_ramp = Fx.smoke_ramp(0.45, 0.8)
+	p.emitting = true
+	_fx_root().add_child(p)
+	p.global_position = at
+	Fx.placed(p)
+	get_tree().create_timer(2.0).timeout.connect(p.queue_free)
 
 
 ## A bright streak from the muzzle to the hit: a hot core and a wider soft glow, shooting
@@ -513,6 +740,7 @@ func _puff(pos: Vector3, normal: Vector3, col: Color, n: int, speed: float, spar
 	p.color_ramp = ramp
 	_fx_root().add_child(p)
 	p.global_position = pos + normal * 0.03
+	Fx.placed(p)
 	if normal.cross(Vector3.UP).length() > 0.01:
 		p.global_basis = Basis(Quaternion(Vector3.UP, normal))
 	elif normal.y < 0.0:

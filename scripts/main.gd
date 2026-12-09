@@ -70,6 +70,10 @@ func _ready() -> void:
 	prompt.name = "Prompt"
 	prompt.setup(player)
 	$HUD.add_child(prompt)
+	var hurt := HurtFlash.new()
+	hurt.name = "HurtFlash"
+	hurt.setup(player)
+	$HUD.add_child(hurt)
 	var cross := Crosshair.new()
 	cross.name = "Crosshair"
 	cross.setup(player)
