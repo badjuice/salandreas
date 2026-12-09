@@ -13,6 +13,29 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.20.1] - 2026-12-09
+
+### Changed
+- Vehicles climb steep hills: every vehicle now takes a 35° slope off the road (truck about
+  13 km/h, van 18, quad 32, Hilo and Duna Cruiser about 30, bike 46) and the two 4x4s 40°
+  (about 25 km/h); only Morro Curral's rock is steeper than that in many places. The truck
+  and the van were stuck below 20°: off the paved road their front axle now drives too
+  (part-time 4x4, rear-wheel drive on the road as before), all vehicles got low-range pull
+  at a crawl, and more grip and power on loose ground. The quad sits lower (it reared over
+  backwards on steep climbs).
+- The zoo's aquarium is open on top with a stone rim: climb onto it from the 1 m step round
+  the tank, drop in among the fish, and climb back out from inside (it had a glass lid you
+  could stand on, but got you stuck if you ended up inside).
+
+### Fixed
+- Climbing the aquarium's plinth put you half inside the glass, and you came out on the
+  inside of the tank; the glass now blocks from both sides and the step is wide enough to
+  stand on.
+- A wall face that is solid from both sides could make a ledge grab look for the top on the
+  wrong side of the wall: grabs now always take the side facing the player.
+- The wanted level filled the log with errors (four times a second) once a cop had been
+  removed: the list of cops is now cleaned without a typed filter.
+
 ## [0.20.0] - 2026-12-09
 
 ### Added

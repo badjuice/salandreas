@@ -181,14 +181,14 @@ museum's scale model has them as pins in the model's colour): eight of each car 
 town, four quads and four bikes off-road, a few in the stadium car park, by the gym ramps and
 out in the desert. A car you jump out of runs down quickly (stalled in gear). The models:
 
-| Vehicle | Like a | Off-road |
-|---|---|---|
-| Nakato Dynamo | Toyota Dyna flatbed | poor |
-| Nakato Aluguer | Toyota HiAce minibus (the aluguer taxi) | poor |
-| Nakato Hilo | Toyota Hilux double cab | good |
-| Duna Cruiser | Land Cruiser 70 wagon | best car |
-| Brutus Monstro | monster quad | very good |
-| Ventania 450 EXC | KTM 450 EXC enduro | best |
+| Vehicle | Like a | Off-road | Steepest climb |
+|---|---|---|---|
+| Nakato Dynamo | Toyota Dyna flatbed | slow (part-time 4x4) | 35° |
+| Nakato Aluguer | Toyota HiAce minibus (the aluguer taxi) | slow (part-time 4x4) | 35° |
+| Nakato Hilo | Toyota Hilux double cab | good | 40° |
+| Duna Cruiser | Land Cruiser 70 wagon | best car | 40° |
+| Brutus Monstro | monster quad | very good | 35° |
+| Ventania 450 EXC | KTM 450 EXC enduro | best | 35° |
 
 - `scripts/vehicles/vehicle_catalog.gd`: names, sizes, handling numbers, colours.
 - `scripts/vehicles/vehicle_model.gd` builds the models; `godot --headless --script
@@ -278,7 +278,7 @@ pads are the only way there.
 - **Zoo** (`zoo_builder.gd`): every vegetation variant, one character per animation clip, every
   material, houses of 1 to 5 storeys, walls, boats, port props and antennas (with the turning
   radar dish), every vehicle model, a swatch of every texture, the lawn chair and cocktail, a pane
-  of breakable glass and a ladder. It also has an aquarium (with a lid) and three lighting booths.
+  of breakable glass and a ladder. It also has an aquarium (open on top: climb onto its rim, drop in, climb back out) and three lighting booths.
 - **Museum** (`museum_builder.gd`): a scale model of the whole map (terrain, every
   building, roads, rippling sea, a rim round the table; 1:60, or smaller once the map outgrows
   the room), plus live exhibits: the
@@ -437,12 +437,13 @@ godot --headless --script res://tests/test_stadium.gd     # walk in through the 
 godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, every model drives, bail out, off-road, drowning
 godot --headless --script res://tests/test_traffic.gd     # traffic drives the roads, stops behind you, carjack, run over, passenger door
 godot --script res://tests/test_v20.gd                     # wheel slot, Boca Bedj (one round, falloff), car smoke/fire/explosion/chain/crash/molotov, blown out, traffic flees, slide, flip back, fight back, minimap blips, hurt flash
-godot --script res://tests/probe_offroad.gd               # vehicle numbers: 0-50/0-80, top speed on road and off it, slope parking; MODE=climb for hills
+godot --script res://tests/probe_offroad.gd               # vehicle numbers: 0-50/0-80, top speed on road and off it, slope parking; MODE=climb DEGS=30,35,40 for hills
+godot --script res://tests/probe_stuck.gd                 # every vehicle slammed into flat and sloping ground (drops, nose-dives, rolls, roof, side): any left in the ground
 godot --script res://tests/test_v19.gd                     # hit markers, centre dot, empty car stops, same drop with the wheel open, parked cars, north map
 godot --script res://tests/test_v18.gd                     # weapon classes + swap, icons + colours, nightstick, traffic paces, car sizes
 godot --script res://tests/test_police.gd                  # stars for crimes, cops come, BUSTED + release at the station, shooting, losing them, cop kill
 godot --headless --script res://tests/test_weapons.gd     # clips, semi/auto fire, reloads, wheel, aiming, kills + cash, pickups, grenade, Molotov fire, stone, bottle, WASTED
-godot --headless --script res://tests/test_world15.gd     # islets/bridges, teleport pads (F, prompt, clear landing), aquarium lid, radar, glass, car park
+godot --headless --script res://tests/test_world15.gd     # islets/bridges, teleport pads (F, prompt, clear landing), aquarium in and out, radar, glass, car park
 godot --script res://tests/capture_v20.gd -- /some/dir    # wheel, Boca Bedj in hand + models, car smoking/burning/exploding, wreck, grenade, Molotov, hurt flash (ONLY=throw: the throwing arcs)
 godot --script res://tests/capture_seam.gd -- /some/dir   # where two map exports meet, from the air (roads carried across, no steps)
 godot --script res://tests/capture_v19.gd -- /some/dir    # centre dot, hit markers, white stars, purple location, 50 cm squares, museum model, the north from the air

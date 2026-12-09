@@ -329,11 +329,12 @@ static func _vehicle_copy(parent: Node, id: String, top: Vector3) -> void:
 
 
 static func _aquarium(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, g: Vector3, yaw: float) -> void:
-	var size := Vector3(10.0, 3.0, 5.0)
-	LandmarkBuilder._box(mb, mats.dev_grey, g - Vector3(0, 0.1, 0), Vector3(size.x + 0.4, 0.6, size.z + 0.4), Vector2.RIGHT, true)
+	var size := Vector3(10.0, 2.6, 5.0)      # rim 3.3 m above the ground, 2.7 m above the tank floor: reachable both ways
+	# the plinth: a step 1 m wide all round (a narrow lip let a climber stand half inside the glass)
+	LandmarkBuilder._box(mb, mats.dev_grey, g - Vector3(0, 0.1, 0), Vector3(size.x + 2.0, 0.6, size.z + 2.0), Vector2.RIGHT, true)
 	var floor_y := g.y + 0.5
 	LandmarkBuilder._box(mb, mats.sand, Vector3(g.x, floor_y - 0.05, g.z), Vector3(size.x, 0.1, size.z), Vector2.RIGHT, false)
-	# glass walls (collision so nobody walks in)
+	# the glass (and the water look)
 	var glass := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = size
@@ -345,16 +346,22 @@ static func _aquarium(mb: MeshBuilder, parent: Node, labels: Node, mats: Diction
 	var x1 := g.x + size.x * 0.5
 	var z0 := g.z - size.z * 0.5
 	var z1 := g.z + size.z * 0.5
-	var ring := [Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z1)]
-	for i in 4:
-		var a: Vector2 = ring[i]
-		var b: Vector2 = ring[(i + 1) % 4]
-		var top := floor_y + size.y
-		mb.add_collision_quad(Vector3(a.x, floor_y, a.y), Vector3(b.x, floor_y, b.y), Vector3(b.x, top, b.y), Vector3(a.x, top, a.y))
-	# a glass lid: anyone who climbs the tank walks across the top instead of dropping in
 	var ty := floor_y + size.y
-	mb.add_collision_quad(Vector3(x0, ty, z0), Vector3(x1, ty, z0), Vector3(x1, ty, z1), Vector3(x0, ty, z1))
-	mb.add_collision_quad(Vector3(x0, ty, z1), Vector3(x1, ty, z1), Vector3(x1, ty, z0), Vector3(x0, ty, z0))
+	# solid glass walls (both faces: the climbing checks see them from inside too), open on top,
+	# with a stone rim to stand on: climb up from outside, drop in, grab the rim from inside and
+	# climb back out
+	const T := 0.14                      # glass thickness
+	const RIM := 0.5                     # rim width (room to stand)
+	for w: Array in [[Vector3(g.x, floor_y, z0), Vector3(size.x + T, size.y, T)],
+			[Vector3(g.x, floor_y, z1), Vector3(size.x + T, size.y, T)],
+			[Vector3(x0, floor_y, g.z), Vector3(T, size.y, size.z + T)],
+			[Vector3(x1, floor_y, g.z), Vector3(T, size.y, size.z + T)]]:
+		_collision_box(mb, w[0], w[1])
+	for w: Array in [[Vector3(g.x, ty, z0), Vector3(size.x + RIM, 0.12, RIM)],
+			[Vector3(g.x, ty, z1), Vector3(size.x + RIM, 0.12, RIM)],
+			[Vector3(x0, ty, g.z), Vector3(RIM, 0.12, size.z - RIM)],
+			[Vector3(x1, ty, g.z), Vector3(RIM, 0.12, size.z - RIM)]]:
+		LandmarkBuilder._box(mb, mats.dev_grey, w[0], w[1], Vector2.RIGHT, true)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
 	for k in 18:
@@ -372,6 +379,24 @@ static func _aquarium(mb: MeshBuilder, parent: Node, labels: Node, mats: Diction
 	fish.extra_cull_margin = 3.0
 	parent.add_child(fish)
 	DevKit.label(labels, g + Vector3(0, 4.2, -size.z * 0.5), "AQUARIUM", 40, 0.006, yaw)
+
+
+## An invisible solid box (collision only), from the middle of its bottom face.
+static func _collision_box(mb: MeshBuilder, base: Vector3, size: Vector3) -> void:
+	var h := size * 0.5
+	var c := base + Vector3(0, h.y, 0)
+	var p := func(x: float, y: float, z: float) -> Vector3: return c + Vector3(x * h.x, y * h.y, z * h.z)
+	var faces := [
+		[p.call(-1, 1, -1), p.call(1, 1, -1), p.call(1, 1, 1), p.call(-1, 1, 1)],
+		[p.call(-1, -1, 1), p.call(1, -1, 1), p.call(1, -1, -1), p.call(-1, -1, -1)],
+		[p.call(-1, -1, -1), p.call(1, -1, -1), p.call(1, 1, -1), p.call(-1, 1, -1)],
+		[p.call(1, -1, 1), p.call(-1, -1, 1), p.call(-1, 1, 1), p.call(1, 1, 1)],
+		[p.call(-1, -1, 1), p.call(-1, -1, -1), p.call(-1, 1, -1), p.call(-1, 1, 1)],
+		[p.call(1, -1, -1), p.call(1, -1, 1), p.call(1, 1, 1), p.call(1, 1, -1)],
+	]
+	for f: Array in faces:
+		mb.add_collision_quad(f[0], f[1], f[2], f[3])
+		mb.add_collision_quad(f[3], f[2], f[1], f[0])
 
 
 static func _booth(mb: MeshBuilder, parent: Node, labels: Node, mats: Dictionary, g: Vector3, spec: Array, anims: PackedStringArray) -> void:

@@ -3,7 +3,7 @@ extends SceneTree
 ##   islets: bigger and farther apart, the palm islet (no bridge), five bridges
 ##   teleport pads: nothing happens on stepping on one; the help box offers it; F sends you,
 ##     to clear ground even when something stands on the landing spot; each has its colour
-##   the aquarium has a lid: climbing it leaves you on top, not trapped inside
+##   the aquarium is open on top: climb onto its rim, drop in and climb back out
 ##   the radar dish turns; the booth glass breaks and comes back later, once you're away
 ##   the stadium car park with parked cars; vehicles out in the barren lands
 ##   ladders in safety yellow
@@ -88,18 +88,36 @@ func _run() -> void:
 		_check(player.global_position.y < town_pad.target.y + 1.5, "on the ground, not on the crate (y %.1f vs %.1f)" % [player.global_position.y, town_pad.target.y])
 		crate.queue_free()
 
-	# --- aquarium lid ---------------------------------------------------------------------------
+	# --- aquarium: climb up, drop in, climb back out ------------------------------------------
 	var zoo := map.island("zoo")
 	if not zoo.is_empty():
 		var zh := map.island_flat_half(zoo)
-		var top := Vector3(zoo.center.x - zh.x + 8.0, float(zoo.plateau) + 0.5, zoo.center.y + zh.y - 6.0)
-		var space := root.get_world_3d().direct_space_state
-		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(top + Vector3(0, 6, 0), top - Vector3(0, 3, 0), 1))
-		_check(not hit.is_empty() and (hit.position as Vector3).y > top.y + 0.5, "the aquarium has a lid to stand on")
-		if not hit.is_empty():
-			player.teleport(hit.position + Vector3(0, 0.3, 0), 0.0)
+		var floor_y := float(zoo.plateau) + 0.5
+		var c := Vector2(zoo.center.x - zh.x + 8.0, zoo.center.y + zh.y - 6.0)
+		var rim_y := floor_y + 2.6 + 0.12
+		var outside := Vector3(c.x, float(zoo.plateau) + 0.3, c.y + 2.5 + 1.0 + 1.6)
+		player.teleport(outside, 0.0)
+		await _frames(30)
+		var top := await _climb_towards(Vector3(0, 0, -1), rim_y)
+		_check(top > rim_y - 0.3, "climbs onto the aquarium's rim from outside (highest %.2f, rim %.2f)" % [top, rim_y])
+		_hold_world(Vector3(0, 0, -1))
+		await _frames(50)
+		_hold_world(Vector3.ZERO)
+		await _frames(60)
+		var p := player.global_position
+		var inside := absf(p.x - c.x) < 5.0 and absf(p.z - c.y) < 2.5 and p.y < floor_y + 0.6
+		_check(inside, "drops into the tank (at %s)" % p)
+		if inside:
+			player.teleport(Vector3(c.x, floor_y + 0.1, c.y), PI)     # from the middle of the tank, facing (and the camera behind) the south glass
+			await _frames(30)
+			top = await _climb_towards(Vector3(0, 0, 1), rim_y)
+			_check(top > rim_y - 0.3, "climbs back up to the rim from inside (highest %.2f)" % top)
+			_hold_world(Vector3(0, 0, 1))
+			await _frames(70)
+			_hold_world(Vector3.ZERO)
 			await _frames(60)
-			_check(player.global_position.y > (hit.position as Vector3).y - 0.3, "standing on the tank, not inside it (y %.2f, lid %.2f)" % [player.global_position.y, (hit.position as Vector3).y])
+			p = player.global_position
+			_check(p.z > c.y + 2.6 and p.y < floor_y + 0.2, "and out of it again, outside the glass (at %s)" % p)
 	else:
 		_check(false, "zoo found")
 
@@ -160,6 +178,36 @@ func _press_use() -> void:
 func _frames(n: int) -> void:
 	for i in n:
 		await physics_frame
+
+
+## Walk at a wall, jump, keep pushing (grab, hang, climb up): the highest the feet got.
+func _climb_towards(dir: Vector3, top: float) -> float:
+	var best := -INF
+	_hold_world(dir)
+	await _frames(25)
+	player.jump_input = true
+	for i in 240:
+		await _frames(1)
+		# Space again every so often (a step first, then the glass; hanging: Space climbs up)
+		if i % 30 == 0:
+			player.jump_input = true
+		elif i % 30 == 12:
+			player.jump_input = false
+		best = maxf(best, player.global_position.y)
+		if player.state == Player.State.GROUND and player.global_position.y > top - 0.3:
+			break
+	player.jump_input = false
+	_hold_world(Vector3.ZERO)
+	await _frames(10)
+	return best
+
+
+func _hold_world(d: Vector3) -> void:
+	if d == Vector3.ZERO:
+		player.move_input = Vector2.ZERO
+		return
+	var b := player.camera_rig.yaw_basis()
+	player.move_input = Vector2(d.dot(b.x), d.dot(-b.z))
 
 
 func _check(ok: bool, what: String) -> void:

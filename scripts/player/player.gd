@@ -914,6 +914,8 @@ func probe_ledge(dir: Vector3, lo: float, hi: float, from := Vector3.INF, extra_
 	var n: Vector3 = wall.normal
 	n.y = 0.0
 	n = n.normalized()
+	if n.dot(dir) > 0.0:
+		n = -n          # a two-sided face hit from behind reports the other side's normal
 	# top of the wall: cast down just behind the wall face
 	var inside: Vector3 = wall.position - n * 0.18
 	var top := _ray(space, Vector3(inside.x, base.y + hi + 0.4, inside.z), Vector3(inside.x, base.y + lo - 0.05, inside.z))

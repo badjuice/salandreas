@@ -355,9 +355,11 @@ func _physics_process(dt: float) -> void:
 	var m_w := mass / n
 	var k := mass * 9.8 / (n * travel)
 	var c := 2.0 * 0.42 * sqrt(k * m_w)
+	# part-time 4x4 (spec "awd_off"): the front axle joins in off the paved road
+	var awd: bool = spec.get("awd_off", false) and offroad
 	var driven := 0
 	for w in _wheels:
-		if w.driven:
+		if w.driven or awd:
 			driven += 1
 	grounded_wheels = 0
 	var off := 0
@@ -415,7 +417,8 @@ func _physics_process(dt: float) -> void:
 		if absf(vs) < HOLD_SPEED:
 			lat -= g.dot(right)
 		var lon := 0.0
-		if w.driven and absf(thr) > 0.05 and not braking:
+		var drives: bool = w.driven or awd
+		if drives and absf(thr) > 0.05 and not braking:
 			if thr > 0.0:
 				var top_w := top
 				var fe := float(spec.engine) * ENGINE_GAIN * power() / driven
@@ -446,10 +449,10 @@ func _physics_process(dt: float) -> void:
 			lon += stop_f * (0.9 if driver == null else 0.45)
 			if parked and absf(vl) < HOLD_SPEED:
 				lon -= g.dot(f)
-		elif not w.driven or coasting:
+		elif not drives or coasting:
 			# rolling resistance (a constant deceleration, so the car really stops) plus
 			# engine braking off the throttle; off-road sand drags harder
-			var decel := ROLL_DECEL + (ENGINE_BRAKE if running and w.driven else 0.0)
+			var decel := ROLL_DECEL + (ENGINE_BRAKE if running and drives else 0.0)
 			if driver == null:
 				decel += EMPTY_DRAG
 			if is_off:
@@ -465,7 +468,7 @@ func _physics_process(dt: float) -> void:
 			lon += -vl * m_w * float(spec.offroad_drag)
 		var lim := mu * fz
 		# tyre smoke: sliding sideways, spinning up from a standstill, or locked under braking
-		var spin_up: bool = w.driven and thr > 0.8 and spd < 7.0 and spd > -0.5
+		var spin_up: bool = drives and thr > 0.8 and spd < 7.0 and spd > -0.5
 		var locked: bool = (braking and absf(thr) > 0.8 or rear_hb) and absf(vl) > 4.0
 		w.slip = clampf(maxf(absf(vs) - 2.5, 0.0) / 4.0 + (0.8 if spin_up else 0.0) + (0.7 if locked else 0.0), 0.0, 1.0)
 		w.contact = contact

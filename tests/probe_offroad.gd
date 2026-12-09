@@ -54,7 +54,9 @@ func _run() -> void:
 				var v := main.call("spawn_vehicle_near_player", id) as Vehicle
 				await _frames(5)
 				var rb: Basis = ramp.global_basis
-				v.global_transform = Transform3D(rb, ramp.global_position + rb.y * 1.6 + rb.z * 1300.0)
+				# 300 m down the ramp from its middle (700 m up): further down, steep ramps reach
+				# below sea level and the car would start under water (engine dead)
+				v.global_transform = Transform3D(rb, ramp.global_position + rb.y * 1.6 + rb.z * 300.0)
 				v.linear_velocity = Vector3.ZERO
 				v.reset_physics_interpolation()
 				v.set_driver(main)

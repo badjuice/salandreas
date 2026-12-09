@@ -120,7 +120,12 @@ func _physics_process(delta: float) -> void:
 		return
 	var dt := 0.25 - _tick
 	_tick = 0.25
-	cops = cops.filter(func(c: Police) -> bool: return is_instance_valid(c))
+	# drop the freed ones (a typed lambda can't even be handed a freed cop: the filter errored)
+	var alive: Array[Police] = []
+	for c in cops:
+		if is_instance_valid(c):
+			alive.append(c)
+	cops = alive
 	var lvl := level()
 	if lvl <= 0 or player.stats.is_dead():
 		_cull(true)
