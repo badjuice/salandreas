@@ -13,6 +13,16 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.20.2] - 2026-12-09
+
+### Polish ✨
+- Climbing with the arms open: hanging from a ledge the arms make a V with the hands wider
+  than the shoulders (they reached almost straight up, side by side), and pulling up onto a
+  ledge plants the hands about 0.65 m apart.
+
+### Fixed
+- Pulling up onto a ledge crossed the arms: each hand went for the other hand's spot.
+
 ## [0.20.1] - 2026-12-09
 
 ### Changed

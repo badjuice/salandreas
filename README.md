@@ -439,6 +439,7 @@ godot --headless --script res://tests/test_traffic.gd     # traffic drives the r
 godot --script res://tests/test_v20.gd                     # wheel slot, Boca Bedj (one round, falloff), car smoke/fire/explosion/chain/crash/molotov, blown out, traffic flees, slide, flip back, fight back, minimap blips, hurt flash
 godot --script res://tests/probe_offroad.gd               # vehicle numbers: 0-50/0-80, top speed on road and off it, slope parking; MODE=climb DEGS=30,35,40 for hills
 godot --script res://tests/probe_stuck.gd                 # every vehicle slammed into flat and sloping ground (drops, nose-dives, rolls, roof, side): any left in the ground
+godot --script res://tests/capture_climb.gd -- <dir>      # hanging (front, side, back), shimmying and pulling up onto the zoo aquarium's rim
 godot --script res://tests/test_v19.gd                     # hit markers, centre dot, empty car stops, same drop with the wheel open, parked cars, north map
 godot --script res://tests/test_v18.gd                     # weapon classes + swap, icons + colours, nightstick, traffic paces, car sizes
 godot --script res://tests/test_police.gd                  # stars for crimes, cops come, BUSTED + release at the station, shooting, losing them, cop kill

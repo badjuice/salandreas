@@ -1037,14 +1037,16 @@ func _start_climb_up(ledge: Dictionary) -> void:
 	_move = {"from": global_position, "normal": ledge.normal, "y": ledge.y, "stand": ledge.stand,
 		# taller climbs take longer (hand over hand up the wall)
 		"dur": climb_up_time * clampf((float(ledge.y) - global_position.y) / 1.4, 1.0, 1.9)}
-	# both hands planted on the ledge, shoulder-width apart: the body pushes up between them
+	# both hands planted on the ledge, arms open (hands ~0.65 m apart, wider than the shoulders):
+	# the body pushes up between them
 	# (two-bone IK), instead of the arms just reaching up into the air
 	var lp: Variant = ledge.get("point")
 	if lp is Vector3:
 		var n: Vector3 = ledge.normal
 		var side := n.cross(Vector3.UP).normalized()
 		var g: Vector3 = (lp as Vector3) - n * 0.07 + Vector3.UP * 0.03
-		_move.grips = [g - side * 0.2, g + side * 0.2]
+		# side = the climber's left (they face -n): grips are [left hand, right hand]
+		_move.grips = [g + side * 0.32, g - side * 0.32]
 	velocity = Vector3.ZERO
 	model.rotation.y = atan2(ledge.normal.x, ledge.normal.z)
 	_set_state(State.CLIMB_UP)
@@ -2568,7 +2570,8 @@ func _update_animation(delta: float) -> void:
 		_arms.use_grips = not grips.is_empty()
 		if _arms.use_grips:
 			_arms.grips = grips
-		_arms.spread = 0.06
+		# hanging: arms open in a V, hands wider than the shoulders; ladders: hands on the rails
+		_arms.spread = 0.26 if state == State.HANG else 0.06
 
 
 func _gait_blend(hs: float) -> float:
