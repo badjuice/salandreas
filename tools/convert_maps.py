@@ -55,7 +55,9 @@ DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Morro
                  "sal-maps/topoexport-10AB24.zip",      # north of the centre: Alta Santa Cruz, Hortelã de Cima
                  "sal-maps/topoexport-3A7837.zip",      # north-west, overlaps 10AB24 only
                  "sal-maps/topoexport-EBAEE2.zip",      # added 9 Dec 2026
-                 "sal-maps/topoexport-D71F3B.zip"]      # added 9 Dec 2026
+                 "sal-maps/topoexport-D71F3B.zip",      # added 9 Dec 2026
+                 "sal-maps/topoexport-A3F501.zip",      # added 10 Dec 2026
+                 "sal-maps/topoexport-D230C5.zip"]      # added 10 Dec 2026
 MERGE_MIN_VOTES = 20            # a translation vote this strong...
 MERGE_VOTE_RATIO = 2.0          # ...and this much above the runner-up means the exports really overlap
 ROOT = Path(__file__).resolve().parent.parent

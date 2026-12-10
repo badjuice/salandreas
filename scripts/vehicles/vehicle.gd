@@ -49,6 +49,8 @@ static var focus: Node3D
 @export var paint := Color.WHITE
 
 var spec := {}
+const LOW_GEAR := 1.7         # engine pull at a standstill on the road (x engine), easing to 1x by...
+const LOW_GEAR_SPEED := 2.8   # ...this speed (m/s, ~10 km/h)
 var throttle := 0.0          # -1..1 (S..W)
 var steer_input := 0.0       # -1 left .. 1 right
 var handbrake := true        # parked: on
@@ -429,6 +431,9 @@ func _physics_process(dt: float) -> void:
 					top_w = minf(top, ot)
 					fe *= lerpf(float(spec.get("crawl", 1.0)), 1.0, clampf(absf(spd) / (ot * 0.35), 0.0, 1.0))
 					fe = minf(fe, float(spec.get("off_kw", 1e6)) * 1000.0 * power() / driven / maxf(absf(spd), 1.5))
+				else:
+					# first gear: more pull at walking pace (creeping up a kerb, pulling away uphill)
+					fe *= lerpf(LOW_GEAR, 1.0, clampf(absf(spd) / LOW_GEAR_SPEED, 0.0, 1.0))
 				var x := clampf(spd / top_w, 0.0, 1.0)
 				lon += thr * fe * clampf(1.0 - x * x * x, 0.0, 1.0)
 			else:
@@ -503,6 +508,10 @@ func _physics_process(dt: float) -> void:
 		var kd := mass * 4.0
 		var roll := b.x.y
 		apply_torque(fwd * (roll * kp - angular_velocity.dot(fwd) * kd))
+		if driver == null and grounded_wheels > 0 and linear_velocity.length() < HOLD_SPEED:
+			# on its stand: it stays put (the stabiliser alone let it drift a little)
+			apply_central_force(-linear_velocity * mass * 8.0)
+			apply_torque(-angular_velocity * mass * 2.0)
 	if kind == "bike":
 		var want := clampf(-_steer / deg_to_rad(float(spec.steer)) * clampf(absf(spd) / 12.0, 0.0, 1.0), -1.0, 1.0) * 0.55
 		_lean = lerpf(_lean, want, 1.0 - exp(-5.0 * dt))

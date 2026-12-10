@@ -86,7 +86,10 @@ func _run() -> void:
 	await _frames(10)
 	_check(player.state in [Player.State.HANG, Player.State.CLIMB_UP], "Space in the water by the quay: grabs the edge (state %s)" % Player.State.keys()[player.state])
 	player.move_input = Vector2(0, 1)
-	await _frames(90)
+	for i in 90:
+		await _frames(1)
+		if player.state == Player.State.GROUND:
+			break        # up: let go of W (held on, it walks wherever the camera faces, maybe off the edge again)
 	player.move_input = Vector2.ZERO
 	await _frames(20)
 	_check(player.global_position.y > H - 0.3 and player.state == Player.State.GROUND,

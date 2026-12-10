@@ -412,6 +412,24 @@ func _ped_spots(map: MapData) -> Node3D:
 	return root
 
 
+const SPAWN_ROOM := 12.0     # no building this close to the spawn: room to look round and move
+
+
+## No building footprint within `r` of `q`.
+func _open_around(map: MapData, q: Vector2, r: float) -> bool:
+	for b in map.buildings:
+		if (b.center as Vector2).distance_to(q) > r + 60.0:
+			continue
+		var fp: PackedVector2Array = b.footprint
+		if Geometry2D.is_point_in_polygon(q, fp):
+			return false
+		for i in fp.size():
+			var c := Geometry2D.get_closest_point_to_segment(q, fp[i], fp[(i + 1) % fp.size()])
+			if c.distance_to(q) < r:
+				return false
+	return true
+
+
 func _spawn_point(map: MapData) -> Vector4:
 	var town := Vector2.ZERO
 	for b in map.buildings:
@@ -429,7 +447,8 @@ func _spawn_point(map: MapData) -> Vector4:
 			var d := q.distance_to(town) + (0.0 if road["class"] == "major" else 10000.0) \
 				+ (0.0 if road.get("sidewalk", false) else 5000.0)
 			# the middle of a street with sidewalks, away from junctions (GTA starts you on a street)
-			if d < best_d and a.distance_to(b) > 4.0 and map.road_clearance(q, false, int(road.id)) > 8.0:
+			if d < best_d and a.distance_to(b) > 4.0 and map.road_clearance(q, false, int(road.id)) > 8.0 \
+					and _open_around(map, q, SPAWN_ROOM):
 				best_d = d
 				best = q
 				best_dir = (b - a).normalized()

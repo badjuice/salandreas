@@ -18,7 +18,7 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 | Q | Roll |
 | Jump at a wall | Under 2.5 m: climb straight up. Up to about 3.5 m: grab the ledge and hang; A/D shimmy, W or Space climb up, S or C let go, S+Space kick off |
 | Walk into a ladder | Climb it (W/S), Space jumps off |
-| In deep water | Swim. C dives: the camera steers, Space rises, C sinks, 30 s of air (then health drains). At a quay or a boat: Space jumps up and grabs the edge |
+| In deep water | Swim (riding the waves; a wake behind you on the surface, breath bubbles under it). C dives: the camera steers, Space rises, C sinks, 30 s of air (then health drains). At a quay or a boat: Space jumps up and grabs the edge |
 | Fall towards deep water | High dive, head first. A fall of about 6 m onto anything else: ragdoll, then get up |
 | Right mouse (hold) | With fists: fighting stance (face the camera, strafe). With a gun or throwable: aim over the right shoulder (closer camera, crosshair, walk only) |
 | Left mouse (gun) | Fire at the crosshair. Without RMB: from the hip (wider spread). SMG, assault rifle and LMG fire while held |
@@ -71,8 +71,9 @@ builders change; the results are saved in the project.
 
 1. **Convert** (Python) reads the topo exports listed in `DEFAULT_TOPOS` (`~/Desktop/sal-maps/`)
    and writes `data/espargos/`. The export tool stops at about 1 km², so the town comes in
-   several exports (six now: the centre, the west, two side by side north of them, one further
-   west and one to the south). The
+   several exports (eight now: the centre, the west, two side by side north of them, one further
+   west, one to the south, the east edge along the Pedra de Lume road and one south-east of the
+   centre; together 3.4 x 4.2 km with the sea). The
    first is the reference; each further one is aligned on the buildings it shares with what is
    already merged, its duplicates are dropped and the heightmaps are joined. An export that
    shares no buildings with any merged one (the north pair sits a few metres past the old
@@ -113,7 +114,9 @@ builders change; the results are saved in the project.
    **Coast** (`tools/coast.py`): the square map becomes an island town. A ring road, the
    *Avenida Marginal*, runs on a wobbly loop about 40 m inside the original edge (it bends out
    around the radio mast and the stadium). Seaward of it the terrain drops to the sea: wide sand
-   beaches with palms where the road is low (north, east, south), a rugged rocky slope below Monte
+   beaches with clumps of palms where the road is low (north, east, south; in town the bake adds
+   rows of palms along the busy main streets and turns square and avenue trees into coconut and
+   date palms), a rugged rocky slope below Monte
    Curral (west). The heightmap is grown by 120 m on every side for the sea bed. A small fishing
    port sits at the lowest point of the middle of the east coast. Buildings, roads, trees and
    areas cut by the new coast are removed, roads that cross the ring road are cut to meet it, and
@@ -439,6 +442,9 @@ godot --headless --script res://tests/test_traffic.gd     # traffic drives the r
 godot --script res://tests/test_v20.gd                     # wheel slot, Boca Bedj (one round, falloff), car smoke/fire/explosion/chain/crash/molotov, blown out, traffic flees, slide, flip back, fight back, minimap blips, hurt flash
 godot --script res://tests/probe_offroad.gd               # vehicle numbers: 0-50/0-80, top speed on road and off it, slope parking; MODE=climb DEGS=30,35,40 for hills
 godot --script res://tests/probe_stuck.gd                 # every vehicle slammed into flat and sloping ground (drops, nose-dives, rolls, roof, side): any left in the ground
+godot --script res://tests/probe_curb.gd                  # every vehicle at a real sidewalk: straight on, 45° and 25°, gently and flat out; DIST=0.6 nudges up from the kerb
+godot --script res://tests/capture_tyres.gd -- <dir>      # a car pulling away hard and sliding, from beside the wheels (tyre smoke)
+godot --script res://tests/capture_swim.gd -- <dir>       # swimming from the side at the waterline: floating on the swell, the wake, breath bubbles under water
 godot --script res://tests/capture_climb.gd -- <dir>      # hanging (front, side, back), shimmying and pulling up onto the zoo aquarium's rim
 godot --script res://tests/test_v19.gd                     # hit markers, centre dot, empty car stops, same drop with the wheel open, parked cars, north map
 godot --script res://tests/test_v18.gd                     # weapon classes + swap, icons + colours, nightstick, traffic paces, car sizes

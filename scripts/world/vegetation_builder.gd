@@ -48,20 +48,37 @@ static func _palms(map: MapData, mats: Dictionary) -> Node3D:
 	node.name = "Palms"
 	var rng := RandomNumberGenerator.new()
 	rng.seed = SEED + 2
-	var meshes := [palm_mesh(6.5, 0.9, mats), palm_mesh(8.0, 1.4, mats), palm_mesh(5.0, 0.5, mats)]
+	var meshes := []
+	for v in PALM_VARIANTS:
+		meshes.append(_palm_variant(v, mats))
 	var groups := {}
 	var body := StaticBody3D.new()
 	body.name = "PalmCollision"
 	body.collision_layer = 1
 	body.collision_mask = 0
+	# coconut palms grow in clumps: one or two more beside each beach palm
+	var spots := []         # [position, variant, on a sidewalk]
 	for k in map.palms.size():
 		var p: Vector3 = map.palms[k]
+		spots.append([p, rng.randi() % 3, false])
+		for c in rng.randi_range(1, 2):
+			var a := rng.randf() * TAU
+			var q := p + Vector3(cos(a), 0, sin(a)) * rng.randf_range(2.5, 4.5)
+			q.y = map.height_at(q.x, q.z)
+			if q.y > map.sea_level + 0.6:
+				spots.append([q, rng.randi() % 3, false])
+	var street := _street_palms(map, rng)
+	spots.append_array(street)
+	print("[bake] palms: %d on the beaches, %d along the main streets" % [spots.size() - street.size(), street.size()])
+	for k in spots.size():
+		var p: Vector3 = spots[k][0]
+		var on_sidewalk: bool = spots[k][2]
 		if map.near_bridge(Vector2(p.x, p.z), 2.5):
 			continue
-		if map.road_clearance(Vector2(p.x, p.z), false) < ROAD_KEEP_OUT:
+		if not on_sidewalk and map.road_clearance(Vector2(p.x, p.z), false) < ROAD_KEEP_OUT:
 			continue
-		p.y = map.height_at(p.x, p.z) - 0.15
-		var v := rng.randi() % meshes.size()
+		p.y = (p.y if on_sidewalk else map.height_at(p.x, p.z) - 0.15)
+		var v: int = spots[k][1]
 		var s := rng.randf_range(0.85, 1.15)
 		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), p)
 		var gk := Vector3i(v, floori(p.x / CHUNK), floori(p.z / CHUNK))
@@ -155,6 +172,179 @@ static func _frond_quad(part: Dictionary, a: Vector3, b: Vector3, c: Vector3, d:
 	part.i.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
 
 
+# --------------------------------------------------------------- town palms --
+
+const STREET_PALM_STEP := 16.0      # spacing of the palms along a main street's sidewalk (m)
+const STREET_PALM_DENSITY := 10.0   # ...on streets with at least this many buildings per 100 m
+
+
+## Rows of palms on the outer edge of the sidewalks of the main streets in town (none at
+## junctions, in front of doorways or against walls). [position, variant, true].
+static func _street_palms(map: MapData, rng: RandomNumberGenerator) -> Array:
+	var out := []
+	for ri in map.roads.size():
+		var road: Dictionary = map.roads[ri]
+		if road["class"] != "major" or not road.get("sidewalk", false) \
+				or float(road.get("building_density", 0.0)) < STREET_PALM_DENSITY:
+			continue
+		var pts: PackedVector3Array = road.points
+		var off: float = road.width * 0.5 + float(road.sidewalk_width) - 0.45
+		var carry := rng.randf() * STREET_PALM_STEP
+		for i in pts.size() - 1:
+			var a := Vector2(pts[i].x, pts[i].z)
+			var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+			var seg := a.distance_to(b)
+			if seg < 0.01:
+				continue
+			var t := (b - a) / seg
+			var nrm := Vector2(-t.y, t.x)
+			var d := carry
+			while d < seg:
+				for side: float in [-1.0, 1.0]:
+					var q := a + t * d + nrm * side * off
+					var inner: Vector2 = a + t * d + nrm * side * (float(road.width) * 0.5 + 0.2)
+					# the sidewalk is really there (no other road crossing), and no building close
+					if map.road_clearance(q, false, int(road.id)) < 2.5 or map.road_clearance(inner, false, int(road.id)) < 1.0:
+						continue
+					if map.road_clearance(q, false) < 0.4:
+						continue
+					if _building_near(map, q, 1.6):
+						continue
+					var h := absi(hash(Vector2i(roundi(q.x * 10), roundi(q.y * 10))))
+					var y := map.height_at(q.x, q.y) + RoadBuilder.ROAD_LIFT + RoadBuilder.CURB_HEIGHT - 0.05
+					out.append([Vector3(q.x, y, q.y), 3 + h % 2 if h % 5 != 0 else h % 3, true])
+				d += STREET_PALM_STEP
+			carry = d - seg
+	return out
+
+
+static var _bgrid := {}      # Vector2i (32 m cells) -> buildings overlapping it
+static var _bgrid_map: MapData
+
+
+static func _building_near(map: MapData, q: Vector2, r: float) -> bool:
+	if _bgrid_map != map:
+		_bgrid_map = map
+		_bgrid.clear()
+		for bd in map.buildings:
+			var c: Vector2 = bd.center
+			var rr := float(bd.radius) + 2.0
+			for gx in range(floori((c.x - rr) / 32.0), floori((c.x + rr) / 32.0) + 1):
+				for gz in range(floori((c.y - rr) / 32.0), floori((c.y + rr) / 32.0) + 1):
+					var key := Vector2i(gx, gz)
+					if not _bgrid.has(key):
+						_bgrid[key] = []
+					_bgrid[key].append(bd)
+	for bd in _bgrid.get(Vector2i(floori(q.x / 32.0), floori(q.y / 32.0)), []):
+		if (bd.center as Vector2).distance_to(q) > float(bd.radius) + r:
+			continue
+		var fp: PackedVector2Array = bd.footprint
+		if Geometry2D.is_point_in_polygon(q, fp):
+			return true
+		for i in fp.size():
+			if Geometry2D.get_closest_point_to_segment(q, fp[i], fp[(i + 1) % fp.size()]).distance_to(q) < r:
+				return true
+	return false
+
+const PALM_AVENUE := 7.0      # trees this close to a main road (the sidewalk) are palms
+const PALM_GARDEN := 0.2      # share of the other town trees (yards, gardens) that are palms
+const PALM_VARIANTS := 5      # 0..2 coconut palms, 3..4 date palms
+
+
+## Which palm (variant index) a town tree at `p` is, or -1 for a broadleaf tree: palms line the
+## main roads and fill the squares (as in Espargos), and some stand in yards; out in the
+## barren lands the trees stay acacias and prosopis.
+static func _town_palm(map: MapData, p: Vector2, h: int) -> int:
+	var date := 3 + (h / 7) % 2           # date palms (stout, straight) on the avenues and squares
+	var coco := (h / 7) % 3
+	if not map.area_at(p, ["plaza"]).is_empty():
+		return date if h % 3 != 0 else coco
+	var near := map.nearest_road(p)
+	if near >= 0:
+		var road: Dictionary = map.roads[near]
+		var d := map.road_clearance(p, false)
+		if road["class"] == "major" and d < PALM_AVENUE:
+			return date if h % 4 != 0 else coco
+		# in town (a street close by): some garden palms
+		if d < 25.0 and float(h % 1000) / 1000.0 < PALM_GARDEN:
+			return coco if h % 2 == 0 else date
+	return -1
+
+
+static var _palm_meshes := {}
+
+
+static func _palm_variant(v: int, mats: Dictionary) -> ArrayMesh:
+	if not _palm_meshes.has(v):
+		match v:
+			0: _palm_meshes[v] = palm_mesh(6.5, 0.9, mats)
+			1: _palm_meshes[v] = palm_mesh(8.0, 1.4, mats)
+			2: _palm_meshes[v] = palm_mesh(5.0, 0.5, mats)
+			3: _palm_meshes[v] = date_palm_mesh(5.5, mats)
+			_: _palm_meshes[v] = date_palm_mesh(7.5, mats)
+	return _palm_meshes[v]
+
+
+## Date palm: a straight, stout trunk with the stubs of old leaf bases (a rough, scaly look) and
+## a dense round crown of stiff, upright-arching fronds, the oldest hanging down dry.
+static func date_palm_mesh(height: float, mats: Dictionary) -> ArrayMesh:
+	var parts := {}
+	const SEGS := 7
+	for i in SEGS:
+		var y0 := height * i / SEGS
+		var y1 := height * (i + 1) / SEGS
+		var cyl := CylinderMesh.new()
+		cyl.height = y1 - y0 + 0.02
+		# each ring flares a little at its top: the cut-off leaf bases
+		cyl.bottom_radius = 0.27 - 0.03 * float(i) / SEGS
+		cyl.top_radius = 0.33 - 0.03 * float(i + 1) / SEGS
+		cyl.radial_segments = 8
+		cyl.rings = 1
+		cyl.cap_top = false
+		cyl.cap_bottom = false
+		_add_prim(parts, cyl, Transform3D(Basis(Vector3.UP, i * 0.4), Vector3(0, (y0 + y1) * 0.5, 0)), mats.palm_trunk)
+	var top := Vector3(0, height, 0)
+	# a clump of dates under the crown
+	var dates := SphereMesh.new()
+	dates.radius = 0.22
+	dates.height = 0.5
+	dates.radial_segments = 6
+	dates.rings = 3
+	for k in 2:
+		var a := PI * k + 0.6
+		_add_prim(parts, dates, Transform3D(Basis(), top + Vector3(cos(a) * 0.35, -0.45, sin(a) * 0.35)), mats.palm_trunk)
+	var fr: Dictionary = {}
+	const FRONDS := 16
+	for k in FRONDS:
+		var a := TAU * k / FRONDS + 0.25 * sin(k * 2.1)
+		var d := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-d.z, 0, d.x)
+		var old := k % 4 == 3                     # a ring of old fronds hanging down
+		var length := 2.6 + 0.4 * sin(k * 1.3)
+		var rise := (-0.2 if old else 1.4 + 0.3 * cos(k * 2.7))
+		var droop := (1.8 if old else 0.9)
+		var pts := []
+		for j in 6:
+			var t := j / 5.0
+			pts.append(top + Vector3.UP * 0.1 + d * length * t * (0.7 if old else 1.0) + Vector3.UP * (rise * sin(t * PI * 0.6) - droop * t * t))
+		for j in 5:
+			var t0 := j / 5.0
+			var t1 := (j + 1) / 5.0
+			# narrow, stiff fronds (date palm leaflets stick out stiffly)
+			var w0 := 0.32 * sin(maxf(t0, 0.1) * PI) + 0.03
+			var w1 := 0.32 * sin(t1 * PI) + 0.03
+			var a0: Vector3 = pts[j]
+			var a1: Vector3 = pts[j + 1]
+			var n := (a1 - a0).cross(side).normalized()
+			if n.y < 0.0:
+				n = -n
+			var dip := Vector3.DOWN * 0.08
+			_frond_quad(fr, a0 - side * w0 + dip * w0, a1 - side * w1 + dip * w1, a1, a0, n)
+			_frond_quad(fr, a0, a1, a1 + side * w1 + dip * w1, a0 + side * w0 + dip * w0, n)
+	parts[mats.palm_frond] = fr
+	return _finish(parts)
+
+
 # --------------------------------------------------------------------- trees --
 
 static func _trees(map: MapData, mats: Dictionary) -> Node3D:
@@ -182,11 +372,17 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 		if map.road_clearance(Vector2(p0.x, p0.z), false) < ROAD_KEEP_OUT:
 			skipped_on_road += 1
 			continue
-		var species: String = TREE_SPECIES[absi(hash(Vector2i(roundi(p0.x * 10), roundi(p0.z * 10)))) % TREE_SPECIES.size()]
+		var h := absi(hash(Vector2i(roundi(p0.x * 10), roundi(p0.z * 10))))
+		var species: String = TREE_SPECIES[h % TREE_SPECIES.size()]
+		var palm := _town_palm(map, Vector2(p0.x, p0.z), h)
+		if palm >= 0:
+			species = "palm%d" % palm
 		var tint := absi(hash(roundi(p0.x * 7 + p0.z * 13))) % 3
 		var key := "%s|%d|%.1f|%d" % [species, int(t.trunk), t.crown, tint]
+		if palm >= 0:
+			key = species
 		if not meshes.has(key):
-			meshes[key] = species_mesh(species, float(t.trunk), float(t.crown), mats, tint)
+			meshes[key] = _palm_variant(palm, mats) if palm >= 0 else species_mesh(species, float(t.trunk), float(t.crown), mats, tint)
 		var p: Vector3 = t.pos
 		p.y = map.height_at(p.x, p.z) - 0.1
 		var s := rng.randf_range(0.85, 1.15)
@@ -197,8 +393,8 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 		groups[gk].append(xf)
 		var cs := CollisionShape3D.new()
 		var shape := CylinderShape3D.new()
-		shape.radius = 0.22 * s
-		shape.height = float(t.trunk) * s
+		shape.radius = (0.24 if palm >= 0 else 0.22) * s
+		shape.height = (3.0 if palm >= 0 else float(t.trunk)) * s
 		cs.shape = shape
 		cs.position = p + Vector3.UP * shape.height * 0.5
 		body.add_child(cs)
@@ -396,6 +592,8 @@ static func catalog(mats: Dictionary) -> Array:
 	out.append(["palm 6.5 m", palm_mesh(6.5, 0.9, mats)])
 	out.append(["palm 8 m", palm_mesh(8.0, 1.4, mats)])
 	out.append(["palm 5 m", palm_mesh(5.0, 0.5, mats)])
+	out.append(["date palm 5.5 m", date_palm_mesh(5.5, mats)])
+	out.append(["date palm 7.5 m", date_palm_mesh(7.5, mats)])
 	var wild := wild_meshes(mats)
 	for type in wild:
 		for i in wild[type].size():

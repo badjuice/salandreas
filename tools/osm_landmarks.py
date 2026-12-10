@@ -300,7 +300,9 @@ def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align,
     # ---- the three featured buildings -----------------------------------------
     def pick(kind):
         c = [i for i, e in tagged.items() if e["kind"] == kind]
-        c.sort(key=lambda i: (tagged[i]["name"] is None, -areas[i]))
+        # a real hospital / health centre by name beats a bigger clinic or doctor's office
+        health = lambda i: kind == "hospital" and any(w in (tagged[i]["name"] or "").lower() for w in ("hospital", "saúde", "saude"))
+        c.sort(key=lambda i: (not health(i), tagged[i]["name"] is None, -areas[i]))
         return c[0] if c else None
 
     features = {}

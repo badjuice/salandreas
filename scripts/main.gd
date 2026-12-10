@@ -209,6 +209,7 @@ func _respawn_vehicles() -> void:
 
 
 func _process(delta: float) -> void:
+	SeaWaves.tick(delta)
 	# brought back some other way (dev menu, a script) mid-WASTED: no hospital trip after all
 	if wasted and wasted.visible and wasted.word == "wasted" and not wasted.is_respawning() and not player.stats.is_dead():
 		wasted.cancel()

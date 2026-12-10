@@ -10,6 +10,7 @@ uniform vec2 map_origin = vec2(-464.0, -461.0);   // world XZ of heightmap texel
 uniform vec2 map_size = vec2(928.0, 922.0);       // world size spanned by texel centres
 uniform vec2 map_texels = vec2(465.0, 462.0);
 uniform float sea_level = 0.0;
+global uniform float sea_time;   // the waves' clock, shared with SeaWaves (GDScript) so floating things ride them
 uniform float wave_height = 0.22;
 uniform float wave_speed = 1.0;
 uniform float wave_fade_start = 700.0;     // displacement fades out far from the island
@@ -56,13 +57,13 @@ void vertex() {
 	float far = 1.0 - smoothstep(wave_fade_start, wave_fade_end, length(world_pos.xz - island_center));
 	// waves calm down in very shallow water so they don't climb up the beach
 	wave_amp = wave_height * far * (0.35 + 0.65 * smoothstep(0.0, 2.5, depth));
-	vec3 w = waves(world_pos.xz, TIME * wave_speed);
+	vec3 w = waves(world_pos.xz, sea_time * wave_speed);
 	VERTEX.y += w.x * wave_amp;
 	world_pos.y += w.x * wave_amp;
 }
 
 void fragment() {
-	float t = TIME * wave_speed;
+	float t = sea_time * wave_speed;
 	float depth = sea_level - terrain_h(world_pos.xz);
 	vec3 w = waves(world_pos.xz, t);
 	// fine detail aliases into moire far away: fade it out with distance

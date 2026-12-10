@@ -13,6 +13,49 @@ there is one more, listed after Fixed:
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.21.0] - 2026-12-10
+
+### Added
+- The east of town: two more map exports merged, the east edge of Espargos along the Pedra de
+  Lume road (Lomba, Curral Velho and more new neighbourhoods) and the ground south-east of the
+  centre. Both share buildings with the map and were aligned on them (104 and 41 matches, 17
+  and 68 cm off). The map is now 3.4 x 4.2 km with the sea: 4255 buildings, 110 km of road.
+- A wake behind a swimmer on the surface: churned water at the shoulders opening into two
+  foam lines that spread and fade (stronger when sprinting), lying on the waves.
+- Breath bubbles under water: a small exhale of a few bubbles every 2-3 s (now and then a
+  single one) from the mouth, wobbling up and popping at the surface.
+- Palms all over town: rows of palms on the sidewalks of the busy main streets (about every
+  16 m, none at junctions or against walls), the trees in the squares and along main roads are
+  palms, and about one in five garden trees; the beach palms grow in clumps of two or three.
+  A second kind, the date palm (straight, stout, scaly trunk, a dense crown of stiff fronds
+  with the old ones hanging dry, a clump of dates), joins the coconut palm.
+- Three scramble routes up Morro Curral that are always there (corridors where the cliff
+  bands break), besides the road and the trail.
+- `tests/probe_curb.gd`: every vehicle driven at a real stretch of sidewalk from a standstill,
+  straight on and at 45° and 25°, gently and flat out (DIST=0.6: nudging up from the kerb).
+
+### Fixed
+- A parked bike crept along slowly on flat ground (its upright stabiliser kept it awake): on
+  its stand it now stays put.
+
+### Changed
+- Swimmers ride the waves: the sea shader and the game share one wave clock (`SeaWaves`, the
+  global shader parameter `sea_time`), so the swimmer floats on the swell that is drawn and a
+  crest no longer washes over the head. Swimming along lifts the body to the surface (the
+  flat swim pose had the head about 30 cm under water).
+- Cars get up onto sidewalks more easily: first-gear pull at walking pace on the road (1.7x
+  the engine at a standstill, easing off by 10 km/h). A heavy truck crawling at a kerb where
+  the street slopes (the step there is over 20 cm) used to stall against it; across 40 random
+  sidewalk spots the Dynamo now climbs 38 (the other two have a wall behind) and the Hilo 40.
+- Morro Curral's rock no longer changes when the map grows: its noise comes from a fixed
+  square around the peak (it came from the whole map grid, so every new export reshuffled the
+  cliffs, and this time closed every way up).
+- The player starts on a main street with at least 12 m of open ground around (the bigger map
+  had moved the start between two walls).
+- The hospital is the real Hospital Ramiro Figueira (in the new east export): a building
+  named as a hospital or health centre now beats a bigger clinic.
+- The Sal in Salandreas page has the v0.21 scan; the east square is done, north-east is next.
+
 ## [0.20.2] - 2026-12-09
 
 ### Polish ✨

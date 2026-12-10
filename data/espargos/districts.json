@@ -1,535 +1,751 @@
 {
  "districts": [
   {
-   "name": "Ponta do Morro",
-   "real": true,
-   "centroid": [
-    752.8,
-    -586.0
-   ],
-   "area": 87052
-  },
-  {
-   "name": "Feijoal",
-   "real": true,
-   "centroid": [
-    -640.2,
-    1357.0
-   ],
-   "area": 100524
-  },
-  {
-   "name": "Hortelã de Cima",
-   "real": true,
-   "centroid": [
-    501.7,
-    -319.4
-   ],
-   "area": 87932
-  },
-  {
-   "name": "Morro de Areia",
-   "real": true,
-   "centroid": [
-    -515.2,
-    -208.4
-   ],
-   "area": 94816
-  },
-  {
-   "name": "Rabo de Junco",
-   "real": true,
-   "centroid": [
-    -764.0,
-    157.2
-   ],
-   "area": 87572
-  },
-  {
-   "name": "Preguiça",
-   "real": true,
-   "centroid": [
-    84.2,
-    136.1
-   ],
-   "area": 91356
-  },
-  {
    "name": "Fontona",
    "real": true,
    "centroid": [
-    632.8,
-    288.1
+    -4.2,
+    151.8
    ],
-   "area": 92648
+   "area": 90132
   },
   {
-   "name": "Morro Branco",
-   "real": true,
+   "name": "Bairro 2",
+   "real": false,
    "centroid": [
-    -835.9,
-    653.1
+    -40.6,
+    1121.9
    ],
-   "area": 97392
-  },
-  {
-   "name": "Curral Velho",
-   "real": true,
-   "centroid": [
-    429.4,
-    1382.5
-   ],
-   "area": 96080
-  },
-  {
-   "name": "Lomba",
-   "real": true,
-   "centroid": [
-    -354.1,
-    -1385.1
-   ],
-   "area": 108356
-  },
-  {
-   "name": "Ribeira da Fonte",
-   "real": true,
-   "centroid": [
-    -260.5,
-    -1065.7
-   ],
-   "area": 106232
-  },
-  {
-   "name": "Monte Grande",
-   "real": true,
-   "centroid": [
-    239.3,
-    -1160.7
-   ],
-   "area": 108508
-  },
-  {
-   "name": "Murdeira",
-   "real": true,
-   "centroid": [
-    76.5,
-    664.1
-   ],
-   "area": 96212
-  },
-  {
-   "name": "Pedra de Lume",
-   "real": true,
-   "centroid": [
-    32.3,
-    1326.5
-   ],
-   "area": 98740
-  },
-  {
-   "name": "Alto do Farol",
-   "real": true,
-   "centroid": [
-    350.4,
-    -882.3
-   ],
-   "area": 98992
-  },
-  {
-   "name": "Morrinho Branco",
-   "real": true,
-   "centroid": [
-    765.1,
-    521.4
-   ],
-   "area": 102264
-  },
-  {
-   "name": "Calheta Funda",
-   "real": true,
-   "centroid": [
-    723.6,
-    -853.4
-   ],
-   "area": 90872
-  },
-  {
-   "name": "Ponta Leme Velho",
-   "real": true,
-   "centroid": [
-    -376.7,
-    -606.7
-   ],
-   "area": 95996
+   "area": 89420
   },
   {
    "name": "Lajinha",
    "real": true,
    "centroid": [
-    -407.1,
-    -74.3
+    -860.7,
+    -92.8
    ],
-   "area": 84928
+   "area": 108444
   },
   {
-   "name": "Ponta do Sinó",
+   "name": "Fontainhas",
    "real": true,
    "centroid": [
-    683.3,
-    872.2
+    1040.6,
+    -927.2
    ],
-   "area": 86168
-  },
-  {
-   "name": "Joaquim Petinha",
-   "real": true,
-   "centroid": [
-    281.0,
-    -1414.6
-   ],
-   "area": 117304
-  },
-  {
-   "name": "Zona Industrial",
-   "real": true,
-   "centroid": [
-    865.6,
-    33.2
-   ],
-   "area": 93620
-  },
-  {
-   "name": "Algodoeiro",
-   "real": true,
-   "centroid": [
-    -118.3,
-    977.1
-   ],
-   "area": 85564
-  },
-  {
-   "name": "Chã de Pedras",
-   "real": true,
-   "centroid": [
-    633.5,
-    -1131.4
-   ],
-   "area": 98004
-  },
-  {
-   "name": "Monte Leão",
-   "real": true,
-   "centroid": [
-    -854.3,
-    -775.9
-   ],
-   "area": 104828
-  },
-  {
-   "name": "Buracona",
-   "real": true,
-   "centroid": [
-    -658.4,
-    -838.5
-   ],
-   "area": 108572
-  },
-  {
-   "name": "Brandão",
-   "real": true,
-   "centroid": [
-    241.2,
-    462.0
-   ],
-   "area": 94452
-  },
-  {
-   "name": "Cabeça de Vaca",
-   "real": true,
-   "centroid": [
-    -861.3,
-    -318.0
-   ],
-   "area": 99120
-  },
-  {
-   "name": "Zona Aeroporto",
-   "real": true,
-   "centroid": [
-    -476.6,
-    278.1
-   ],
-   "area": 79900
-  },
-  {
-   "name": "Regona",
-   "real": true,
-   "centroid": [
-    -497.9,
-    549.4
-   ],
-   "area": 74024
-  },
-  {
-   "name": "Cascalheira",
-   "real": true,
-   "centroid": [
-    -600.1,
-    820.5
-   ],
-   "area": 87392
-  },
-  {
-   "name": "Tchon de Baixo",
-   "real": true,
-   "centroid": [
-    295.6,
-    116.2
-   ],
-   "area": 88900
-  },
-  {
-   "name": "Terra Boa",
-   "real": true,
-   "centroid": [
-    17.6,
-    -368.1
-   ],
-   "area": 95396
-  },
-  {
-   "name": "Palmeira",
-   "real": true,
-   "centroid": [
-    -874.9,
-    -12.7
-   ],
-   "area": 78296
-  },
-  {
-   "name": "Alta Santa Cruz",
-   "real": true,
-   "centroid": [
-    18.5,
-    -900.1
-   ],
-   "area": 100668
-  },
-  {
-   "name": "Lajedo",
-   "real": true,
-   "centroid": [
-    -606.3,
-    -1195.2
-   ],
-   "area": 113508
-  },
-  {
-   "name": "Bairro Novo I & II",
-   "real": true,
-   "centroid": [
-    -252.9,
-    699.7
-   ],
-   "area": 100460
-  },
-  {
-   "name": "Chã de Fraqueza",
-   "real": true,
-   "centroid": [
-    1003.0,
-    -352.0
-   ],
-   "area": 95608
-  },
-  {
-   "name": "Pedrinha",
-   "real": true,
-   "centroid": [
-    530.7,
-    1221.3
-   ],
-   "area": 99108
-  },
-  {
-   "name": "Alto São João",
-   "real": true,
-   "centroid": [
-    170.1,
-    -569.8
-   ],
-   "area": 99668
-  },
-  {
-   "name": "Achadinha",
-   "real": true,
-   "centroid": [
-    -117.4,
-    -179.4
-   ],
-   "area": 91360
-  },
-  {
-   "name": "Serra Negra",
-   "real": true,
-   "centroid": [
-    161.1,
-    1038.1
-   ],
-   "area": 108748
-  },
-  {
-   "name": "Ribeira Funda",
-   "real": true,
-   "centroid": [
-    937.3,
-    -940.4
-   ],
-   "area": 81912
-  },
-  {
-   "name": "Ponta da Fragata",
-   "real": true,
-   "centroid": [
-    -304.8,
-    1487.7
-   ],
-   "area": 86940
-  },
-  {
-   "name": "Cova Funda",
-   "real": true,
-   "centroid": [
-    -51.3,
-    -1373.0
-   ],
-   "area": 109920
-  },
-  {
-   "name": "Santa Maria",
-   "real": true,
-   "centroid": [
-    386.3,
-    961.9
-   ],
-   "area": 97700
-  },
-  {
-   "name": "Igrejinha",
-   "real": true,
-   "centroid": [
-    -586.2,
-    -479.4
-   ],
-   "area": 92788
-  },
-  {
-   "name": "Baía da Parda",
-   "real": true,
-   "centroid": [
-    -768.6,
-    1047.5
-   ],
-   "area": 90512
-  },
-  {
-   "name": "Chã Matia",
-   "real": true,
-   "centroid": [
-    464.4,
-    -603.5
-   ],
-   "area": 87052
-  },
-  {
-   "name": "Chã de Areia",
-   "real": true,
-   "centroid": [
-    -461.1,
-    1055.3
-   ],
-   "area": 90608
-  },
-  {
-   "name": "Salineiros",
-   "real": true,
-   "centroid": [
-    -264.7,
-    1255.8
-   ],
-   "area": 95812
+   "area": 100724
   },
   {
    "name": "Terra Branca",
    "real": true,
    "centroid": [
-    -219.0,
-    -726.2
+    -676.9,
+    -1020.9
    ],
-   "area": 103616
+   "area": 88768
   },
   {
-   "name": "Ponta Preta",
+   "name": "Calheta Funda",
    "real": true,
    "centroid": [
-    483.6,
-    645.4
+    355.8,
+    -727.1
    ],
-   "area": 99520
+   "area": 89388
   },
   {
-   "name": "África 70",
-   "real": true,
+   "name": "Bairro 7",
+   "real": false,
    "centroid": [
-    -213.9,
-    127.4
+    1405.8,
+    118.1
    ],
-   "area": 87872
-  },
-  {
-   "name": "Bairro Novo II",
-   "real": true,
-   "centroid": [
-    575.4,
-    30.3
-   ],
-   "area": 99408
-  },
-  {
-   "name": "Rotcha Fora",
-   "real": true,
-   "centroid": [
-    -772.7,
-    399.0
-   ],
-   "area": 79792
-  },
-  {
-   "name": "Bairro Novo I",
-   "real": true,
-   "centroid": [
-    -134.0,
-    377.5
-   ],
-   "area": 91440
-  },
-  {
-   "name": "Morrinho do Carvão",
-   "real": true,
-   "centroid": [
-    827.8,
-    -295.8
-   ],
-   "area": 95352
+   "area": 97208
   },
   {
    "name": "Morro Curral",
    "real": true,
    "centroid": [
-    301.0,
-    -170.3
+    -312.7,
+    -193.8
    ],
-   "area": 77320
+   "area": 102372
+  },
+  {
+   "name": "Chã de Areia",
+   "real": true,
+   "centroid": [
+    -1167.8,
+    866.0
+   ],
+   "area": 82012
+  },
+  {
+   "name": "Bairro 10",
+   "real": false,
+   "centroid": [
+    659.0,
+    813.5
+   ],
+   "area": 102216
+  },
+  {
+   "name": "Preguiça",
+   "real": true,
+   "centroid": [
+    -318.2,
+    72.7
+   ],
+   "area": 94024
+  },
+  {
+   "name": "Ponta Preta",
+   "real": true,
+   "centroid": [
+    -33.6,
+    708.6
+   ],
+   "area": 93288
+  },
+  {
+   "name": "Murdeira",
+   "real": true,
+   "centroid": [
+    -792.8,
+    1144.4
+   ],
+   "area": 101800
+  },
+  {
+   "name": "Morro Branco",
+   "real": true,
+   "centroid": [
+    -1138.8,
+    -868.2
+   ],
+   "area": 107072
+  },
+  {
+   "name": "Chã Matia",
+   "real": true,
+   "centroid": [
+    -49.1,
+    -586.3
+   ],
+   "area": 89612
+  },
+  {
+   "name": "Alto São João",
+   "real": true,
+   "centroid": [
+    260.9,
+    -432.0
+   ],
+   "area": 105008
+  },
+  {
+   "name": "Monte Grande",
+   "real": true,
+   "centroid": [
+    -59.4,
+    -1135.8
+   ],
+   "area": 83432
+  },
+  {
+   "name": "Bairro 18",
+   "real": false,
+   "centroid": [
+    -217.3,
+    1504.7
+   ],
+   "area": 92244
+  },
+  {
+   "name": "Ponta do Morro",
+   "real": true,
+   "centroid": [
+    797.4,
+    -904.7
+   ],
+   "area": 105288
+  },
+  {
+   "name": "Salineiros",
+   "real": true,
+   "centroid": [
+    972.4,
+    -212.6
+   ],
+   "area": 104484
+  },
+  {
+   "name": "Alto do Farol",
+   "real": true,
+   "centroid": [
+    -178.3,
+    -810.8
+   ],
+   "area": 87596
+  },
+  {
+   "name": "Morro de Areia",
+   "real": true,
+   "centroid": [
+    -1358.2,
+    -194.3
+   ],
+   "area": 98716
+  },
+  {
+   "name": "Buracona",
+   "real": true,
+   "centroid": [
+    -940.4,
+    -550.1
+   ],
+   "area": 95776
+  },
+  {
+   "name": "Joaquim Petinha",
+   "real": true,
+   "centroid": [
+    -171.2,
+    -1334.2
+   ],
+   "area": 87808
+  },
+  {
+   "name": "Santa Maria",
+   "real": true,
+   "centroid": [
+    -274.8,
+    1006.7
+   ],
+   "area": 109596
+  },
+  {
+   "name": "Zona Industrial",
+   "real": true,
+   "centroid": [
+    455.3,
+    248.1
+   ],
+   "area": 73880
+  },
+  {
+   "name": "Bairro 27",
+   "real": false,
+   "centroid": [
+    1335.5,
+    757.0
+   ],
+   "area": 95488
+  },
+  {
+   "name": "Terra Boa",
+   "real": true,
+   "centroid": [
+    -333.3,
+    -468.9
+   ],
+   "area": 97184
+  },
+  {
+   "name": "Monte Leão",
+   "real": true,
+   "centroid": [
+    -1360.4,
+    557.2
+   ],
+   "area": 91536
+  },
+  {
+   "name": "Ponta da Fragata",
+   "real": true,
+   "centroid": [
+    978.7,
+    -469.3
+   ],
+   "area": 105188
+  },
+  {
+   "name": "Rotcha Fora",
+   "real": true,
+   "centroid": [
+    -1112.3,
+    609.7
+   ],
+   "area": 93432
+  },
+  {
+   "name": "Brandão",
+   "real": true,
+   "centroid": [
+    -362.2,
+    596.3
+   ],
+   "area": 96412
+  },
+  {
+   "name": "Pedrinha",
+   "real": true,
+   "centroid": [
+    395.8,
+    813.1
+   ],
+   "area": 91084
+  },
+  {
+   "name": "Ribeira da Fonte",
+   "real": true,
+   "centroid": [
+    -600.3,
+    -1300.5
+   ],
+   "area": 92008
+  },
+  {
+   "name": "Igrejinha",
+   "real": true,
+   "centroid": [
+    -1124.9,
+    -363.0
+   ],
+   "area": 107528
+  },
+  {
+   "name": "Hortelã de Cima",
+   "real": true,
+   "centroid": [
+    6.0,
+    -247.2
+   ],
+   "area": 96692
+  },
+  {
+   "name": "Feijoal",
+   "real": true,
+   "centroid": [
+    -370.0,
+    -1059.8
+   ],
+   "area": 91528
+  },
+  {
+   "name": "África 70",
+   "real": true,
+   "centroid": [
+    -908.2,
+    231.3
+   ],
+   "area": 99524
+  },
+  {
+   "name": "Pedra de Lume",
+   "real": true,
+   "centroid": [
+    421.9,
+    -120.3
+   ],
+   "area": 84896
+  },
+  {
+   "name": "Bairro 40",
+   "real": false,
+   "centroid": [
+    528.4,
+    1163.4
+   ],
+   "area": 101688
+  },
+  {
+   "name": "Baía da Fiura",
+   "real": true,
+   "centroid": [
+    1278.4,
+    -137.5
+   ],
+   "area": 107760
+  },
+  {
+   "name": "Bairro 42",
+   "real": false,
+   "centroid": [
+    935.9,
+    414.6
+   ],
+   "area": 98184
+  },
+  {
+   "name": "Rabo de Junco",
+   "real": true,
+   "centroid": [
+    -1365.9,
+    148.4
+   ],
+   "area": 89860
+  },
+  {
+   "name": "Achadinha",
+   "real": true,
+   "centroid": [
+    -613.3,
+    9.7
+   ],
+   "area": 100072
+  },
+  {
+   "name": "Cova Funda",
+   "real": true,
+   "centroid": [
+    1223.6,
+    -833.0
+   ],
+   "area": 113316
+  },
+  {
+   "name": "Rocha Salina",
+   "real": true,
+   "centroid": [
+    893.6,
+    -1241.3
+   ],
+   "area": 117200
+  },
+  {
+   "name": "Bairro Novo II",
+   "real": true,
+   "centroid": [
+    209.0,
+    20.3
+   ],
+   "area": 87292
+  },
+  {
+   "name": "Achada Grande",
+   "real": true,
+   "centroid": [
+    571.2,
+    -1244.6
+   ],
+   "area": 92924
+  },
+  {
+   "name": "Morrinho do Carvão",
+   "real": true,
+   "centroid": [
+    576.1,
+    -344.7
+   ],
+   "area": 92532
+  },
+  {
+   "name": "Lajedo",
+   "real": true,
+   "centroid": [
+    -940.6,
+    -1173.3
+   ],
+   "area": 107552
+  },
+  {
+   "name": "Lomba",
+   "real": true,
+   "centroid": [
+    773.0,
+    188.9
+   ],
+   "area": 83352
+  },
+  {
+   "name": "Tanque Velho",
+   "real": true,
+   "centroid": [
+    1337.0,
+    -480.7
+   ],
+   "area": 109680
+  },
+  {
+   "name": "Bairro 53",
+   "real": false,
+   "centroid": [
+    -906.6,
+    1374.8
+   ],
+   "area": 114732
+  },
+  {
+   "name": "Bairro 54",
+   "real": false,
+   "centroid": [
+    -432.2,
+    1184.8
+   ],
+   "area": 90936
+  },
+  {
+   "name": "Bairro 55",
+   "real": false,
+   "centroid": [
+    -486.3,
+    1411.2
+   ],
+   "area": 93324
+  },
+  {
+   "name": "Monte Largo",
+   "real": true,
+   "centroid": [
+    106.8,
+    -873.8
+   ],
+   "area": 86488
+  },
+  {
+   "name": "Cabeça de Vaca",
+   "real": true,
+   "centroid": [
+    -1360.7,
+    -571.6
+   ],
+   "area": 95184
+  },
+  {
+   "name": "Morrinho Branco",
+   "real": true,
+   "centroid": [
+    263.2,
+    540.5
+   ],
+   "area": 73804
+  },
+  {
+   "name": "Curral Velho",
+   "real": true,
+   "centroid": [
+    623.4,
+    -6.2
+   ],
+   "area": 79956
+  },
+  {
+   "name": "Monte Vermelho",
+   "real": true,
+   "centroid": [
+    1007.9,
+    125.6
+   ],
+   "area": 99652
+  },
+  {
+   "name": "Bairro Novo I",
+   "real": true,
+   "centroid": [
+    -202.8,
+    382.8
+   ],
+   "area": 102032
+  },
+  {
+   "name": "Zona Aeroporto",
+   "real": true,
+   "centroid": [
+    -1149.6,
+    135.1
+   ],
+   "area": 108464
+  },
+  {
+   "name": "Chã de Pedras",
+   "real": true,
+   "centroid": [
+    175.5,
+    -1212.8
+   ],
+   "area": 77372
+  },
+  {
+   "name": "Serra Negra",
+   "real": true,
+   "centroid": [
+    558.6,
+    490.9
+   ],
+   "area": 90392
+  },
+  {
+   "name": "Bairro 65",
+   "real": false,
+   "centroid": [
+    1255.4,
+    435.6
+   ],
+   "area": 110036
+  },
+  {
+   "name": "Bairro 66",
+   "real": false,
+   "centroid": [
+    1026.5,
+    694.6
+   ],
+   "area": 94624
+  },
+  {
+   "name": "Cascalheira",
+   "real": true,
+   "centroid": [
+    -827.4,
+    830.6
+   ],
+   "area": 80092
+  },
+  {
+   "name": "Bairro 68",
+   "real": false,
+   "centroid": [
+    1138.7,
+    995.6
+   ],
+   "area": 101792
+  },
+  {
+   "name": "Bairro 69",
+   "real": false,
+   "centroid": [
+    347.1,
+    1299.9
+   ],
+   "area": 87516
+  },
+  {
+   "name": "Algodoeiro",
+   "real": true,
+   "centroid": [
+    -544.3,
+    842.8
+   ],
+   "area": 97876
+  },
+  {
+   "name": "Bairro 71",
+   "real": false,
+   "centroid": [
+    806.8,
+    972.6
+   ],
+   "area": 97144
+  },
+  {
+   "name": "Bairro Novo I & II",
+   "real": true,
+   "centroid": [
+    -594.1,
+    368.4
+   ],
+   "area": 105664
+  },
+  {
+   "name": "Palmeira",
+   "real": true,
+   "centroid": [
+    -650.3,
+    -406.5
+   ],
+   "area": 107368
+  },
+  {
+   "name": "Covoada",
+   "real": true,
+   "centroid": [
+    358.7,
+    -1265.3
+   ],
+   "area": 74164
+  },
+  {
+   "name": "Alta Santa Cruz",
+   "real": true,
+   "centroid": [
+    -509.8,
+    -750.1
+   ],
+   "area": 90016
+  },
+  {
+   "name": "Bairro 76",
+   "real": false,
+   "centroid": [
+    91.1,
+    1357.4
+   ],
+   "area": 85736
+  },
+  {
+   "name": "Regona",
+   "real": true,
+   "centroid": [
+    -813.7,
+    559.6
+   ],
+   "area": 102876
+  },
+  {
+   "name": "Tchon de Baixo",
+   "real": true,
+   "centroid": [
+    120.3,
+    391.7
+   ],
+   "area": 73900
+  },
+  {
+   "name": "Ribeira Funda",
+   "real": true,
+   "centroid": [
+    488.4,
+    -945.4
+   ],
+   "area": 83684
+  },
+  {
+   "name": "Chã de Fraqueza",
+   "real": true,
+   "centroid": [
+    660.3,
+    -613.6
+   ],
+   "area": 94400
+  },
+  {
+   "name": "Ponta do Sinó",
+   "real": true,
+   "centroid": [
+    179.1,
+    915.8
+   ],
+   "area": 84768
+  },
+  {
+   "name": "Baía da Parda",
+   "real": true,
+   "centroid": [
+    -1187.6,
+    1099.3
+   ],
+   "area": 106368
+  },
+  {
+   "name": "Ponta Leme Velho",
+   "real": true,
+   "centroid": [
+    -815.1,
+    -777.2
+   ],
+   "area": 93416
   }
  ],
  "spots": [
@@ -537,8 +753,8 @@
    "name": "Estádio Marcelo Leitão",
    "kind": "stadium",
    "pos": [
-    566.87,
-    290.07
+    143.07,
+    283.69
    ],
    "radius": 60.0
   },
@@ -546,8 +762,8 @@
    "name": "Praça Abílio Duarte",
    "kind": "plaza",
    "pos": [
-    -242.64,
-    287.33
+    -666.44,
+    281.37
    ],
    "radius": 60.0
   },
@@ -555,8 +771,8 @@
    "name": "Campo do Bairro",
    "kind": "pitch",
    "pos": [
-    554.25,
-    291.01
+    130.45,
+    284.63
    ],
    "radius": 60.0
   },
@@ -564,8 +780,8 @@
    "name": "Praça 19. Septembro",
    "kind": "plaza",
    "pos": [
-    -133.32,
-    138.28
+    -557.2,
+    132.26
    ],
    "radius": 27.6
   },
@@ -573,8 +789,8 @@
    "name": "Pracinha de Quebrad",
    "kind": "plaza",
    "pos": [
-    -163.22,
-    -156.77
+    -587.25,
+    -162.77
    ],
    "radius": 29.4
   },
@@ -582,8 +798,8 @@
    "name": "Polidesportivo da Juventude",
    "kind": "pitch",
    "pos": [
-    -337.0,
-    226.95
+    -760.83,
+    221.03
    ],
    "radius": 27.6
   },
@@ -591,8 +807,8 @@
    "name": "Largo do Mercado",
    "kind": "plaza",
    "pos": [
-    -222.14,
-    193.94
+    -645.99,
+    187.97
    ],
    "radius": 19.5
   },
@@ -600,8 +816,8 @@
    "name": "Largo Nho Djunga",
    "kind": "plaza",
    "pos": [
-    -209.37,
-    -199.2
+    -633.42,
+    -205.18
    ],
    "radius": 42.9
   },
@@ -609,8 +825,8 @@
    "name": "Paços do Concelho",
    "kind": "plaza",
    "pos": [
-    -122.51,
-    263.19
+    -546.32,
+    257.17
    ],
    "radius": 45.7
   },
@@ -618,8 +834,8 @@
    "name": "Polivalente",
    "kind": "pitch",
    "pos": [
-    7.67,
-    306.14
+    -416.13,
+    300.05
    ],
    "radius": 26.5
   },
@@ -627,8 +843,8 @@
    "name": "Largo do Mercado",
    "kind": "plaza",
    "pos": [
-    -277.57,
-    163.89
+    -701.44,
+    157.95
    ],
    "radius": 17.4
   },
@@ -636,8 +852,8 @@
    "name": "Praça da Morabeza",
    "kind": "plaza",
    "pos": [
-    -172.59,
-    36.54
+    -596.52,
+    30.54
    ],
    "radius": 14.3
   },
@@ -645,8 +861,8 @@
    "name": "Largo da Igreja Velha",
    "kind": "plaza",
    "pos": [
-    104.05,
-    140.9
+    -319.83,
+    134.76
    ],
    "radius": 21.0
   },
@@ -654,8 +870,8 @@
    "name": "Praça dos Pescadores",
    "kind": "plaza",
    "pos": [
-    92.19,
-    152.56
+    -331.69,
+    146.42
    ],
    "radius": 26.6
   },
@@ -663,8 +879,8 @@
    "name": "Largo do Coreto",
    "kind": "plaza",
    "pos": [
-    48.24,
-    145.17
+    -375.64,
+    139.05
    ],
    "radius": 31.3
   },
@@ -672,8 +888,8 @@
    "name": "Praça 5 de Julho",
    "kind": "plaza",
    "pos": [
-    -123.97,
-    -395.68
+    -548.13,
+    -401.7
    ],
    "radius": 15.4
   },
@@ -681,8 +897,8 @@
    "name": "Largo das Salinas",
    "kind": "plaza",
    "pos": [
-    -81.93,
-    -420.71
+    -506.11,
+    -426.75
    ],
    "radius": 13.1
   },
@@ -690,8 +906,8 @@
    "name": "Praça do Sol",
    "kind": "plaza",
    "pos": [
-    -4.76,
-    -580.09
+    -429.01,
+    -586.18
    ],
    "radius": 10.2
   },
@@ -699,8 +915,8 @@
    "name": "Campo da Areia",
    "kind": "pitch",
    "pos": [
-    -167.68,
-    -483.92
+    -591.88,
+    -489.92
    ],
    "radius": 26.5
   },
@@ -708,8 +924,8 @@
    "name": "Piscina Municipal",
    "kind": "pool",
    "pos": [
-    237.28,
-    318.5
+    -186.51,
+    312.29
    ],
    "radius": 17.6
   },
@@ -717,8 +933,8 @@
    "name": "Piscina do Hotel Morabeza",
    "kind": "pool",
    "pos": [
-    241.04,
-    334.18
+    -182.74,
+    327.96
    ],
    "radius": 7.7
   }

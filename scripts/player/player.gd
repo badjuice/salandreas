@@ -76,6 +76,7 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export var has_water := true
 @export var swim_depth := 1.25          # water this deep at the feet: swim
 @export var float_depth := 1.38         # feet this far under the surface while swimming
+@export var swim_lift := 0.45           # swimming along: the body this much higher (the swim pose lies flat: head and back at the surface)
 @export var swim_speed := 2.8
 @export var swim_sprint_speed := 4.4
 @export var dive_speed := 2.6
@@ -153,6 +154,9 @@ signal run_over(v: Vehicle, speed: float)
 var interactable: Node = null
 var _flip_scan := 0.0
 var _slide_dust: CPUParticles3D
+var _float_prev := NAN                  # last floating height aimed for (riding the waves)
+var _float_rate := 0.0
+var _swim_fx: SwimFx
 var vehicle: Vehicle                # the one we're getting into, driving or getting out of
 var horn_input := false
 var noclip := false                 # dev menu: fly through everything (Space up, C down, Shift fast)
@@ -1145,6 +1149,7 @@ func _start_swim() -> void:
 	_set_body_height(stand_height)
 	_rising_from_jump = false
 	velocity.y = maxf(velocity.y, -3.0)
+	_float_prev = NAN
 	_set_state(State.SWIM)
 	_travel("swim")
 
@@ -1161,7 +1166,9 @@ func _start_water_exit() -> void:
 func _swim(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
 	var wish := _wish_dir()
 	var diving := state == State.DIVE
-	var surface_y := water_level - float_depth
+	# ride the swell: the sea's surface right here (the shader's waves, on the same clock)
+	var wave := SeaWaves.offset(Vector2(global_position.x, global_position.z), water_level - _floor_height())
+	var surface_y := water_level + wave - float_depth
 	if not diving:
 		# climb out onto a quay / jetty edge
 		if (jump_pressed or move_input.y > 0.5) and (wish.length() > 0.3 or jump_pressed):
@@ -1186,8 +1193,16 @@ func _swim(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
 		var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(wish.x, wish.z) * speed, 6.0 * delta)
 		velocity.x = hv.x
 		velocity.z = hv.y
-		# buoyancy: spring to the floating height, damped
-		velocity.y += ((surface_y - global_position.y) * 12.0 - velocity.y * 5.0) * delta
+		# buoyancy: spring to the floating height (on the waves; higher while swimming along, the
+		# body flat), damped relative to the swell, which it follows exactly once settled
+		var hs := Vector2(velocity.x, velocity.z).length()
+		var tgt := surface_y + swim_lift * clampf(hs / swim_speed, 0.0, 1.0)
+		var rate := 0.0 if is_nan(_float_prev) else (tgt - _float_prev) / delta
+		if is_nan(_float_prev):
+			_float_rate = 0.0
+		velocity.y += ((tgt - global_position.y) * 12.0 - (velocity.y - rate) * 5.0) * delta + (rate - _float_rate)
+		_float_prev = tgt
+		_float_rate = rate
 	else:
 		var cam_basis := camera_rig.camera.global_basis if camera_rig else global_basis
 		var dir := cam_basis * Vector3(move_input.x, 0, -move_input.y)
@@ -2587,6 +2602,10 @@ func _setup_arms() -> void:
 	var skel: Skeleton3D = model.find_child("Skeleton3D", true, false)
 	if skel == null:
 		return
+	_swim_fx = SwimFx.new()
+	_swim_fx.name = "SwimFx"
+	_swim_fx.player = self
+	add_child(_swim_fx)
 	_arms = ArmReach.new()
 	_arms.name = "ArmReach"
 	skel.add_child(_arms)
