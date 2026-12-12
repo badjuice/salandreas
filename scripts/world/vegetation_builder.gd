@@ -54,6 +54,7 @@ static func _palms(map: MapData, mats: Dictionary) -> Node3D:
 	var groups := {}
 	var body := StaticBody3D.new()
 	body.name = "PalmCollision"
+	body.set_meta("no_sparks", true)      # wood: a car hitting a trunk does not spark
 	body.collision_layer = 1
 	body.collision_mask = 0
 	# coconut palms grow in clumps: one or two more beside each beach palm
@@ -74,6 +75,8 @@ static func _palms(map: MapData, mats: Dictionary) -> Node3D:
 		var p: Vector3 = spots[k][0]
 		var on_sidewalk: bool = spots[k][2]
 		if map.near_bridge(Vector2(p.x, p.z), 2.5):
+			continue
+		if CommTowerBuilder.in_compound(map, Vector2(p.x, p.z), 2.0):
 			continue
 		if not on_sidewalk and map.road_clearance(Vector2(p.x, p.z), false) < ROAD_KEEP_OUT:
 			continue
@@ -356,6 +359,7 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 	var groups := {}       # [key, chunk] -> Array[Transform3D]
 	var body := StaticBody3D.new()
 	body.name = "TreeCollision"
+	body.set_meta("no_sparks", true)
 	body.collision_layer = 1
 	body.collision_mask = 0
 	var walls := _stadium_walls(map)
@@ -366,6 +370,8 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 		if _near_walls(walls, Vector2(p0.x, p0.z), float(t.crown) * 0.6 + 0.5, true):
 			continue
 		if not map.area_at(Vector2(p0.x, p0.z), ["parking"]).is_empty():
+			continue
+		if CommTowerBuilder.in_compound(map, Vector2(p0.x, p0.z), float(t.crown) * 0.5):
 			continue
 		# OSM trees that ended up on a carriageway (roads moved or made up): leave them out;
 		# street trees on the sidewalk stay

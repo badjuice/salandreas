@@ -3,7 +3,8 @@ extends Control
 ## GTA San Andreas-style HUD in the top-right corner, SA-sized (laid out for 1080p and scaled
 ## with the window height):
 ##   weapon icon (left); under it the name (fists) or the ammo, clip / reserve
-##   health (red) and armour (white-grey) bars, O2 (light blue) only in water / a sinking car
+##   health (red) and armour (white-grey) bars, and the breath bar above them: O2 (light blue,
+##   bubbles) in the water, the lungs (pink, sprinting stamina) on land while in use
 ##   money in green Pricedown, Cape Verdean escudos written the local way: 00017438$00
 ##   (the cifrão is the decimal separator; cents are always 00), on odometer reels that roll to
 ##   the new value, the leading zeros dimmed (MoneyCounter)
@@ -26,6 +27,7 @@ const STAR_SIZE := 21.0
 const HEALTH := Color(0.71, 0.10, 0.11)
 const ARMOR := Color(0.88, 0.88, 0.88)
 const AIR := Color(0.67, 0.80, 0.95)
+const LUNGS := Color(0.93, 0.66, 0.70)     # the same bar out of the water: the lungs (breath for sprinting)
 const MONEY := Color(0.30, 0.62, 0.24)
 const STAR := Color(0.96, 0.74, 0.22)
 
@@ -36,6 +38,10 @@ var _icons := {}
 var _flash := {"health": 0.0, "armor": 0.0}
 var _star_flash := 0.0
 var _t := 0.0
+var _dry := 0.0          # seconds out of the water (the bar turns from O2 to lungs after 1 s)
+var _lungs := 0.0        # 0 = O2 look, 1 = lungs look (cross-faded)
+var _breath_alpha := 0.0
+var _breath_shown := 0.0 # what the bar shows (eased, so a jump between values glides)
 
 
 func setup(p: Player) -> void:
@@ -109,6 +115,17 @@ func _process(delta: float) -> void:
 	for k in _flash:
 		_flash[k] = maxf(0.0, _flash[k] - delta)
 	_star_flash = maxf(0.0, _star_flash - delta)
+	# the breath bar: one value (the player's breath) shown two ways. In the water it is the O2;
+	# a second out of it, it fades over to the lungs (stamina for sprinting). Hopping in and
+	# out at the shore only shifts the colour a little: the value itself never jumps.
+	var wet := player.breath_in_water()
+	_dry = 0.0 if wet else _dry + delta
+	_lungs = move_toward(_lungs, 1.0 if _dry > 1.0 else 0.0, delta * 2.0)
+	var full := player.oxygen >= player.max_oxygen - 0.05
+	var want := 1.0 if (wet or not full or player.exertion() > 0.0) else 0.0
+	# full again on land: stays a moment, then fades out
+	_breath_alpha = move_toward(_breath_alpha, want, delta * (6.0 if want > 0.0 else 0.8))
+	_breath_shown = lerpf(_breath_shown, player.oxygen / player.max_oxygen, 1.0 - exp(-delta * 12.0))
 	queue_redraw()
 
 
@@ -119,8 +136,8 @@ func _draw() -> void:
 		return
 	var s := player.stats
 	_draw_weapon_icon(Rect2(0, 0, ICON, ICON))
-	if player.needs_air_bar():
-		_bar(Rect2(BAR_X + BAR_W * 0.45, ARMOR_Y - 12.0, BAR_W * 0.55, BAR_H), player.oxygen / player.max_oxygen, AIR, 0.0)
+	if _breath_alpha > 0.01:
+		_draw_breath(Rect2(BAR_X + BAR_W * 0.45, ARMOR_Y - 12.0, BAR_W * 0.55, BAR_H))
 	if s.armor > 0.0 or _flash.armor > 0.0:
 		_bar(Rect2(BAR_X, ARMOR_Y, BAR_W, BAR_H), s.armor / s.MAX_ARMOR, ARMOR, _flash.armor)
 	var blink := s.health < s.MAX_HEALTH * 0.25 and fmod(_t, 0.6) < 0.3
@@ -128,7 +145,59 @@ func _draw() -> void:
 	_draw_stars(72.0)
 
 
+## The breath bar with its icon on the left: bubbles (O2) or a pair of lungs, cross-faded.
+## Winded (out of breath on land), it blinks.
+func _draw_breath(r: Rect2) -> void:
+	var a := _breath_alpha
+	var col := AIR.lerp(LUNGS, _lungs)
+	var blink := player.winded and fmod(_t, 0.5) < 0.25
+	modulate_draw(a)
+	_bar(r, _breath_shown, col, 0.35 if blink else 0.0)
+	var c := Vector2(r.position.x - 10.0, r.position.y + r.size.y * 0.5)
+	var ink := Color(0, 0, 0, 0.95 * a)
+	# bubbles
+	if _lungs < 0.99:
+		var b := Color(AIR, a * (1.0 - _lungs))
+		for o: Vector3 in [Vector3(-2.5, 1.5, 3.2), Vector3(2.8, -2.2, 2.2)]:
+			draw_circle(c + Vector2(o.x, o.y), o.z + 1.2, Color(ink, ink.a * (1.0 - _lungs)))
+			draw_circle(c + Vector2(o.x, o.y), o.z, b)
+	# lungs: two lobes either side of the windpipe
+	if _lungs > 0.01:
+		var l := Color(LUNGS, a * _lungs)
+		for sx: float in [-1.0, 1.0]:
+			var lobe := PackedVector2Array()
+			for i in 12:
+				var t := TAU * i / 12.0
+				lobe.append(c + Vector2(sx * 3.2 + cos(t) * 2.8, 1.2 + sin(t) * 4.4))
+			draw_colored_polygon(lobe, Color(ink, ink.a * _lungs))
+			var inner := PackedVector2Array()
+			for p in lobe:
+				inner.append(c + (p - c - Vector2(sx * 3.2, 1.2)) * 0.72 + Vector2(sx * 3.2, 1.2))
+			draw_colored_polygon(inner, l)
+		draw_line(c + Vector2(0, -5.5), c + Vector2(0, -1.0), Color(ink, ink.a * _lungs), 2.6)
+		draw_line(c + Vector2(0, -5.5), c + Vector2(0, -1.0), l, 1.2)
+	modulate_draw(1.0)
+
+
+var _draw_alpha := 1.0
+
+
+## Alpha for the bar drawn next (fading the breath bar in and out).
+func modulate_draw(a: float) -> void:
+	_draw_alpha = a
+
+
 func _bar(r: Rect2, frac: float, col: Color, flash: float) -> void:
+	if _draw_alpha < 0.999:
+		col.a *= _draw_alpha
+		draw_rect(r.grow(2.0), Color(0, 0, 0, 0.95 * _draw_alpha))
+		draw_rect(r, Color(col.darkened(0.72), _draw_alpha))
+		var wa := r.size.x * clampf(frac, 0.0, 1.0)
+		if wa > 0.0:
+			draw_rect(Rect2(r.position, Vector2(wa, r.size.y)), col)
+		if flash > 0.0:
+			draw_rect(r, Color(1, 1, 1, flash * 1.6 * _draw_alpha))
+		return
 	draw_rect(r.grow(2.0), Color(0, 0, 0, 0.95))
 	draw_rect(r, col.darkened(0.72))
 	var w := r.size.x * clampf(frac, 0.0, 1.0)

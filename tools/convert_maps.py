@@ -57,7 +57,9 @@ DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Morro
                  "sal-maps/topoexport-EBAEE2.zip",      # added 9 Dec 2026
                  "sal-maps/topoexport-D71F3B.zip",      # added 9 Dec 2026
                  "sal-maps/topoexport-A3F501.zip",      # added 10 Dec 2026
-                 "sal-maps/topoexport-D230C5.zip"]      # added 10 Dec 2026
+                 "sal-maps/topoexport-D230C5.zip",      # added 10 Dec 2026
+                 "sal-maps/topoexport-75B70B.zip",      # added 11 Dec 2026: the hill with the antennas
+                 "sal-maps/topoexport-93D6D7.zip"]      # added 11 Dec 2026: open ground (few buildings: placed after 75B70B)
 MERGE_MIN_VOTES = 20            # a translation vote this strong...
 MERGE_VOTE_RATIO = 2.0          # ...and this much above the runner-up means the exports really overlap
 ROOT = Path(__file__).resolve().parent.parent
@@ -401,10 +403,41 @@ def open_buildings_centroids(path):
 
 
 def place_on_open_buildings(cent, gob):
-    """Translation taking an export's building centroids onto the Open Buildings ones."""
-    t, top, second = translation_vote(cent, gob, lim=4000)
-    _s, R, t, resid, n = align_similarity(cent, gob, t0=t, translate_only=True)
-    return t, top, second, resid, n
+    """Translation taking an export's building centroids onto the Open Buildings ones. The raw
+    vote can tie for an export with few buildings, so the strongest votes are each refined and
+    scored by how many buildings then sit within 3 m of a footprint: (t, best score, runner-up
+    score, residual, matches). A real fit beats every other offset by far."""
+    t, top, second_v = translation_vote(cent, gob, lim=4000)
+    if top >= MERGE_MIN_VOTES and top >= 1.3 * second_v:
+        _s, R, t, resid, n = align_similarity(cent, gob, t0=t, translate_only=True)
+        return t, top, second_v, resid, n
+    # a tie: few buildings. Score the candidate offsets by fit instead (the scores replace the votes)
+    scored = []
+    for tc in translation_candidates(cent, gob, 4000, n=60):
+        near = gob[np.hypot(*(gob - (cent.mean(0) + tc)).T) < np.ptp(cent, 0).max() + 200]
+        if len(near) < 10:
+            continue
+        _s, R, t, resid, n = align_similarity(cent, near, t0=tc, translate_only=True)
+        # mutual nearest matches within 3 m, against the footprints round the export's buildings:
+        # dropped on the dense town centre, many buildings match by chance, but so many more
+        # footprints there have no partner that the score stays low
+        m = cent + t
+        i1, d1 = nearest(m, near)
+        i2, d2 = nearest(near, m)
+        mutual = sum(1 for a in range(len(m)) if d1[a] < 3.0 and i2[i1[a]] == a)
+        n_ob = max(1, int((d2 < 15.0).sum()))
+        scored.append((mutual / math.sqrt(len(m) * n_ob), t, resid, n, mutual))
+    scored.sort(key=lambda x: -x[0])
+    if not scored:
+        return np.zeros(2), 0.0, 0.0, 99.0, 0
+    best = scored[0]
+    # the runner-up must be a different place, not the same fit found twice
+    second = next((x[0] for x in scored[1:] if np.linalg.norm(x[1] - best[1]) > 25.0), 0.0)
+    log(f"merge: Open Buildings vote tied ({top:.0f} vs {second_v:.0f}); best fit: {best[4]} mutual matches, "
+        f"score {best[0]:.2f} vs {second:.2f} at the next best place")
+    if best[0] < 0.25 or best[0] < 1.4 * second:
+        return best[1], 0.0, 1.0, best[2], best[3]
+    return best[1], float(MERGE_MIN_VOTES), 0.0, best[2], best[3]
 
 
 SEAM_EDGE = 20.0        # m: a road end this close to an export's edge was cut by the export
@@ -610,11 +643,21 @@ def merge_topos(parts, open_buildings=None):
     for other, o_tris in parts[1:]:
         cent = np.array([p.mean(0) for p in other["buildings"]])
         t0, top, second = translation_vote(cent, ref_cent, lim=3000)
+        o_trees = np.array([(x, y) for x, y, *_ in other["trees"]]) if other["trees"] else np.zeros((0, 2))
+        tt0, ttop, tsec = (translation_vote(o_trees, ref_trees, lim=3000)
+                           if len(o_trees) >= 50 and len(ref_trees) >= 50 else (None, 0.0, 0.0))
         if top >= MERGE_MIN_VOTES and top >= MERGE_VOTE_RATIO * second:
             _s, R, t, resid, n_inl = align_similarity(cent, ref_cent, t0=t0)
             log(f"merge: export aligned on the merged map with rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.3f}°, "
                 f"translation ({t[0]:.1f}, {t[1]:.1f}), {n_inl} shared buildings, median residual {resid:.2f} m")
+        elif ttop >= 3 * MERGE_MIN_VOTES and ttop >= 2.0 * tsec:
+            # few buildings in common, but the trees (same Overture source) overlap: a rigid fit on them
+            _s, R, t, resid, n_inl = align_similarity(o_trees, ref_trees, t0=tt0)
+            log(f"merge: export aligned on the merged map by its trees (building votes {top:.0f} vs {second:.0f}, "
+                f"tree votes {ttop:.0f} vs {tsec:.0f}): rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.3f}°, "
+                f"translation ({t[0]:.1f}, {t[1]:.1f}), {n_inl} shared trees, median residual {resid:.2f} m")
         else:
+            log(f"merge: tree votes {ttop:.0f} vs {tsec:.0f} (not enough to place by trees)")
             if gob is None:
                 sys.exit("merge: the export overlaps no other and there is no Open Buildings file to place it")
             if ref_on_gob is None:
@@ -1029,6 +1072,8 @@ def main():
         hm, {"step": GRID_STEP, "origin": [ox, oz], "size": [size_x, size_z]},
         buildings, roads, trees, landmarks, green, SIDEWALK_WIDTH, log, fake_mask=fake)
     rows, cols = hm.shape
+    if landmarks.get("areas"):
+        osm_landmarks.refit_pitches(landmarks, roads, buildings, log)
 
     # --- Morro Curral: rugged rock and cliff bands, also on its seaward slopes --------------
     import mountain
@@ -1064,7 +1109,8 @@ def main():
     (out / "heightmap.bin").write_bytes(hm.astype("<f4").tobytes())
     meta = {"cols": cols, "rows": rows, "step": GRID_STEP, "origin": [ox, oz],
             "size": [size_x, size_z], "source_zmin": zmin, "max_height": float(hm.max()),
-            "cadmapper_aligned": aligned, "export_frames": export_frames}
+            "cadmapper_aligned": aligned, "export_frames": export_frames,
+            "export_names": [Path(z).stem.replace("topoexport-", "") for z in topo_zips]}
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     (out / "buildings.json").write_text(json.dumps(buildings))
     (out / "roads.json").write_text(json.dumps(roads))

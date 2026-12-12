@@ -81,7 +81,11 @@ enum State { GROUND, AIR, ROLL, VAULT, HANG, CLIMB_UP, LADDER, SWIM, DIVE, PUNCH
 @export var swim_sprint_speed := 4.4
 @export var dive_speed := 2.6
 @export var dive_sprint_speed := 4.0
-@export var max_oxygen := 30.0          # seconds under water
+@export var max_oxygen := 30.0          # breath, in seconds under water (on land: the lungs, used up by sprinting)
+@export var sprint_breath := 20.0       # seconds of sprinting (running or swimming) on a full breath
+@export var boost := 1.25               # double-tapped sprint: this much faster...
+@export var boost_breath := 3.0         # ...using breath this many times as fast
+@export var winded_until := 0.3         # out of breath: no sprinting until this much is back
 @export var drown_damage := 10.0        # health per second once the air is gone
 
 @export_group("Damage")
@@ -125,6 +129,10 @@ var input_enabled := true
 var use_device_input := true
 var move_input := Vector2.ZERO      # x = right, y = forward
 var sprint_input := false
+var sprint_boost := false               # sprint double-tapped (and still held): even faster
+var winded := false                     # out of breath: jogging until it comes back
+var _sprint_was := false
+var _sprint_tap := 10.0                 # time since sprint was last pressed
 var walk_input := false
 var jump_input := false
 var crouch_input := false           # held state; crouch toggles on press
@@ -345,6 +353,7 @@ func _physics_process(delta: float) -> void:
 		gun.tick(delta, attack_input and _aim_now, attack_pressed and _aim_now,
 			reload_pressed and state in [State.GROUND, State.AIR])
 	_aim_now = false
+	_update_sprint_boost(delta)
 	_update_oxygen(delta)
 	_update_animation(delta)
 	if camera_rig:
@@ -449,8 +458,8 @@ func _locomotion(delta: float, jump_pressed: bool, crouch_pressed: bool, roll_pr
 		target_speed = crouch_speed
 	elif walk_input:
 		target_speed = walk_speed
-	elif sprint_input:
-		target_speed = sprint_speed
+	elif sprint_input and not winded:
+		target_speed = sprint_speed * (boost if sprint_boost else 1.0)
 	_run_punch_tick(delta)
 	if not _run_punch.is_empty():
 		target_speed *= RUN_PUNCH_SLOW
@@ -1189,7 +1198,7 @@ func _swim(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
 			_travel("swim")
 			velocity.y = -2.5
 			return
-		var speed := swim_sprint_speed if sprint_input else swim_speed
+		var speed := swim_sprint_speed * (boost if sprint_boost else 1.0) if sprint_input and not winded else swim_speed
 		var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(wish.x, wish.z) * speed, 6.0 * delta)
 		velocity.x = hv.x
 		velocity.z = hv.y
@@ -1214,7 +1223,7 @@ func _swim(delta: float, jump_pressed: bool, crouch_pressed: bool) -> void:
 			dir.y -= 1.0
 		if oxygen <= 0.0:
 			dir = Vector3.UP     # out of breath: straight up
-		var speed := dive_sprint_speed if sprint_input else dive_speed
+		var speed := dive_sprint_speed * (boost if sprint_boost else 1.0) if sprint_input and not winded else dive_speed
 		velocity = velocity.move_toward(dir.normalized() * speed if dir.length() > 0.05 else Vector3.ZERO, 5.0 * delta)
 		if global_position.y > surface_y - 0.05 and velocity.y >= -0.1:
 			_set_state(State.SWIM)
@@ -1241,14 +1250,50 @@ func _floor_height() -> float:
 	return r.position.y if not r.is_empty() else global_position.y - 30.0
 
 
+## Double-tap sprint (press, release, press again within 0.3 s) and hold: the boost.
+func _update_sprint_boost(delta: float) -> void:
+	_sprint_tap += delta
+	if sprint_input and not _sprint_was:
+		sprint_boost = _sprint_tap < 0.3
+		_sprint_tap = 0.0
+	if not sprint_input or winded:
+		sprint_boost = false
+	_sprint_was = sprint_input
+
+
+## How hard the player is working (breath used, in multiples of a plain sprint): 0 at rest.
+func exertion() -> float:
+	if not sprint_input or winded:
+		return 0.0
+	var hs := horizontal_speed()
+	var hard := (state == State.GROUND and hs > jog_speed + 0.5) \
+		or (state == State.SWIM and hs > swim_speed + 0.2) \
+		or (state == State.DIVE and velocity.length() > dive_speed + 0.2)
+	if not hard:
+		return 0.0
+	return boost_breath if sprint_boost else 1.0
+
+
+## One breath for the lungs and the O2: sprinting on land or in the water uses it, holding it
+## under water uses it (faster when sprinting), and it comes back at rest, above water. At 0
+## under water the player drowns; at 0 on land they are winded (no sprinting for a while).
 func _update_oxygen(delta: float) -> void:
 	var under := head_underwater or state == State.DIVE
+	var work := exertion() * max_oxygen / sprint_breath
 	if under and state != State.DEAD:
-		oxygen = maxf(0.0, oxygen - delta)
+		oxygen = maxf(0.0, oxygen - delta * (1.0 + work * 0.5))
 		if oxygen <= 0.0:
 			stats.damage(drown_damage * delta, "drown")
+	elif work > 0.0:
+		oxygen = maxf(0.0, oxygen - delta * work)
 	else:
-		oxygen = minf(max_oxygen, oxygen + delta * 4.0)
+		# back quickest standing or walking, slower on the move
+		var rest := horizontal_speed() < walk_speed + 0.5 and state in [State.GROUND, State.SWIM, State.DRIVE]
+		oxygen = minf(max_oxygen, oxygen + delta * (4.0 if rest else 2.5))
+	if oxygen <= 0.01 and not under:
+		winded = true
+	elif oxygen >= max_oxygen * winded_until:
+		winded = false
 	# level the body again out of the water (not mid high dive or mid vault, which pitch it)
 	if state not in [State.DIVE, State.SWIM, State.DEAD, State.BAIL, State.ENTER_VEHICLE, State.DRIVE, State.EXIT_VEHICLE, State.VAULT] \
 			and _dive <= 0.0:
@@ -1258,6 +1303,11 @@ func _update_oxygen(delta: float) -> void:
 ## True while the O2 bar should show (GTA: only in the water, or in a sinking car).
 func needs_air_bar() -> bool:
 	return state in [State.SWIM, State.DIVE] or head_underwater or oxygen < max_oxygen - 0.05
+
+
+## The breath bar shows the O2 (in the water, or a sinking car) rather than the lungs.
+func breath_in_water() -> bool:
+	return state in [State.SWIM, State.DIVE] or head_underwater
 
 
 # --------------------------------------------------------------------- guns --
@@ -2504,7 +2554,7 @@ func _update_animation(delta: float) -> void:
 	# the clip faster by the same ratio so the feet don't slide
 	var pos := _gait_blend(hs)
 	_anim_tree.set("parameters/move/anim/blend_position", pos)
-	_anim_tree.set("parameters/move/speed/scale", clampf(hs / pos, 1.0, 1.8) if pos > 0.6 else 1.0)
+	_anim_tree.set("parameters/move/speed/scale", clampf(hs / pos, 1.0, 2.1) if pos > 0.6 else 1.0)
 	_anim_tree.set("parameters/crouch/blend_position", minf(hs, crouch_speed))
 	_anim_tree.set("parameters/swim/blend_position", minf(velocity.length(), swim_speed))
 	_anim_tree.set("parameters/fight/blend/blend_amount", 1.0)

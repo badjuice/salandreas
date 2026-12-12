@@ -11,7 +11,8 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 |---|---|
 | WASD / arrows | Move (relative to the camera) |
 | Mouse | Look around |
-| Shift (hold) | Sprint |
+| Shift (hold) | Sprint (on foot and swimming; uses breath) |
+| Shift, Shift (double tap, hold) | Sprint even faster, using breath three times as fast |
 | Alt (hold) | Walk |
 | Space | Jump (hold for a full jump, tap for a hop). At a low wall: speed vault, hands on top (thin walls) or climb onto it (thick ones). Steps up to 36 cm are just walked up |
 | C / Ctrl | Crouch (toggle). While running: slide (feet first, carries the speed) |
@@ -44,7 +45,9 @@ Open the folder in Godot (`godot project.godot`, or *Import* in the project mana
 ### HUD
 
 GTA San Andreas layout in the top-right corner (`scripts/ui/game_hud.gd`): the equipped weapon
-(with the ammo under it as total-clip, `68-17`), health and armour bars, the O2 bar in the water, money in Cape Verdean
+(with the ammo under it as total-clip, `68-17`), health and armour bars, the breath bar (O2 with bubbles in the water; on land the lungs, pink,
+while sprinting or getting your breath back: run it out and you can only jog until a third is
+back), money in Cape Verdean
 escudos written the local way (`00017438$00`, the cifrão is the decimal separator; the digits
 roll like an odometer and leading zeros are dimmed) and the wanted stars. The weapon slot is
 in that weapon's colour (as on the wheel) with a white icon. Everything is 30 % bigger than
@@ -149,6 +152,7 @@ builders change; the results are saved in the project.
 | Sea bed life: algae, sea grass, rocks, starfish, fish schools | `scripts/world/underwater_builder.gd`, `shaders/fish.gdshader`, `shaders/sway.gdshader` |
 | Alley walls, summit road wall, roof ladders | `scripts/world/wall_builder.gd` |
 | Antenna farm on Morro Curral | `scripts/world/antenna_builder.gd` |
+| Telecom tower on the hill east of town | `scripts/world/comm_tower_builder.gd` |
 | Suspension bridge + footbridges | `scripts/world/bridge_builder.gd` |
 | Gym, zoo, museum islands | `scripts/world/devspaces/` |
 | Fishing port: quay, jetties, boats, boat yard, breakwaters | `scripts/world/port_builder.gd`, `scripts/world/boat_bob.gd` |
@@ -196,8 +200,11 @@ out in the desert. A car you jump out of runs down quickly (stalled in gear). Th
 - `scripts/vehicles/vehicle_catalog.gd`: names, sizes, handling numbers, colours.
 - `scripts/vehicles/vehicle_model.gd` builds the models; `godot --headless --script
   res://tools/bake_vehicles.gd` writes `scenes/vehicles/*.scn` and `assets/materials/veh_*`.
-- `scripts/vehicles/vehicle.gd`: raycast-wheel physics (suspension, friction-circle tyres,
-  road vs. sand grip from `LocationInfo.paved()`), engine death in water, lights, sound
+- `scripts/vehicles/vehicle.gd`: raycast-wheel physics (suspension that stiffens near the end
+  of its travel, friction-circle tyres, road vs. sand grip from `LocationInfo.paved()`); each
+  wheel feels the ground with rays across the front of its tread (two more ahead at speed), so
+  a kerb is ridden up with the lift it takes instead of being hit; the bodies' lower edges are
+  chamfered (approach and departure angles), engine death in water, lights, sound
   (`vehicle_sound.gd`, procedural).
 - The player's side (walk to the door, open, sit, shut, drive, get out, bail out) is in
   `scripts/player/player.gd`; while seated the player is parented to the vehicle's `Seat`.
@@ -439,10 +446,11 @@ godot --headless --script res://tests/test_districts.gd   # neighbourhoods cover
 godot --headless --script res://tests/test_stadium.gd     # walk in through the players' entrance and tunnel; wall out of reach
 godot --headless --script res://tests/test_vehicles.gd    # spawns, enter/exit, every model drives, bail out, off-road, drowning
 godot --headless --script res://tests/test_traffic.gd     # traffic drives the roads, stops behind you, carjack, run over, passenger door
+godot --script res://tests/test_v22.gd                     # double-tap sprint on foot and swimming, one breath for lungs and O2 (bar look, winded), the telecom tower, pitches off the roads, every district named
 godot --script res://tests/test_v20.gd                     # wheel slot, Boca Bedj (one round, falloff), car smoke/fire/explosion/chain/crash/molotov, blown out, traffic flees, slide, flip back, fight back, minimap blips, hurt flash
 godot --script res://tests/probe_offroad.gd               # vehicle numbers: 0-50/0-80, top speed on road and off it, slope parking; MODE=climb DEGS=30,35,40 for hills
 godot --script res://tests/probe_stuck.gd                 # every vehicle slammed into flat and sloping ground (drops, nose-dives, rolls, roof, side): any left in the ground
-godot --script res://tests/probe_curb.gd                  # every vehicle at a real sidewalk: straight on, 45° and 25°, gently and flat out; DIST=0.6 nudges up from the kerb
+godot --script res://tests/probe_curb.gd                  # every vehicle at a real sidewalk: straight on, 45° and 25°, gently and flat out; DIST=0.6 nudges up from the kerb, SPEED=40 arrives at 40 km/h, TRACE=<n> prints every n frames, PROFILE=1 the ground across the kerb; sparks show what touched what
 godot --script res://tests/capture_tyres.gd -- <dir>      # a car pulling away hard and sliding, from beside the wheels (tyre smoke)
 godot --script res://tests/capture_swim.gd -- <dir>       # swimming from the side at the waterline: floating on the swell, the wake, breath bubbles under water
 godot --script res://tests/capture_climb.gd -- <dir>      # hanging (front, side, back), shimmying and pulling up onto the zoo aquarium's rim

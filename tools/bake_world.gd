@@ -44,6 +44,7 @@ func _init() -> void:
 	print("[bake] vegetation done (%d ms)" % (Time.get_ticks_msec() - t0))
 	root.add_child(LandmarkBuilder.build(map, mats))
 	root.add_child(AntennaBuilder.build(map, mats))
+	root.add_child(CommTowerBuilder.build(map, mats))
 	root.add_child(WallBuilder.build(map, mats))
 	print("[bake] landmarks, antennas, walls done (%d ms)" % (Time.get_ticks_msec() - t0))
 	var port: Array = PortBuilder.build(map, mats)

@@ -138,6 +138,143 @@ def min_area_rect(poly):
     return centre, size, ang
 
 
+PITCH_ROAD_MARGIN = 1.5      # m between a pitch's lines and the road (or sidewalk) edge
+
+
+def clear_of_roads(centre, size, ang, disks):
+    """Shrink an oriented rectangle (a pitch) until no road disk overlaps it: each overlap is
+    cleared by moving whichever side loses the least area. Returns centre, size, area cut."""
+    c, s_ = math.cos(ang), math.sin(ang)
+    R = np.array([[c, s_], [-s_, c]])
+    lo = np.array(centre) @ R.T - np.array(size) / 2
+    hi = lo + np.array(size)
+    area0 = float(np.prod(hi - lo))
+    if len(disks):
+        near = disks[np.hypot(disks[:, 0] - centre[0], disks[:, 1] - centre[1]) < np.hypot(*size) / 2 + disks[:, 2]]
+        loc = near[:, :2] @ R.T if len(near) else np.zeros((0, 2))
+        for _ in range(200):
+            hit = None
+            for (u, v), rad in zip(loc, near[:, 2] if len(near) else []):
+                du = max(lo[0] - u, 0.0, u - hi[0])
+                dv = max(lo[1] - v, 0.0, v - hi[1])
+                if du * du + dv * dv < (rad - 0.005) ** 2 and hi[0] > lo[0] and hi[1] > lo[1]:
+                    hit = (u, v, rad)
+                    break
+            if hit is None:
+                break
+            u, v, rad = hit
+            w, h = hi - lo
+            # (each cut clears the disk by a centimetre: an edge left exactly on a disk's rim
+            # would count as touching it again, round after round)
+            rc = rad + 0.01
+            opts = [(max(0.0, u + rc - lo[0]) * h, 0, 0, u + rc), (max(0.0, hi[0] - (u - rc)) * h, 1, 0, u - rc),
+                    (max(0.0, v + rc - lo[1]) * w, 0, 1, v + rc), (max(0.0, hi[1] - (v - rc)) * w, 1, 1, v - rc)]
+            _cost, side, axis, val = min(opts)
+            if side == 0:
+                lo[axis] = val
+            else:
+                hi[axis] = val
+    size2 = np.maximum(hi - lo, 0.0)
+    centre2 = ((lo + hi) / 2) @ R
+    return centre2, size2, area0 - float(np.prod(size2))
+
+
+def obstacle_disks(roads, buildings):
+    """Roads (surface + sidewalk + margin, every metre) and house walls (every 2 m) as disks
+    (x, z, radius) a pitch must stay clear of."""
+    disks = []
+    for r in roads:
+        p = np.array([[q[0], q[2]] for q in r["points"]])
+        rad = r["width"] / 2 + r.get("sidewalk_width", 0.0) + PITCH_ROAD_MARGIN
+        for a_, b_ in zip(p[:-1], p[1:]):
+            n = max(1, int(np.linalg.norm(b_ - a_)))
+            for k in range(n + 1):
+                q = a_ + (b_ - a_) * k / n
+                disks.append((q[0], q[1], rad, -1))
+    for bi, bd in enumerate(buildings):
+        f = np.asarray(bd["footprint"], float)
+        for a_, b_ in zip(f, np.roll(f, -1, 0)):
+            n = max(1, int(np.linalg.norm(b_ - a_) / 2.0))
+            for k in range(n):
+                q = a_ + (b_ - a_) * k / n
+                disks.append((q[0], q[1], 1.0, bi))
+    return np.array(disks) if disks else np.zeros((0, 4))
+
+
+def without_houses_on(disks, buildings, centre, size, ang):
+    """The obstacles minus the walls of houses standing on the pitch itself (they are taken
+    away as stray footprints once the pitches are placed)."""
+    if not len(disks):
+        return disks
+    u = np.array([math.cos(ang), math.sin(ang)])
+    v = np.array([-math.sin(ang), math.cos(ang)])
+    on = set()
+    for bi, bd in enumerate(buildings):
+        d = np.mean(np.asarray(bd["footprint"], float), 0) - centre
+        if abs(d @ u) < size[0] / 2 and abs(d @ v) < size[1] / 2:
+            on.add(bi)
+    if not on:
+        return disks
+    return disks[~np.isin(disks[:, 3], list(on))]
+
+
+def refit_pitches(landmarks, roads, buildings, log):
+    """Fit the pitches again once the roads are final (the coast step adds the ring road and
+    moves roads after the landmarks were placed): slide, then cut back; drop what is too small."""
+    disks = obstacle_disks(roads, buildings)
+    keep = []
+    for a in landmarks.get("areas", []):
+        if a["kind"] != "pitch" or a["size"][0] >= 90:
+            keep.append(a)
+            continue
+        c0, s0 = np.array(a["center"]), np.array(a["size"])
+        centre, size, cut = fit_pitch(c0, s0, a["angle"], without_houses_on(disks, buildings, c0, s0, a["angle"]))
+        moved = float(np.linalg.norm(centre - np.array(a["center"])))
+        if cut <= 0.5 and moved < 0.05:
+            keep.append(a)
+            continue
+        ang = a["angle"]
+        if size[1] > size[0]:
+            size = size[::-1]
+            ang += math.pi / 2
+        if size[1] < 8 or size[0] < 12:
+            log(f"landmarks: pitch at ({a['center'][0]:.0f}, {a['center'][1]:.0f}) dropped: no room clear of the final roads")
+            continue
+        log(f"landmarks: pitch at ({a['center'][0]:.0f}, {a['center'][1]:.0f}) moved {moved:.1f} m, cut {cut:.0f} m² clear of the final roads")
+        ax = np.array([math.cos(ang), math.sin(ang)]) * size[0] / 2
+        ay = np.array([-math.sin(ang), math.cos(ang)]) * size[1] / 2
+        a.update(center=[_r(centre[0]), _r(centre[1])], size=[_r(size[0]), _r(size[1])], angle=_r(ang, 4),
+                 polygon=_pts(np.array([centre - ax - ay, centre + ax - ay, centre + ax + ay, centre - ax + ay])))
+        keep.append(a)
+    landmarks["areas"] = keep
+
+
+PITCH_SLIDE = 12.0           # m a pitch may move to get clear of a road before it is cut back
+
+
+def fit_pitch(centre, size, ang, disks):
+    """Clear a pitch of roads and houses: slide it up to PITCH_SLIDE m (keeping its size) and
+    cut back what still overlaps, keeping the most pitch for the least move."""
+    centre = np.asarray(centre, float)
+    area0 = float(np.prod(size))
+    c0, s0, cut0 = clear_of_roads(centre, size, ang, disks)
+    if cut0 <= 0.5:
+        return c0, s0, cut0
+    u = np.array([math.cos(ang), math.sin(ang)])
+    v = np.array([-math.sin(ang), math.cos(ang)])
+    best = (area0 - cut0, c0, s0, cut0)
+    steps = np.arange(-PITCH_SLIDE, PITCH_SLIDE + 0.1, 2.0)
+    for du in steps:
+        for dv in steps:
+            if du == 0 and dv == 0:
+                continue
+            c, sz, cut = clear_of_roads(centre + u * du + v * dv, size, ang, disks)
+            score = area0 - cut - 6.0 * math.hypot(du, dv)
+            if score > best[0]:
+                best = (score, c, sz, area0 - float(np.prod(sz)))
+    return best[1], best[2], best[3]
+
+
 def _r(v, n=3):
     return round(float(v), n)
 
@@ -381,6 +518,7 @@ def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align,
     log(f"street names on {n_named} of {len(roads)} road axes ({len(named)} named OSM ways)")
 
     # ---- areas and points ---------------------------------------------------------
+    road_disks = obstacle_disks(roads, buildings)    # roads + sidewalks + margin, house walls
     areas_out, points, places = [], [], []
     for t, w in osm["ways"]:
         if len(w) < 4:
@@ -412,6 +550,17 @@ def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align,
             a["name"] = t["name"]
         if kind == "pitch":
             centre, size, ang = min_area_rect(g)
+            # (the stadium's own pitch is left alone: the stadium is built round it)
+            centre, size, cut = (fit_pitch(centre, size, ang, without_houses_on(road_disks, buildings, centre, size, ang))
+                                 if size[0] < 90 else (centre, size, 0.0))
+            if cut > 0.5:
+                log(f"landmarks: pitch at ({centre[0]:.0f}, {centre[1]:.0f}) cut back {cut:.0f} m² to clear the roads")
+                if size[1] > size[0]:
+                    size = size[::-1]
+                    ang += math.pi / 2
+                ax = np.array([math.cos(ang), math.sin(ang)]) * size[0] / 2
+                ay = np.array([-math.sin(ang), math.cos(ang)]) * size[1] / 2
+                a["polygon"] = _pts(np.array([centre - ax - ay, centre + ax - ay, centre + ax + ay, centre - ax + ay]))
             a.update(sport=t.get("sport", ""), center=[_r(centre[0]), _r(centre[1])],
                      size=[_r(size[0]), _r(size[1])], angle=_r(ang, 4))
             if size[1] < 8 or size[0] < 12:

@@ -192,7 +192,7 @@ func _run() -> void:
 	for k in 3:
 		var pv := Pedestrian.create(rng2)
 		main.add_child(pv)
-		pv.place_at(Transform3D(Basis(), spot + Vector3(k - 1, 0, 0) * 1.2), "stand")
+		pv.place_at(Transform3D(Basis(), _ground(spot + Vector3(k - 1, 0, 0) * 1.2)), "stand")
 		victims.append(pv)
 	await _frames(20)
 	st.give_weapon("grenade", 2)
@@ -225,6 +225,7 @@ func _run() -> void:
 	var target := Pedestrian.create(rng2)
 	main.add_child(target)
 	var tp := player.global_position + player.camera_rig.yaw_basis() * Vector3(0, 0, -4.0)
+	tp = _ground(tp)
 	target.place_at(Transform3D(Basis(), tp), "stand")
 	await _frames(20)
 	var th0 := target.health
@@ -243,6 +244,7 @@ func _run() -> void:
 	var burner := Pedestrian.create(rng2)
 	main.add_child(burner)
 	var bp := player.global_position + fwd * 11.0      # in the open ground found above, past the others
+	bp = _ground(bp)
 	burner.place_at(Transform3D(Basis(), bp), "stand")
 	await _frames(20)
 	var mol := Throwable.launch(main, "molotov", bp + Vector3.UP * 2.5, Vector3.DOWN * 5.0, player)
@@ -344,6 +346,15 @@ func _face_open_ground() -> void:
 		if clear:
 			player.camera_rig.yaw_node.rotation.y = yaw
 			return
+
+
+## The ground under p (the start street slopes: people placed at the player's height can end up
+## inside the hill and drop through it).
+func _ground(p: Vector3) -> Vector3:
+	var space := player.get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 4.0, p + Vector3.DOWN * 6.0, 1)
+	var hit := space.intersect_ray(q)
+	return hit.position + Vector3.UP * 0.05 if not hit.is_empty() else p
 
 
 func _frames(n: int) -> void:

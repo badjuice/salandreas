@@ -73,9 +73,9 @@ static func build(id: String, mats: Dictionary) -> RigidBody3D:
 	for s: Array in d.shapes:
 		var cs := CollisionShape3D.new()
 		cs.name = "Shape%d" % i
-		var box := BoxShape3D.new()
-		box.size = s[1]
-		cs.shape = box
+		var size: Vector3 = s[1]
+		var low: bool = (s[0] as Vector3).y - size.y * 0.5 < LOW_BODY
+		cs.shape = chamfered_box(size) if low else _box_shape(size)
 		cs.position = s[0]
 		veh.add_child(cs)
 		i += 1
@@ -169,6 +169,34 @@ static func build(id: String, mats: Dictionary) -> RigidBody3D:
 	return veh
 
 
+const LOW_BODY := 1.0      # m: a body box with its bottom below this gets chamfered lower edges
+
+
+static func _box_shape(size: Vector3) -> BoxShape3D:
+	var box := BoxShape3D.new()
+	box.size = size
+	return box
+
+
+## A box whose lower edges are cut away like a real car's bumpers and sills: the bottom face is
+## shorter (approach and departure angles) and a little narrower, so a kerb, a rock or a crest
+## meets a slope that lifts the car instead of a corner that digs in.
+static func chamfered_box(size: Vector3) -> ConvexPolygonShape3D:
+	var h := size * 0.5
+	var cut_y := minf(0.3, size.y * 0.45)     # how high up the ends the cut reaches
+	var cut_z := minf(0.6, size.z * 0.15)     # how far in under the car the bottom starts
+	var cut_x := minf(0.18, size.x * 0.12)
+	var pts := PackedVector3Array()
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			pts.append(Vector3(sx * h.x, h.y, sz * h.z))                               # top
+			pts.append(Vector3(sx * h.x, -h.y + cut_y, sz * h.z))                      # end, above the cut
+			pts.append(Vector3(sx * (h.x - cut_x), -h.y, sz * (h.z - cut_z)))           # bottom, cut in
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = pts
+	return shape
+
+
 ## Everything `k` times bigger: places, meshes, collision shapes (the physics reads the same
 ## scaled sizes from VehicleCatalog.spec).
 static func _rescale(n: Node, k: float) -> void:
@@ -180,6 +208,12 @@ static func _rescale(n: Node, k: float) -> void:
 				(cs.shape as BoxShape3D).size *= k
 			elif cs.shape is SphereShape3D:
 				(cs.shape as SphereShape3D).radius *= k
+			elif cs.shape is ConvexPolygonShape3D:
+				var cv := cs.shape as ConvexPolygonShape3D
+				var pts := cv.points
+				for j in pts.size():
+					pts[j] *= k
+				cv.points = pts
 		elif c is GeometryInstance3D:
 			# a mesh (and anything on it) grows with its node
 			(c as Node3D).position *= k

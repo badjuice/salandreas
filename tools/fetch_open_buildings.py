@@ -14,11 +14,11 @@ import io
 import urllib.request
 from pathlib import Path
 
-BBOX = (-22.960, 16.743, -22.930, 16.770)   # min lon, min lat, max lon, max lat (same as OSM)
+BBOX = (-22.975, 16.720, -22.900, 16.795)   # min lon, min lat, max lon, max lat (same as OSM): Espargos and the ground round it
 TILE = "https://storage.googleapis.com/open-buildings-data/v3/polygons_s2_level_4_gzip/095_buildings.csv.gz"
 OUT = Path(__file__).resolve().parent.parent / "data/openbuildings/espargos.csv"
 
-req = urllib.request.Request(TILE, headers={"User-Agent": "salandreas-map-tools/1.0"})
+req = urllib.request.Request(TILE, headers={"User-Agent": "map-tools/1.0"})
 with urllib.request.urlopen(req, timeout=600) as r:
     data = gzip.decompress(r.read())
 csv.field_size_limit(10 ** 9)

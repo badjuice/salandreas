@@ -114,7 +114,7 @@ static func _barren_candidates(map: MapData, rng: RandomNumberGenerator) -> Arra
 		if not map.contains(c, 40.0) or map.on_dev_island(c, 0.3) or map.near_bridge(c, 20.0) or map.in_port(c, 30.0):
 			continue
 		var y := map.height_at(c.x, c.y)
-		if y < map.sea_level + 2.0 or map.normal_at(c.x, c.y).y < 0.96:
+		if y < map.sea_level + 2.0 or not _flat(map, c, 0.96):
 			continue
 		if map.road_clearance(c) < 45.0 or map.inside_building(c, 30.0) or not map.area_at(c).is_empty():
 			continue
@@ -128,6 +128,20 @@ static func _barren_candidates(map: MapData, rng: RandomNumberGenerator) -> Arra
 			continue
 		out.append({"pos": Vector3(c.x, y, c.y), "yaw": rng.randf() * TAU})
 	return out
+
+
+## Flat enough over the whole footprint (not just at its middle): the normal at the centre
+## and 2.5 m round it, and the ground no more than 0.5 m higher on one side.
+static func _flat(map: MapData, c: Vector2, min_up: float) -> bool:
+	var lo := INF
+	var hi := -INF
+	for o: Vector2 in [Vector2.ZERO, Vector2(2.5, 0), Vector2(-2.5, 0), Vector2(0, 2.5), Vector2(0, -2.5)]:
+		if map.normal_at(c.x + o.x, c.y + o.y).y < min_up:
+			return false
+		var h := map.height_at(c.x + o.x, c.y + o.y)
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
+	return hi - lo < 0.5
 
 
 static func _spot(id: String, c: Dictionary, n: int) -> Dictionary:
@@ -205,7 +219,7 @@ static func _dirt_candidates(map: MapData, rng: RandomNumberGenerator) -> Array:
 		if not map.contains(c, 40.0) or map.on_dev_island(c, 0.3) or map.near_bridge(c, 10.0) or map.in_port(c, 15.0):
 			continue
 		var y := map.height_at(c.x, c.y)
-		if y < map.sea_level + 1.5 or map.normal_at(c.x, c.y).y < 0.95:
+		if y < map.sea_level + 1.5 or not _flat(map, c, 0.96):
 			continue
 		var rc := map.road_clearance(c)
 		if rc < 4.0 or rc > 35.0 or map.inside_building(c, 4.0) or not map.area_at(c).is_empty():

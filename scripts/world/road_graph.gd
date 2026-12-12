@@ -32,13 +32,33 @@ static func build(map: MapData) -> RoadGraph:
 		if p.size() < 2:
 			continue
 		g.starts.append(g.pts.size())
-		g.pts.append_array(p)
+		g.pts.append_array(follow_ground(map, p))
 		g.widths.append(float(road.width))
 		g.sidewalks.append(float(road.get("sidewalk_width", 0.0)) if road.get("sidewalk", false) else 0.0)
 		var k: int = Kind.RING if String(road.get("name", "")) == "Avenida Marginal" else int(kinds_map.get(String(road["class"]), Kind.UNKNOWN))
 		g.kinds.append(k)
 	g.starts.append(g.pts.size())
 	return g
+
+
+const RESAMPLE := 8.0       # m: long straight stretches get points this often...
+
+
+## ...lifted onto the ground where the straight line between two far vertices would run under
+## a hump (the road's mesh is draped on the terrain; a lane point under it puts whoever is placed
+## there inside the hill). Never lowered: bridges and causeways keep their heights.
+static func follow_ground(map: MapData, p: PackedVector3Array) -> PackedVector3Array:
+	var out := PackedVector3Array([p[0]])
+	for i in p.size() - 1:
+		var a := p[i]
+		var b := p[i + 1]
+		var n := int(Vector2(b.x - a.x, b.z - a.z).length() / RESAMPLE)
+		for k in range(1, n + 1):
+			var q := a.lerp(b, float(k) / (n + 1))
+			q.y = maxf(q.y, map.height_at(q.x, q.z) + RoadBuilder.ROAD_LIFT)
+			out.append(q)
+		out.append(b)
+	return out
 
 
 func _ready() -> void:

@@ -9,7 +9,7 @@ const THROTTLES := [0.4, 1.0]
 
 
 func _initialize() -> void:
-	TrafficManager.in_scripts = true
+	TrafficManager.in_scripts = false      # empty streets: traffic would drive into the runs
 	_run.call_deferred()
 
 
@@ -89,10 +89,26 @@ func _run() -> void:
 		return
 	print("PROBE sidewalk at %s, kerb %.1f m from the road's middle" % [c0, kerb])
 	player.teleport(c0 + road_fwd * 30.0 + Vector3.UP * 0.3, 0.0)
+	# parked cars by the stretch would be in the way (they move with every bake)
+	for n in get_nodes_in_group("vehicles"):
+		if (n as Node3D).global_position.distance_to(c0) < 50.0:
+			(n as Node).queue_free()
 	var only := OS.get_environment("ONLY")
 	for id in VehicleCatalog.IDS:
 		if only != "" and id != only:
 			continue
+		if OS.get_environment("PROFILE") != "" and id == VehicleCatalog.IDS[0]:
+			var prof := "PROFILE"
+			var y0 := 0.0
+			for k in 61:
+				var l := -9.0 + k * 0.25
+				var pp := c0 + side * (kerb + l)
+				var hh := space.intersect_ray(PhysicsRayQueryParameters3D.create(pp + Vector3.UP * 5.0, pp + Vector3.DOWN * 5.0, 1))
+				var yy: float = hh.position.y if not hh.is_empty() else NAN
+				if k == 0:
+					y0 = yy
+				prof += " %.2f:%.2f" % [l, yy - y0]
+			print(prof)
 		var line := "PROBE %-15s" % id
 		for ang: float in ANGLES:
 			for thr: float in THROTTLES:
@@ -114,15 +130,22 @@ func _run() -> void:
 				v.set_driver(main)
 				await _frames(40)
 				v.throttle = thr
+				var kmh := float(OS.get_environment("SPEED")) if OS.get_environment("SPEED") != "" else 0.0
+				if kmh > 0.0:
+					v.linear_velocity = head * kmh / 3.6
+				v.sparks_count = 0
 				var up := false
 				var spd_at := 0.0
 				var t_up := 0.0
 				var road_y := at.y
 				for f in 60 * 5:
 					await physics_frame
-					if OS.get_environment("TRACE") != "" and f % 10 == 0:
+					if OS.get_environment("TRACE") != "" and f % int(OS.get_environment("TRACE")) == 0 and (OS.get_environment("TANG") == "" or int(OS.get_environment("TANG")) == int(ang)):
 						var rel := v.global_position - c0
-						print("TRACE %2.0f° f%3d lat %.2f along %.2f y %.2f spd %.1f yaw %.0f wheels %d" % [ang, f, rel.dot(side) - kerb, rel.dot(road_fwd), v.global_position.y - at.y, v.speed() * 3.6, rad_to_deg((-v.global_basis.z).signed_angle_to(road_fwd, Vector3.UP)), v.grounded_wheels])
+						var comps := []
+						for w: Dictionary in v._wheels:
+							comps.append("%.2f" % float(w.comp))
+						print("TRACE %2.0f° f%3d lat %.2f along %.2f y %.2f spd %.1f yaw %.0f pitch %.1f wheels %d comp %s sparks %d" % [ang, f, rel.dot(side) - kerb, rel.dot(road_fwd), v.global_position.y - at.y, v.speed() * 3.6, rad_to_deg((-v.global_basis.z).signed_angle_to(road_fwd, Vector3.UP)), rad_to_deg(asin(clampf((-v.global_basis.z).y, -1, 1))), v.grounded_wheels, " ".join(comps), v.sparks_count])
 					# up: the whole car past the kerb line, and riding the 15 cm higher (judged from the
 					# car itself: a ray down from above would hit its own body)
 					var rel := v.global_position - c0
@@ -146,6 +169,14 @@ func _run() -> void:
 						t_up = f / 60.0
 						break
 				line += "  %2.0f°/%3.0f%%: %s" % [ang, thr * 100, ("up %.1fs" % t_up) if up else "STUCK %2.0fkm/h" % (v.speed() * 3.6)]
+				if not up:
+					var o := v.global_position + Vector3.UP * 0.9
+					var ah := space.intersect_ray(PhysicsRayQueryParameters3D.create(o, o - v.global_basis.z * 4.5, 0xFFFFFFFF, [v.get_rid()]))
+					if not ah.is_empty():
+						line += " (in front: %s/%s at %.1f m)" % [(ah.collider as Node).get_parent().name, (ah.collider as Node).name, o.distance_to(ah.position)]
+				if v.sparks_count > 0:
+					var owner_id := v.shape_find_owner(v.spark_shape) if v.spark_shape >= 0 else -1
+					line += " SPARKS x%d (%s at %s)" % [v.sparks_count, (v.shape_owner_get_owner(owner_id) as Node).name if owner_id >= 0 else "?", "%s vs %s" % [v.spark_at.snapped(Vector3.ONE * 0.01), v.spark_with]]
 				v.throttle = 0.0
 				v.set_driver(null)
 				v.queue_free()

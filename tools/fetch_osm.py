@@ -10,11 +10,11 @@ OSM data is (c) OpenStreetMap contributors, ODbL.
 import urllib.request
 from pathlib import Path
 
-BBOX = (-22.960, 16.743, -22.930, 16.770)   # min lon, min lat, max lon, max lat
+BBOX = (-22.975, 16.720, -22.900, 16.795)   # min lon, min lat, max lon, max lat (Espargos and the ground round it)
 OUT = Path(__file__).resolve().parent.parent / "data/osm/espargos.osm"
 
 url = "https://api.openstreetmap.org/api/0.6/map?bbox=" + ",".join(map(str, BBOX))
-req = urllib.request.Request(url, headers={"User-Agent": "salandreas-map-tools/1.0"})
+req = urllib.request.Request(url, headers={"User-Agent": "map-tools/1.0"})
 OUT.parent.mkdir(parents=True, exist_ok=True)
 with urllib.request.urlopen(req, timeout=120) as r:
     OUT.write_bytes(r.read())

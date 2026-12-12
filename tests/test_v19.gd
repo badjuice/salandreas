@@ -55,6 +55,10 @@ func _run() -> void:
 		player.gun._impact({"collider": ped, "position": ped.global_position + Vector3.UP * 1.1, "normal": Vector3.BACK}, Vector3.FORWARD, spec)
 		_check(kinds.size() == 1 and kinds[0] == "hit", "a body shot: hit marker (%s)" % [kinds])
 		ped.health = 100.0
+		for i in 240:
+			if not ped.is_down():
+				break
+			await physics_frame
 		player.gun._impact({"collider": ped, "position": ped.global_position + Vector3.UP * 1.65, "normal": Vector3.BACK}, Vector3.FORWARD, spec)
 		_check(kinds.size() == 2 and kinds[1] == "head", "a headshot that doesn't kill: head marker (%s)" % [kinds])
 		ped.health = 1.0
@@ -113,7 +117,7 @@ func _nearest_ped() -> Pedestrian:
 	var bd := INF
 	for n in get_nodes_in_group("pedestrians"):
 		var p := n as Pedestrian
-		if p and not p is Police and not p.is_dead():
+		if p and not p is Police and not p.is_dead() and not p.is_down():
 			var d := p.global_position.distance_to(player.global_position)
 			if d < bd:
 				bd = d

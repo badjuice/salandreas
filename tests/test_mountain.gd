@@ -24,8 +24,9 @@ func _run() -> void:
 	player.use_device_input = false
 	await _frames(30)
 	var peak := Vector2.ZERO
+	# Morro Curral (the map now holds other OSM hills too, like Morrinho do Carvão)
 	for pl in map.places:
-		if pl.type in ["peak", "volcano"]:
+		if pl.type in ["peak", "volcano"] and (peak == Vector2.ZERO or pl.name == "Morro Curral"):
 			peak = pl.pos
 	var top := map.height_at(peak.x, peak.y)
 	# straight up from 8 directions, starting on the flank 34 m below the top (heights count

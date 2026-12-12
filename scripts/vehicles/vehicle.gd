@@ -22,6 +22,15 @@ const RAY_MASK := 1 | 4 | 8
 const FREEZE_FAR := 150.0
 const UNFREEZE_NEAR := 130.0
 const RAY_LIFT := 0.6
+const TREAD_SAMPLES := [0.0, 0.35, 0.6, 0.8, 0.92, 1.3, 1.8]   # where along the tyre (x radius, ahead of the axle) the ground is felt
+const MAX_COMP_RATE := 2.0                           # m/s the damper is allowed to see
+const PROGRESSIVE_FROM := 1.25  # x travel: the spring stiffens past this compression...
+const PROGRESSIVE := 6.0        # ...by k * this * excess² / travel
+const KERB_MIN := 0.04          # m: a step up ahead of a tyre higher than this is climbed...
+const KERB_MAX := 0.45          # ...up to this (taller is a wall)
+const KERB_VMAX := 4.5          # m/s the most upward speed a kerb gives a corner
+const KERB_ASSIST := 0.5        # share of the missing upward speed given each physics frame
+const KERB_COST := 0.35         # forward speed given up per m/s of lift
 const PEOPLE_MASK := 2 | 32    # player, pedestrians: run over (they don't push the car)
 const HIT_SPEED := 4.0         # m/s: slower than this a person just gets nudged
 ## Handlebar grip ends in the vehicle's local space (VehicleModel: P(u, v, x) = (x, v, -u)).
@@ -131,10 +140,12 @@ func _ready() -> void:
 	for w in _wheels:
 		var cs := CollisionShape3D.new()
 		var sp := SphereShape3D.new()
-		sp.radius = float(spec.radius) * 0.75
+		# (a bike's are smaller and higher: leaned into a turn, big ones would drag on the road)
+		sp.radius = float(spec.radius) * (0.55 if is_bike() else 0.75)
 		cs.shape = sp
-		cs.position = (w.rest as Vector3) + Vector3.UP * float(spec.travel) * 0.9
+		cs.position = (w.rest as Vector3) + Vector3.UP * float(spec.travel) * (1.2 if is_bike() else 0.9)
 		cs.name = "BumpStop"
+		cs.set_meta("bump_stop", true)
 		add_child(cs)
 	_instance_materials()
 	_sound = VehicleSound.new()
@@ -372,24 +383,81 @@ func _physics_process(dt: float) -> void:
 		var rest: Vector3 = w.rest
 		var mount := global_transform * (rest + Vector3.UP * travel)
 		var ray_len := travel * 2.0 + r
-		# cast from higher up so a wheel pushed into the ground on a hard landing still finds it
-		var q := PhysicsRayQueryParameters3D.create(mount + up * RAY_LIFT, mount - up * ray_len, RAY_MASK, [get_rid()])
-		var hit := space.intersect_ray(q)
+		# the tyre is round: besides the ray under its centre, rays along the front of the tread
+		# (the way it is rolling) feel a kerb or a rock before the axle gets there, and the wheel
+		# rides up onto it instead of the car hitting the step. Each ray counts by how far the
+		# tyre's circle is above the ground at that point: the highest one carries the wheel.
+		var wf0 := fwd.rotated(up, _steer) if w.front else fwd
+		var roll := 1.0 if spd >= -0.3 else -1.0
+		var hit := {}
+		var best := -INF
+		var d_under := INF          # ground under the axle (raw ray distance from the mount)
+		var step_up := 0.0          # the highest ground ahead above that...
+		var step_at := 1.0          # ...and how far ahead (x radius)
+		for dx: float in TREAD_SAMPLES:
+			if dx > 1.0 and absf(spd) < 6.0:
+				continue            # the look-ahead rays only matter at speed
+			var o := wf0 * dx * r * roll
+			var q := PhysicsRayQueryParameters3D.create(mount + o + up * RAY_LIFT, mount + o - up * ray_len, RAY_MASK, [get_rid()])
+			var h := space.intersect_ray(q)
+			# ground facing away from the car's own up (on its side, on its roof, a wall) is not
+			# under the tyre
+			if h.is_empty() or (h.normal as Vector3).dot(up) < 0.35:
+				continue
+			var lift := r - sqrt(maxf(0.0, r * r - minf(dx, 1.0) * r * minf(dx, 1.0) * r))      # tyre circle above its bottom here
+			var d_raw := (mount + o + up * RAY_LIFT).distance_to(h.position) - RAY_LIFT
+			if dx == 0.0:
+				d_under = d_raw
+			elif d_under < INF and d_under - d_raw > step_up:
+				step_up = d_under - d_raw
+				step_at = dx
+			if dx > 1.0:
+				continue            # look-ahead only: warns of a kerb, carries no load
+			var d_eff := d_raw + lift
+			if ray_len - d_eff > best:
+				best = ray_len - d_eff
+				hit = h
+				hit["d_eff"] = d_eff
 		var prev: float = w.comp
-		if hit.is_empty():
+		if hit.is_empty() or best <= 0.0:
 			w.comp = 0.0
 			w.grounded = false
 			w.slip = 0.0
 			loads[i] = 0.0
 			_wheel_visual(w, dt, spd)
 			continue
-		var dist := (mount + up * RAY_LIFT).distance_to(hit.position) - RAY_LIFT
+		var dist: float = hit.d_eff
 		var comp := clampf(ray_len - dist, 0.0, travel * 2.0)
 		var sunk := maxf(0.0, -dist)      # contact above the mount: bottomed out hard
+		# a kerb face makes the compression jump in one step: the damper sees a capped rate
+		# (a real tyre squashes over it) so the hop is a firm push, not a kick into the air
+		prev = maxf(prev, comp - MAX_COMP_RATE * dt)
+		# kerb climbing: a step up ahead of the tyre (not a wall) pushes the wheel up the way a
+		# kerb edge does on a round tyre, so that corner is on top by the time the axle gets
+		# there, for a little forward speed
+		if step_up > KERB_MIN and step_up < KERB_MAX and roll * spd > 0.4 and up.y > 0.7:
+			var reach := maxf(float(step_at) * r * 0.85, 0.06) / absf(spd)
+			var v_need := minf((step_up - maxf(0.0, travel * 2.0 - comp) * 0.5) / reach, KERB_VMAX)
+			# pushed in halfway to the axle's middle: it pitches the car up the kerb more than
+			# it rolls it (a narrow quad hitting a kerb at a slant would tip over)
+			var loc := global_basis.inverse() * (mount - global_position)
+			loc.x *= 0.5
+			var arm := global_basis * loc
+			var v_now := (linear_velocity + angular_velocity.cross(mount - com)).dot(up)
+			if v_need > v_now:
+				var dv := (v_need - v_now) * KERB_ASSIST
+				apply_impulse(up * dv * m_w, arm)
+				apply_impulse(-fwd * roll * dv * m_w * KERB_COST, arm)
 		w.comp = comp
 		w.grounded = true
 		grounded_wheels += 1
 		var fz := maxf(0.0, k * comp + c * (comp - prev) / dt)
+		# progressive in the last part of the travel (bump rubber): an axle carrying twice its
+		# share (braking, a steep street, a kerb) still keeps travel in hand instead of
+		# bottoming out and dragging the bodywork
+		if comp > travel * PROGRESSIVE_FROM:
+			var e := comp - travel * PROGRESSIVE_FROM
+			fz += k * PROGRESSIVE * e * e / travel
 		if comp >= travel * 1.9:
 			fz += k * 4.0 * (comp - travel * 1.9)        # bump stop
 		fz += k * 8.0 * sunk
@@ -529,6 +597,10 @@ var _hit_box: BoxShape3D
 var _smoke: Array[CPUParticles3D] = []
 var _sparks: CPUParticles3D
 var _spark_t := 0.0
+var spark_shape := -1      # the own collision shape that last threw sparks (probes)
+var sparks_count := 0
+var spark_at := Vector3.ZERO  # ...and where on the car (local)
+var spark_with := ""          # ...and against what
 
 
 ## Anyone in the way of a moving vehicle gets hit (the car doesn't collide with people, so
@@ -653,7 +725,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		return
 	for i in state.get_contact_count():
 		var other := state.get_contact_collider_object(i)
-		if other == null or not (other is StaticBody3D or other is Vehicle):
+		if other == null or not (other is StaticBody3D or other is Vehicle) or (other as Node).has_meta("no_sparks"):
+			continue
+		# the bump stops are the tyres bottoming out: rubber, no sparks
+		var own := shape_owner_get_owner(shape_find_owner(state.get_contact_local_shape(i))) as Node
+		if own and own.has_meta("bump_stop"):
 			continue
 		var rel := state.get_contact_local_velocity_at_position(i) - state.get_contact_collider_velocity_at_position(i)
 		var n := state.get_contact_local_normal(i)
@@ -663,6 +739,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			_sparks.direction = (n * 0.6 - slide.normalized() * 0.8).normalized()
 			_sparks.emitting = true
 			_spark_t = 0.25
+			spark_shape = state.get_contact_local_shape(i)
+			spark_at = global_transform.affine_inverse() * state.get_contact_local_position(i)
+			spark_with = "%s/%s" % [(other as Node).get_parent().name, (other as Node).name]
+			sparks_count += 1
 			break
 
 

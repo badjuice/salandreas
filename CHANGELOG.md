@@ -10,8 +10,77 @@ there is one more, listed after Fixed:
 - **Polish ✨**: feel and finish without new features or bug fixes (smoother animation, juicier
   feedback, nicer looks, better-tuned handling).
 
+From 0.22.0 on, each release has a title about what it is for, with a little quip.
+
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
+
+## [0.22.0] - 2026-12-12 — Kerb Your Enthusiasm
+
+Cars take kerbs in their stride, the player can dig deep for a sprint (and run out of breath),
+and the hill east of town gets a telecom tower you can see from everywhere.
+
+### Added
+- Double-tap sprint (press, let go, press and hold within 0.3 s): 25 % faster running and
+  swimming, using breath three times as fast as a plain sprint.
+- One breath for everything: sprinting on land or in the water uses it (20 s of plain
+  sprinting on a full breath), holding it under water uses it, and it comes back at rest. Run
+  it out on land and you are out of breath: jogging only, the bar blinking, until a third is
+  back.
+- The O2 bar is also the lungs bar: light blue with bubbles in the water, pink with a pair of
+  lungs on land while you sprint or get your breath back, then it fades away. Hopping in and
+  out at the shore the value never jumps: the look changes a second after you are out, as a
+  cross-fade.
+- A 73 m telecom tower on the hill east of town, beside the station buildings up there: a
+  four-legged lattice in red and white bands, cross-braced, a ladder and cable tray up one leg,
+  railed platforms with sector panels and microwave dishes, red aviation lights halfway up and
+  on top, a whip mast; at its foot a fenced compound with the equipment shelter, a generator
+  and the cable bridge into the tower. No fade-out: it shows from all over town.
+- Two more map exports: the hill east of the centre and the ground between it and town (the
+  map is 4.4 × 4.1 km, 4468 buildings, 119 km of road).
+- 50 more Sal place names for the districts (every district has a name again; 43 were
+  "Bairro 65" and the like).
+- `tests/test_v22.gd`; `tests/probe_curb.gd` takes `SPEED`, `DIST`, `ONLY`, `PROFILE`,
+  `TRACE` and `TANG`, and reports what a stuck car is up against and where it sparked.
+
+### Changed
+- Wheels feel the ground along the front of the tyre (five rays across the tread, two more
+  ahead of it at speed), not only under the axle: a tyre meets a kerb with its round front and
+  rides up it. A step up ahead (4 to 45 cm; taller is a wall) gives that corner the lift it
+  needs to be on top when the axle gets there, for a little speed: every vehicle gets up a
+  kerb from a standstill and at 25, 40 and 60 km/h, straight on and at 45° and 25°.
+- Springs stiffen in the last part of their travel: a heavily loaded axle (a steep street,
+  braking, a kerb) keeps travel in hand instead of bottoming out and dragging the bodywork.
+- The car bodies' lower edges are chamfered like real bumpers and sills (approach and
+  departure angles), so a kerb or a crest meets a slope, not a corner.
+- The bump stops inside the wheels never throw sparks (they are the tyres bottoming out); a
+  bike's are smaller, so leaning into a turn doesn't drag them on the road.
+- A kerb lifts the near corner from halfway to the axle's middle, not from the wheel: the quad
+  no longer tips over taking a kerb at 25°.
+- A wheel only stands on ground that faces the way the car's up does: a car on its side or on
+  its roof no longer "stands" on a wall or gets a kerb lift.
+- The map grew east and is centred again: every place moved by (−471, −15) in game
+  coordinates (the pitch reported at (−591, −501) is at (−1069, −511) now).
+- Map exports that touch the rest of the map only at a corner are placed by their trees
+  (same source as the other exports), or on the satellite footprints by the best fit rather
+  than the raw vote.
+
+### Fixed
+- Cars threw sparks and stopped dead trying to get up onto a sidewalk.
+- Traffic lanes ran under the ground on long straight streets over a hump (only their end
+  points were on the ground): anyone placed on a lane there started inside the hill and fell
+  through the world. Lanes now get a point every 8 m, lifted onto the ground.
+- Quads and bikes could be parked on a 17° slope: their spots must be flat over the whole
+  footprint now, not just at the middle.
+- Trucks and cars no longer drag their bodywork on steep streets (see the springs above), and
+  hitting a tree or a palm does not throw sparks.
+- Tests that set up in front of the start street (the town moved under it): the car damage
+  tests run on the stadium pitch, thrown-weapon victims stand on the ground, the hit marker
+  test picks someone standing.
+- Pitches drawn across a road (the one by Rua 5 de Março, and a handful more): they slide up
+  to 12 m to get clear of the roads, sidewalks and houses, keeping their size, and only then
+  are cut back (one squeezed between two roads is gone). They are fitted again once the ring
+  road and the coast have moved the roads.
 
 ## [0.21.0] - 2026-12-10
 

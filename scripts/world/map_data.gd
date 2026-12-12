@@ -46,6 +46,14 @@ var bridges: Array = []
 
 var _road_hash := {}         # Vector2i -> Array[Vector3i(road, seg, 0)]
 var _bld_hash := {}          # Vector2i -> Array[int]
+var export_frames: Array[Rect2] = []   # each map export's square, in map x/z (as merged)
+var export_names := PackedStringArray()  # ...and its topoexport code (e.g. "75B70B"), same order
+
+
+## The square an export covers (x, z), or an empty Rect2 when the map has no such export.
+func export_frame(code: String) -> Rect2:
+	var i := export_names.find(code)
+	return export_frames[i] if i >= 0 and i < export_frames.size() else Rect2()
 
 
 func load_dir(dir: String) -> Error:
@@ -57,6 +65,10 @@ func load_dir(dir: String) -> Error:
 	step = float(meta.step)
 	origin = Vector2(meta.origin[0], meta.origin[1])
 	size = Vector2(meta.size[0], meta.size[1])
+	export_frames.clear()
+	for f in meta.get("export_frames", []):
+		export_frames.append(Rect2(f[0], f[1], f[2] - f[0], f[3] - f[1]))
+	export_names = PackedStringArray(meta.get("export_names", []))
 	heights = FileAccess.get_file_as_bytes(dir.path_join("heightmap.bin")).to_float32_array()
 	if heights.size() != cols * rows:
 		push_error("heightmap size mismatch: %d vs %d" % [heights.size(), cols * rows])

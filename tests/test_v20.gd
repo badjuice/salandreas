@@ -62,7 +62,14 @@ func _run() -> void:
 		ped.health = 100.0
 
 	# --- vehicle damage stages ------------------------------------------------------------------
-	player.teleport(player.global_position + Vector3(0, 0.3, 0), 0.0)
+	# at one end of the stadium pitch, facing down it (whatever is in front of the start street,
+	# a house maybe, would catch the cars spawned ahead; the player steps back 30 m later)
+	var smap := MapData.new()
+	smap.load_dir("res://data/espargos")
+	var SL := StadiumBuilder.layout(smap)
+	var su: Vector2 = SL.U
+	var sc: Vector2 = SL.c - su * (float(SL.hl) - 6.0)
+	player.teleport(Vector3(sc.x, smap.height_at(sc.x, sc.y) + 0.3, sc.y), atan2(-su.x, -su.y))
 	await _frames(10)
 	var a := main.call("spawn_vehicle_near_player", "nakato_hilo") as Vehicle
 	await _frames(60)
