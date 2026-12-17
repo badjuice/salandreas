@@ -1,0 +1,13 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/polyhaven/apron_slab_diff.jpg" id="1_vvw0j"]
+[ext_resource type="Texture2D" path="res://assets/textures/polyhaven/apron_slab_nor.jpg" id="2_itsug"]
+
+[resource]
+albedo_texture = ExtResource("1_vvw0j")
+roughness = 0.9
+normal_enabled = true
+normal_scale = 0.8
+normal_texture = ExtResource("2_itsug")
+uv1_scale = Vector3(0.05, 0.05, 1)
+texture_filter = 5

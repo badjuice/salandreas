@@ -1,0 +1,14 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/polyhaven/asphalt_02_diff.jpg" id="1_ff7s8"]
+[ext_resource type="Texture2D" path="res://assets/textures/polyhaven/asphalt_02_nor.jpg" id="2_mmd3f"]
+
+[resource]
+albedo_color = Color(0.9, 0.9, 0.92, 1)
+albedo_texture = ExtResource("1_ff7s8")
+roughness = 0.9
+normal_enabled = true
+normal_scale = 0.8
+normal_texture = ExtResource("2_mmd3f")
+uv1_scale = Vector3(0.22, 0.22, 1)
+texture_filter = 5

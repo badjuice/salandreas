@@ -7,7 +7,8 @@ extends Node3D
 ## Cars the player has taken (or emptied) stop being traffic: they stay as normal vehicles
 ## and are only cleared when far away.
 
-const CAR_MODELS := ["nakato_dynamo", "nakato_aluguer", "nakato_hilo", "nakato_hilo", "duna_cruiser", "nakato_aluguer"]
+const CAR_MODELS := ["nakato_dynamo", "nakato_aluguer", "nakato_hilo", "nakato_hilo", "duna_cruiser", "nakato_aluguer",
+	"nakato_dynamo", "nakato_aluguer", "nakato_hilo", "nakato_hilo", "duna_cruiser", "nakato_aluguer", "ferrarghini"]
 const CAR_SPAWN_MIN := 70.0
 const CAR_SPAWN_MAX := 150.0
 const CAR_DESPAWN := 190.0
@@ -134,7 +135,9 @@ func _spawn_car(at: Vector3) -> void:
 	var r: int = c[0]
 	var s: float = clampf(c[1], 4.0, maxf(4.0, graph.length(r) - 4.0))
 	var dir := 1 if _rng.randf() < 0.5 else -1
-	var lane := clampf(graph.widths[r] * 0.25, 1.3, 2.4)
+	if not graph.allowed(r, dir):
+		dir = -dir
+	var lane := graph.lane_offset(r)
 	var p := graph.lane_point(r, s, dir, lane)
 	var t := graph.tangent(r, s, dir)
 	# room for a car (nothing parked or driving there)

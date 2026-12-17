@@ -196,6 +196,7 @@ out in the desert. A car you jump out of runs down quickly (stalled in gear). Th
 | Duna Cruiser | Land Cruiser 70 wagon | best car | 40° |
 | Brutus Monstro | monster quad | very good | 35° |
 | Ventania 450 EXC | KTM 450 EXC enduro | best | 35° |
+| Ferrarghini | Ferrari / Lamborghini supercar, scissor doors (two in town) | hopeless | not measured |
 
 - `scripts/vehicles/vehicle_catalog.gd`: names, sizes, handling numbers, colours.
 - `scripts/vehicles/vehicle_model.gd` builds the models; `godot --headless --script

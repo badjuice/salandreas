@@ -18,6 +18,7 @@ extends RigidBody3D
 signal engine_died
 
 const DOOR_ANGLE := deg_to_rad(70.0)
+const SCISSOR_ANGLE := deg_to_rad(75.0)
 const RAY_MASK := 1 | 4 | 8
 const FREEZE_FAR := 150.0
 const UNFREEZE_NEAR := 130.0
@@ -111,7 +112,7 @@ func _ready() -> void:
 	var kind := String(spec.kind)
 	for w: Node3D in $Visual/Wheels.get_children():
 		var front: bool = w.get_meta("front", false)
-		var four := kind in ["pickup", "wagon", "quad"]
+		var four: bool = kind in ["pickup", "wagon", "quad"] or bool(spec.get("awd", false))
 		_wheels.append({
 			"node": w, "steer": w.get_node("Steer"), "spin": w.get_node("Steer/Spin"),
 			"rest": w.position, "front": front, "driven": four or not front,
@@ -245,6 +246,11 @@ func power() -> float:
 	return 0.7 if damage.fraction() < VehicleDamage.SMOKE_BLACK else 1.0
 
 
+## How quickly it answers the wheel: the spec's handling, or off_handling off the road.
+func handling() -> float:
+	return float(spec.get("off_handling" if offroad else "handling", 1.0))
+
+
 func title() -> String:
 	return VehicleCatalog.title(model_id)
 
@@ -310,14 +316,20 @@ func set_door(t: float, side := 0) -> void:
 	if side == 1:
 		door_r = clampf(t, 0.0, 1.0)
 		if _door_r:
-			_door_r.rotation.y = DOOR_ANGLE * door_r
+			if spec.get("scissor", false):
+				_door_r.rotation = Vector3(-SCISSOR_ANGLE * door_r, 0.12 * door_r, 0.0)
+			else:
+				_door_r.rotation.y = DOOR_ANGLE * door_r
 		if _slide:
 			# out a little, then back along the rail
 			_slide.position = _slide_rest + Vector3(0.1 * minf(door_r * 4.0, 1.0), 0, 1.0 * door_r)
 		return
 	door = clampf(t, 0.0, 1.0)
 	if _door:
-		_door.rotation.y = -DOOR_ANGLE * door
+		if spec.get("scissor", false):
+			_door.rotation = Vector3(-SCISSOR_ANGLE * door, -0.12 * door, 0.0)    # up, a touch out
+		else:
+			_door.rotation.y = -DOOR_ANGLE * door
 
 
 func set_driver(d: Node3D) -> void:
@@ -354,10 +366,13 @@ func _physics_process(dt: float) -> void:
 	var top: float = spec.top
 	var running := engine_running()
 	var thr := throttle if running else 0.0
-	var steer_max := deg_to_rad(float(spec.steer)) * (1.0 - 0.6 * clampf(absf(spd) / top, 0.0, 1.0))
+	# the wheel turns less at speed (over an ordinary car's top speed, a supercar's even less)
+	var steer_max := deg_to_rad(float(spec.steer)) * (1.0 - 0.6 * clampf(absf(spd) / minf(top, 45.0), 0.0, 1.0)) \
+		* minf(1.0, 45.0 / maxf(absf(spd), 1.0))
 	var want_steer := -steer_input * steer_max
 	var back := absf(want_steer) < absf(_steer) or want_steer * _steer < 0.0
-	_steer = move_toward(_steer, want_steer, dt * (STEER_BACK if back else STEER_IN))
+	var hd := handling()
+	_steer = move_toward(_steer, want_steer, dt * (STEER_BACK if back else STEER_IN) * hd)
 	braking = (thr > 0.1 and spd < -0.8) or (thr < -0.1 and spd > 0.8)
 	reversing = thr < -0.1 and spd <= 0.8
 	var hb := handbrake
@@ -480,7 +495,9 @@ func _physics_process(dt: float) -> void:
 			mu *= 0.5
 		var rear_hb: bool = hb and not w.front
 		var parked := driver == null and hb
-		var lat := -vs * m_w / dt * (0.6 if (parked or not rear_hb) else 0.12)
+		# how hard the tyre fights a sideways slide: handling on the road and off it
+		var bite := 0.6 * clampf(float(spec.get("off_handling" if is_off else "handling", 1.0)), 0.5, 1.5)
+		var lat := -vs * m_w / dt * (bite if (parked or not rear_hb) else 0.12)
 		# standing still, tyres hold against the slope (static friction): without this a car
 		# parked across a hill creeps sideways, and a parked one rolls along it
 		var g := Vector3.DOWN * 9.8 * gravity_scale * m_w
@@ -565,7 +582,7 @@ func _physics_process(dt: float) -> void:
 		apply_force(-up * ar, global_transform * (_wheels[j].rest as Vector3) - global_position)
 	offroad = off * 2 > grounded_wheels and grounded_wheels > 0
 	# downforce, air control, stabilisers
-	apply_central_force(-linear_velocity * linear_velocity.length() * mass * 0.00035)    # air drag
+	apply_central_force(-linear_velocity * linear_velocity.length() * mass * 0.00035 * float(spec.get("drag", 1.0)))    # air drag
 	if grounded_wheels > 0:
 		apply_central_force(-up * spd * spd * mass * 0.0005)
 	elif driver != null:

@@ -5,6 +5,7 @@ extends RefCounted
 ## when diving. (_wade_wall, the old invisible wall in the water, is kept for reference.)
 
 const GRID_STEP := 5.0          # water vertex spacing near the island (m)
+const LAND_CLEAR := 4.0         # water mesh stops where the ground is this far above the sea
 const GRID_MARGIN := 60.0       # fine grid reaches this far beyond the heightmap
 const HORIZON := 6000.0         # flat skirt half-size
 const WADE_DEPTH_GAP := 5.0     # wall this far past the shoreline (water ~1 m deep there)
@@ -27,9 +28,11 @@ static func build(map: MapData, mat: Material, pier_gaps: Array = []) -> Node3D:
 	return root
 
 
-## Heights as an RF texture for the water shader (depth = sea level - terrain).
+## Heights as a half-float texture for the water shader (depth = sea level - terrain; a few
+## cm of precision is plenty for the water's colour and foam, and it halves the file).
 static func height_texture(map: MapData) -> ImageTexture:
 	var img := Image.create_from_data(map.cols, map.rows, false, Image.FORMAT_RF, map.heights.to_byte_array())
+	img.convert(Image.FORMAT_RH)
 	return ImageTexture.create_from_image(img)
 
 
@@ -44,10 +47,32 @@ static func _water_mesh(map: MapData, mat: Material) -> ArrayMesh:
 	for r in nz + 1:
 		for c in nx + 1:
 			verts.append(Vector3(lo.x + c * GRID_STEP, 0.0, lo.y + r * GRID_STEP))
+	# no water under dry land (it can't be seen there): a quad stays when any corner's ground is
+	# within LAND_CLEAR of the sea surface
+	var dry := func(v: Vector3) -> bool:
+		return map.contains(Vector2(v.x, v.z)) and map.height_at(v.x, v.z) > map.sea_level + LAND_CLEAR
+	var is_dry := PackedByteArray()
+	is_dry.resize(verts.size())
+	for i in verts.size():
+		is_dry[i] = 1 if dry.call(verts[i]) else 0
 	for r in nz:
 		for c in nx:
 			var i := r * (nx + 1) + c
+			if is_dry[i] and is_dry[i + 1] and is_dry[i + nx + 1] and is_dry[i + nx + 2]:
+				continue
 			idx.append_array([i, i + 1, i + nx + 2, i, i + nx + 2, i + nx + 1])
+	# drop the vertices no quad uses any more
+	var remap := PackedInt32Array()
+	remap.resize(verts.size())
+	remap.fill(-1)
+	var kept := PackedVector3Array()
+	for j in idx.size():
+		var v := idx[j]
+		if remap[v] < 0:
+			remap[v] = kept.size()
+			kept.append(verts[v])
+		idx[j] = remap[v]
+	verts = kept
 	# skirt: 8 flat quads from the fine grid's border out to the horizon (the shader stops
 	# displacing before the grid border, so there are no cracks)
 	var H := HORIZON

@@ -24,6 +24,9 @@ apply to them.
   (glTF copy from github.com/J-Ponzo/gltf-universal-animation-library). See `assets/characters/ual/LICENSE.txt`.
 - Skybox: "Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal and Jarod Guest, Poly Haven,
   CC0 1.0. https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+- Ground photo textures (`assets/textures/polyhaven/`): "Dry Ground Rocks", "Asphalt 02",
+  "Asphalt 04" and "Concrete Floor 02" (the apron slabs are cut from it), Poly Haven, CC0 1.0.
+  https://polyhaven.com/textures
 - Weapon icons (`assets/ui/icons/*.png`): cut out of icon sheets the project owner made with
   Google Gemini (`tools/icons.py`; see WEAPONS-TODO.md for which sheet tile is which). The
   nightstick, molotov, bottle and stone icons (`*.svg`) are drawn for the project in the same style.

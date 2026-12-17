@@ -3,17 +3,39 @@ extends RefCounted
 ## Terrain: visual mesh chunks (CHUNK x CHUNK metres) + one HeightMapShape3D for collision.
 
 const CHUNK := 64
+## A chunk uses the coarsest grid (2, 4, 8 or 16 m) that stays this close to the 2 m heights,
+## so flat sand costs a few triangles and only real relief gets the full grid.
+const MAX_ERROR := 0.04       # under roads (they lie 6 cm above the ground)
+const MAX_ERROR_OPEN := 0.08  # open ground: props and feet don't show a few centimetres
+const MAX_ERROR_SEABED := 0.5 # chunks wholly underwater
+const SKIRT := 0.6        # chunks of different grids meet with a hidden apron, no cracks
 
 
 static func build(map: MapData, material: Material) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Terrain"
 	var span := int(CHUNK / map.step)
+	# chunks a road crosses keep the tight fit
+	var busy := {}
+	for road in map.roads:
+		var pts: PackedVector3Array = road.points
+		var pad: float = road.width * 0.5 + road.sidewalk_width + 1.0
+		for i in pts.size() - 1:
+			var a := Vector2(pts[i].x, pts[i].z)
+			var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+			var n := maxi(1, ceili(a.distance_to(b) / 4.0))
+			for j in n + 1:
+				var q := a.lerp(b, float(j) / n)
+				for o: Vector2 in [Vector2(-pad, -pad), Vector2(pad, -pad), Vector2(-pad, pad), Vector2(pad, pad)]:
+					var cc := floori(((q + o).x - map.origin.x) / map.step) / span
+					var rr := floori(((q + o).y - map.origin.y) / map.step) / span
+					busy[Vector2i(cc, rr)] = true
 	for r0 in range(0, map.rows - 1, span):
 		for c0 in range(0, map.cols - 1, span):
 			var mi := MeshInstance3D.new()
 			mi.name = "Chunk_%d_%d" % [c0 / span, r0 / span]
-			mi.mesh = _chunk_mesh(map, c0, r0, mini(c0 + span, map.cols - 1), mini(r0 + span, map.rows - 1))
+			mi.mesh = _chunk_mesh(map, c0, r0, mini(c0 + span, map.cols - 1), mini(r0 + span, map.rows - 1),
+				busy.has(Vector2i(c0 / span, r0 / span)))
 			mi.material_override = material
 			# gentle 30 m-DTM hills barely self-shadow; skipping the terrain in the shadow
 			# pass is the single biggest GPU saving
@@ -23,7 +45,7 @@ static func build(map: MapData, material: Material) -> Node3D:
 	return root
 
 
-static func _chunk_mesh(map: MapData, c0: int, r0: int, c1: int, r1: int) -> ArrayMesh:
+static func _chunk_mesh(map: MapData, c0: int, r0: int, c1: int, r1: int, roads := true) -> ArrayMesh:
 	# flat chunks (open sea bed, island plateaus) need only two triangles
 	var lo := INF
 	var hi := -INF
@@ -33,28 +55,50 @@ static func _chunk_mesh(map: MapData, c0: int, r0: int, c1: int, r1: int) -> Arr
 			hi = maxf(hi, map.h(c, r))
 	if hi - lo < 0.001:
 		return _flat_mesh(map, c0, r0, c1, r1, lo)
+	var tol := MAX_ERROR if roads else MAX_ERROR_OPEN
+	if hi < map.sea_level - 1.5:
+		tol = MAX_ERROR_SEABED
+	var k := 1
+	for kk in [16, 8, 4, 2]:
+		if (c1 - c0) % kk == 0 and (r1 - r0) % kk == 0 and _error(map, c0, r0, c1, r1, kk, tol) < tol:
+			k = kk
+			break
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
-	var w := c1 - c0 + 1
-	for r in range(r0, r1 + 1):
-		for c in range(c0, c1 + 1):
-			var x := map.origin.x + c * map.step
-			var z := map.origin.y + r * map.step
-			verts.append(Vector3(x, map.h(c, r), z))
-			var dx := map.h(c + 1, r) - map.h(c - 1, r)
-			var dz := map.h(c, r + 1) - map.h(c, r - 1)
-			normals.append(Vector3(-dx, 2.0 * map.step, -dz).normalized())
-			uvs.append(Vector2(x, z))
-	for r in range(r1 - r0):
-		for c in range(c1 - c0):
+	var w := (c1 - c0) / k + 1
+	var hgt := (r1 - r0) / k + 1
+	for r in range(r0, r1 + 1, k):
+		for c in range(c0, c1 + 1, k):
+			_vert(map, c, r, 0.0, verts, normals, uvs)
+	for r in hgt - 1:
+		for c in w - 1:
 			var i00 := r * w + c
 			var i10 := i00 + 1
 			var i01 := i00 + w
 			var i11 := i01 + 1
 			# same diagonal as MapData.height_at; clockwise seen from above = front face
 			idx.append_array([i00, i10, i11, i00, i11, i01])
+	# the skirt: each edge again, a little lower, joined to the edge
+	var edges := [
+		range(0, w),                                  # top row, left to right
+		range(w - 1, w * hgt, w),                     # right column, down
+		range(w * hgt - 1, w * (hgt - 1) - 1, -1),    # bottom row, right to left
+		range(w * (hgt - 1), -1, -w),                 # left column, up
+	]
+	for e: Array in edges:
+		var base := verts.size()
+		for i: int in e:
+			verts.append(verts[i] - Vector3(0, SKIRT, 0))
+			normals.append(normals[i])
+			uvs.append(uvs[i])
+		for j in e.size() - 1:
+			var a: int = e[j]
+			var b: int = e[j + 1]
+			# both windings: seen from either side the gap is filled (a few triangles)
+			idx.append_array([a, base + j + 1, b, a, base + j, base + j + 1])
+			idx.append_array([a, b, base + j + 1, a, base + j + 1, base + j])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -64,6 +108,42 @@ static func _chunk_mesh(map: MapData, c0: int, r0: int, c1: int, r1: int) -> Arr
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return mesh
+
+
+static func _vert(map: MapData, c: int, r: int, drop: float, verts: PackedVector3Array,
+		normals: PackedVector3Array, uvs: PackedVector2Array) -> void:
+	var x := map.origin.x + c * map.step
+	var z := map.origin.y + r * map.step
+	verts.append(Vector3(x, map.h(c, r) - drop, z))
+	var dx := map.h(c + 1, r) - map.h(c - 1, r)
+	var dz := map.h(c, r + 1) - map.h(c, r - 1)
+	normals.append(Vector3(-dx, 2.0 * map.step, -dz).normalized())
+	uvs.append(Vector2(x, z))
+
+
+## Largest height difference between the 2 m grid and a grid k times coarser (with the same
+## triangle diagonals) over the chunk.
+static func _error(map: MapData, c0: int, r0: int, c1: int, r1: int, k: int, tol: float) -> float:
+	var worst := 0.0
+	for R in range(r0, r1, k):
+		for C in range(c0, c1, k):
+			var h00 := map.h(C, R)
+			var h10 := map.h(C + k, R)
+			var h01 := map.h(C, R + k)
+			var h11 := map.h(C + k, R + k)
+			for dr in k + 1:
+				var v := float(dr) / k
+				for dc in k + 1:
+					var u := float(dc) / k
+					var h: float
+					if u >= v:
+						h = h00 + u * (h10 - h00) + v * (h11 - h10)
+					else:
+						h = h00 + v * (h01 - h00) + u * (h11 - h01)
+					worst = maxf(worst, absf(h - map.h(C + dc, R + dr)))
+					if worst >= tol:
+						return worst
+	return worst
 
 
 static func _flat_mesh(map: MapData, c0: int, r0: int, c1: int, r1: int, y: float) -> ArrayMesh:

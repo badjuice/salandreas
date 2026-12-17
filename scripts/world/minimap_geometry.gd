@@ -33,6 +33,10 @@ const COLORS := {
 	"zoo": Color(0.53, 0.53, 0.47),
 	"museum": Color(0.53, 0.53, 0.47),
 	"range": Color(0.53, 0.53, 0.47),
+	"apron": Color(0.66, 0.66, 0.62),
+	"taxiway": Color(0.60, 0.60, 0.57),
+	"runway": Color(0.40, 0.40, 0.40),
+	"runway_mark": Color(0.92, 0.92, 0.90),
 }
 
 
@@ -83,6 +87,28 @@ static func build(map: MapData) -> Node3D:
 		var k: String = a.kind
 		if COLORS.has(k):
 			_flat_poly(mb, mats[k], a.polygon, 0.12 if k in ["plaza", "stadium"] else 0.15)
+	# the airport: apron, taxiways, the dark runway with its dashed centre line and end bars
+	var ap := map.airport
+	if not ap.is_empty():
+		for a in ap.aprons:
+			_flat_poly(mb, mats.apron, a, 0.16)
+		for t in ap.taxiways:
+			_flat_line(mb, mats.taxiway, t.line, t.width, 0.17)
+		for r in ap.runways:
+			var line: PackedVector2Array = r.line
+			_flat_line(mb, mats.runway, line, r.width, 0.18)
+			for i in line.size() - 1:
+				var a := line[i]
+				var b := line[i + 1]
+				var d := (b - a).normalized()
+				var s := 80.0
+				while s + 40.0 < a.distance_to(b) - 80.0:
+					_flat_line(mb, mats.runway_mark, PackedVector2Array([a + d * s, a + d * (s + 40.0)]), 3.0, 0.19)
+					s += 80.0
+			for end in 2:
+				var p0: Vector2 = line[0] if end == 0 else line[-1]
+				var into: Vector2 = ((line[1] - line[0]) if end == 0 else (line[-2] - line[-1])).normalized()
+				_flat_line(mb, mats.runway_mark, PackedVector2Array([p0 + into * 8.0, p0 + into * 38.0]), r.width * 0.85, 0.19)
 	for road in map.roads:
 		var line := PackedVector2Array()
 		for p in road.points:

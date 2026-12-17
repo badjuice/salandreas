@@ -13,16 +13,34 @@ const WILD_DENSITY_RADIUS := 40.0  # look for houses within this radius...
 const WILD_MAX_BUILDINGS := 2      # ...and only grow wild stuff if at most this many
 const SEED := 20261203
 
-# per wild type: [probability per grid point, visibility range]
+# per wild type: [probability per grid point on scrub ground, visibility range]
 const WILD_TYPES := {
-	"shrub": [0.075, 300.0],
-	"calotropis": [0.025, 260.0],
-	"succulent": [0.035, 160.0],
-	"euphorbia": [0.012, 260.0],
-	"deadbush": [0.03, 200.0],
-	"grass": [0.22, 160.0],
-	"rock": [0.05, 200.0],
+	"shrub": [0.06, 300.0],
+	"calotropis": [0.015, 260.0],
+	"succulent": [0.02, 160.0],
+	"euphorbia": [0.004, 260.0],
+	"deadbush": [0.02, 200.0],
+	"grass": [0.15, 160.0],
+	"rock": [0.03, 200.0],
 }
+## Probability per grid point (WILD_STEP² = 9 m²) by ground cover, after OpenStreetMap's land
+## cover (landcover_a/b.png) and what Sal looks like: most of the island is bare stony plain
+## (achada) with a low bush every 20-30 m, stones everywhere, dry grass only in tufts; scrub
+## and groves (mapped) are greener; sand carries Zygophyllum clumps and grass; salt pans and
+## wetland nothing. Calotropis is a weed of disturbed ground: more along the roads.
+const WILD_COVER := {
+	"scrub": {},          # WILD_TYPES as they are
+	"open": {"shrub": 0.010, "calotropis": 0.002, "succulent": 0.008, "euphorbia": 0.0006, "deadbush": 0.008,
+		"grass": 0.05, "rock": 0.05},
+	"verge": {"shrub": 0.014, "calotropis": 0.010, "succulent": 0.008, "euphorbia": 0.0006, "deadbush": 0.010,
+		"grass": 0.08, "rock": 0.04},
+	"sand": {"shrub": 0.002, "succulent": 0.012, "grass": 0.03, "rock": 0.008},
+	"bare_rock": {"shrub": 0.002, "succulent": 0.004, "deadbush": 0.004, "rock": 0.12},
+	"shingle": {"succulent": 0.005, "grass": 0.01, "rock": 0.07},
+	"quarry": {"rock": 0.04},
+	"bare": {},           # salt pans, wetland, pools
+}
+const VERGE := 12.0      # m from a road: "verge" instead of "open"
 const BEACH_TYPES := ["rock", "succulent"]
 const TREE_SPECIES := ["acacia", "acacia", "prosopis", "tamarisk"]
 
@@ -34,10 +52,13 @@ const ROAD_KEEP_OUT := 0.8
 static func build(map: MapData, mats: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Vegetation"
+	_pits.clear()
 	root.add_child(_trees(map, mats))
 	root.add_child(_wild(map, mats))
 	if not map.palms.is_empty():
 		root.add_child(_palms(map, mats))
+	if not _pits.is_empty() and mats.has("pit_dirt"):
+		root.add_child(_tree_pits(mats))
 	return root
 
 
@@ -191,7 +212,8 @@ static func _street_palms(map: MapData, rng: RandomNumberGenerator) -> Array:
 				or float(road.get("building_density", 0.0)) < STREET_PALM_DENSITY:
 			continue
 		var pts: PackedVector3Array = road.points
-		var off: float = road.width * 0.5 + float(road.sidewalk_width) - 0.45
+		var off: float = road.width * 0.5 + PIT_FROM_KERB
+		var square := absi(hash(int(road.id) * 7919)) % 2 == 0      # one pit shape per street
 		var carry := rng.randf() * STREET_PALM_STEP
 		for i in pts.size() - 1:
 			var a := Vector2(pts[i].x, pts[i].z)
@@ -214,10 +236,67 @@ static func _street_palms(map: MapData, rng: RandomNumberGenerator) -> Array:
 					if _building_near(map, q, 1.6):
 						continue
 					var h := absi(hash(Vector2i(roundi(q.x * 10), roundi(q.y * 10))))
-					var y := map.height_at(q.x, q.y) + RoadBuilder.ROAD_LIFT + RoadBuilder.CURB_HEIGHT - 0.05
-					out.append([Vector3(q.x, y, q.y), 3 + h % 2 if h % 5 != 0 else h % 3, true])
+					var y := map.height_at(q.x, q.y) + RoadBuilder.ROAD_LIFT + RoadBuilder.CURB_HEIGHT
+					var yaw := atan2(-t.x, -t.y)
+					# now and then a pit without its tree: flowers instead
+					var empty := h % 5 == 1
+					_pits.append([Vector3(q.x, y, q.y), square, not empty, yaw, PIT_R])
+					if not empty:
+						out.append([Vector3(q.x, y - 0.05, q.y), 3 + h % 2 if h % 5 != 0 else h % 3, true])
 				d += STREET_PALM_STEP
 			carry = d - seg
+	return out
+
+
+## Tree pits ("caldeiras") on the sidewalks and central strips: [top centre, square, with a
+## tree, yaw, half size]. Filled by _trees and _street_palms, built by _tree_pits.
+static var _pits := []
+const PIT_R := 0.5                # half the pit's width (m)
+const PIT_FROM_KERB := 0.72       # pit centre from the kerb face (sidewalks are 1.6 m)
+
+
+## A town tree at p standing in the paving: on a sidewalk, or on a narrow strip between two
+## carriageways (a central reservation). Records its pit; false if it is not a street tree.
+static func _street_tree_pit(map: MapData, p: Vector2, h: int) -> bool:
+	var near := map.nearest_road(p)
+	if near < 0:
+		return false
+	var road: Dictionary = map.roads[near]
+	var inner := map.road_clearance(p, false)         # to the carriageway edge
+	var t := _road_dir(map, near, p)
+	var yaw := atan2(-t.x, -t.y)
+	var square := absi(hash(near * 7919)) % 2 == 0
+	var sw := float(road.get("sidewalk_width", 0.0))
+	if sw > 0.0 and inner < sw:
+		# on the sidewalk: the pit fits between the kerb and the back of the sidewalk
+		var r := minf(PIT_R, minf(inner - 0.08, sw - inner + 0.15))
+		if r < 0.3 or _building_near(map, p, r):
+			return false
+		var y := map.height_at(p.x, p.y) + RoadBuilder.ROAD_LIFT + RoadBuilder.CURB_HEIGHT
+		_pits.append([Vector3(p.x, y, p.y), square, true, yaw, r])
+		return true
+	# central strip: a carriageway close on either side
+	if inner < 3.5 and map.road_clearance(p, false, near) < 3.5 and map.buildings_near(p, 8.0).is_empty():
+		var r := minf(PIT_R + 0.1, inner - 0.1)
+		if r < 0.3:
+			return false
+		_pits.append([Vector3(p.x, map.height_at(p.x, p.y) + 0.04, p.y), h % 3 != 0, true, yaw, r])
+		return true
+	return false
+
+
+## Direction of road `ri` (x, z) at the point nearest p.
+static func _road_dir(map: MapData, ri: int, p: Vector2) -> Vector2:
+	var pts: PackedVector3Array = map.roads[ri].points
+	var best := INF
+	var out := Vector2.RIGHT
+	for i in pts.size() - 1:
+		var a := Vector2(pts[i].x, pts[i].z)
+		var b := Vector2(pts[i + 1].x, pts[i + 1].z)
+		var q := Geometry2D.get_closest_point_to_segment(p, a, b)
+		if q.distance_to(p) < best and a.distance_to(b) > 0.01:
+			best = q.distance_to(p)
+			out = (b - a).normalized()
 	return out
 
 
@@ -383,6 +462,8 @@ static func _trees(map: MapData, mats: Dictionary) -> Node3D:
 		var palm := _town_palm(map, Vector2(p0.x, p0.z), h)
 		if palm >= 0:
 			species = "palm%d" % palm
+		if map.road_clearance(Vector2(p0.x, p0.z), false) < 3.5 and not map.buildings_near(Vector2(p0.x, p0.z), 40.0).is_empty():
+			_street_tree_pit(map, Vector2(p0.x, p0.z), h)
 		var tint := absi(hash(roundi(p0.x * 7 + p0.z * 13))) % 3
 		var key := "%s|%d|%.1f|%d" % [species, int(t.trunk), t.crown, tint]
 		if palm >= 0:
@@ -441,6 +522,8 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 	var pad_spots := GymBuilder.town_pad_spots(map)
 	var meshes := wild_meshes(mats)
 	var green := Image.load_from_file(ProjectSettings.globalize_path(map.green_mask_path))
+	var cover_a: Image = Image.load_from_file(ProjectSettings.globalize_path(map.landcover_a_path)) if map.landcover_a_path != "" else null
+	var cover_b: Image = Image.load_from_file(ProjectSettings.globalize_path(map.landcover_b_path)) if map.landcover_b_path != "" else null
 	var coast: Image = null
 	if map.coast_mask_path != "":
 		coast = Image.load_from_file(ProjectSettings.globalize_path(map.coast_mask_path))
@@ -462,12 +545,18 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 				var px := clampi(roundi((p.x - map.origin.x) / map.step), 0, map.cols - 1)
 				var pz := clampi(roundi((p.y - map.origin.y) / map.step), 0, map.rows - 1)
 				g = green.get_pixel(px, pz).r
-			var type := _pick(roll, g)
+			var cover := "scrub"
+			if g < 0.5 and cover_a:
+				cover = _cover_at(map, cover_a, cover_b, p)
+			var type := _pick(roll, g, "verge" if cover == "open" else cover)
+			# the verge table is the denser one: away from the roads, pick again on open ground
+			if type != "" and cover == "open" and map.road_clearance(p, true) >= VERGE:
+				type = _pick(roll, g, "open")
 			if type == "":
 				continue
 			if map.height_at(p.x, p.y) < map.sea_level + 0.3:   # nothing in the sea
 				continue
-			if map.in_port(p, 2.0) or map.on_dev_island(p) or map.near_bridge(p, 1.5):
+			if map.in_port(p, 2.0) or map.on_dev_island(p) or map.near_bridge(p, 1.5) or map.on_airport(p, 3.0):
 				continue
 			var on_pad := false
 			for q: Vector3 in pad_spots:
@@ -536,15 +625,37 @@ static func _near_walls(walls: Array, p: Vector2, dist: float, inside_too: bool)
 	return false
 
 
-static func _pick(roll: float, green: float) -> String:
+static func _pick(roll: float, green: float, cover := "scrub") -> String:
 	if green >= 0.5:
 		return "grass" if roll < 0.45 else ("shrub" if roll < 0.5 else "")
+	var table: Dictionary = WILD_COVER.get(cover, {})
 	var acc := 0.0
 	for type in WILD_TYPES:
-		acc += WILD_TYPES[type][0]
+		acc += float(table.get(type, 0.0)) if cover != "scrub" else float(WILD_TYPES[type][0])
 		if roll < acc:
 			return type
 	return ""
+
+
+## Ground cover at p (WILD_COVER keys) from the land cover masks (osm_ground.py).
+static func _cover_at(map: MapData, a: Image, b: Image, p: Vector2) -> String:
+	var px := clampi(roundi((p.x - map.origin.x) / map.step), 0, a.get_width() - 1)
+	var pz := clampi(roundi((p.y - map.origin.y) / map.step), 0, a.get_height() - 1)
+	var ca := a.get_pixel(px, pz)
+	var cb := b.get_pixel(px, pz) if b else Color(0, 0, 0, 0)
+	if cb.r > 0.5 or cb.b > 0.5:
+		return "bare"
+	if ca.a > 0.5:
+		return "quarry"
+	if ca.g > 0.5 or cb.g > 0.5:
+		return "scrub"
+	if ca.b > 0.5:
+		return "bare_rock"
+	if ca.r > 0.5:
+		return "sand"
+	if cb.a > 0.5:
+		return "shingle"
+	return "open"           # unmapped stony plain (see VERGE)
 
 
 static func _shrub_mesh(mats: Dictionary, mat: Material) -> ArrayMesh:
@@ -604,6 +715,11 @@ static func catalog(mats: Dictionary) -> Array:
 	for type in wild:
 		for i in wild[type].size():
 			out.append(["%s (%d)" % [type, i + 1], wild[type][i]])
+	if mats.has("pit_dirt"):
+		for sq: bool in [false, true]:
+			for tree: bool in [true, false]:
+				out.append(["tree pit: %s, %s" % ["square" if sq else "round", "bushes" if tree else "flowers"],
+					pit_mesh(sq, tree, 0 if tree else 1, mats)])
 	return out
 
 
@@ -811,6 +927,119 @@ static func _finish(parts: Dictionary) -> ArrayMesh:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 	return mesh
+
+
+# ----------------------------------------------------------------- tree pits --
+
+const PIT_VARIANTS := 2           # bush / flower layouts per shape
+
+
+## The pits as instanced meshes: a stone edge, dark soil and a carpet of little bushes round
+## the trunk, or flowers where the pit has no tree. Meshes are made at PIT_R and scaled.
+static func _tree_pits(mats: Dictionary) -> Node3D:
+	var node := Node3D.new()
+	node.name = "TreePits"
+	var groups := {}
+	var counts := [0, 0]
+	for pit: Array in _pits:
+		var at: Vector3 = pit[0]
+		var tree: bool = pit[2]
+		var k := float(pit[4]) / PIT_R
+		var v := absi(hash(Vector2i(roundi(at.x * 10), roundi(at.z * 10)))) % PIT_VARIANTS
+		var key := [int(pit[1]), tree, v, Vector2i(floori(at.x / CHUNK), floori(at.z / CHUNK))]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(Transform3D(Basis(Vector3.UP, float(pit[3])).scaled(Vector3(k, 1.0, k)), at))
+		counts[0 if tree else 1] += 1
+	var meshes := {}
+	for key: Array in groups:
+		var mk := [key[0], key[1], key[2]]
+		if not meshes.has(mk):
+			meshes[mk] = pit_mesh(key[0] == 1, key[1], key[2], mats)
+		node.add_child(_multimesh("Pit_%d_%d_%d_%d_%d" % [key[0], int(key[1]), key[2], key[3].x, key[3].y],
+			meshes[mk], groups[key], 220.0, false))
+	print("[bake] tree pits: %d with a tree, %d with flowers" % counts)
+	return node
+
+
+## One pit (top of the paving at y = 0): square or round stone edge, soil, and either a ring
+## of small bushes leaving the trunk free (tree) or bushes topped with flowers (no tree).
+static func pit_mesh(square: bool, tree: bool, variant: int, mats: Dictionary) -> ArrayMesh:
+	var parts := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7700 + variant * 13 + (1 if square else 0) * 101 + (1 if tree else 0) * 1009
+	var r := PIT_R
+	var edge := 0.07
+	# stone edge: a low kerb round the pit
+	if square:
+		for side in 4:
+			var b := Basis(Vector3.UP, side * PI * 0.5)
+			var box := BoxMesh.new()
+			box.size = Vector3(r * 2.0 + edge, 0.09, edge)
+			_add_prim(parts, box, Transform3D(b, b * Vector3(0, 0.0, r)), mats.curb)
+	else:
+		var seg := 14
+		for i in seg:
+			var a0 := TAU * i / seg
+			var a1 := TAU * (i + 1) / seg
+			var box := BoxMesh.new()
+			box.size = Vector3(2.0 * (r + edge * 0.5) * sin(PI / seg) + 0.01, 0.09, edge)
+			var am := (a0 + a1) * 0.5
+			var b := Basis(Vector3.UP, -am + PI * 0.5)
+			_add_prim(parts, box, Transform3D(b, Vector3(cos(am), 0, sin(am)) * r), mats.curb)
+	# soil, a little below the edge
+	var soil: PrimitiveMesh
+	if square:
+		var pl := BoxMesh.new()
+		pl.size = Vector3(r * 2.0, 0.04, r * 2.0)
+		soil = pl
+	else:
+		var cy := CylinderMesh.new()
+		cy.top_radius = r
+		cy.bottom_radius = r
+		cy.height = 0.04
+		cy.radial_segments = 14
+		cy.rings = 1
+		soil = cy
+	_add_prim(parts, soil, Transform3D(Basis(), Vector3(0, -0.005, 0)), mats.pit_dirt)
+	# a carpet of small bushes
+	var sph := SphereMesh.new()
+	sph.radius = 1.0
+	sph.height = 2.0
+	sph.radial_segments = 6
+	sph.rings = 3
+	var greens: Array = [mats.pit_green, mats.pit_green_alt]
+	var flowers: Array = [mats.flower_red, mats.flower_pink, mats.flower_white] if variant == 0 \
+		else [mats.flower_yellow, mats.flower_purple, mats.flower_white]
+	var n := 16 if tree else 13
+	var placed: Array[Vector2] = []
+	var tries := 0
+	while placed.size() < n and tries < 400:
+		tries += 1
+		var q := Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * (r - 0.1)
+		if not square and q.length() > r - 0.1:
+			continue
+		if tree and q.length() < 0.2:
+			continue            # the trunk
+		var ok := true
+		for o in placed:
+			ok = ok and o.distance_to(q) > 0.13
+		if not ok:
+			continue
+		placed.append(q)
+		var size := rng.randf_range(0.07, 0.13)
+		var hgt := size * rng.randf_range(0.8, 1.3)
+		_add_prim(parts, sph, Transform3D(Basis().scaled(Vector3(size, hgt, size)), Vector3(q.x, 0.02 + hgt * 0.6, q.y)),
+			greens[rng.randi() % greens.size()])
+		if not tree:
+			# blossoms on top of the clump
+			for f in rng.randi_range(2, 4):
+				var a := rng.randf() * TAU
+				var fo := Vector2(cos(a), sin(a)) * size * rng.randf_range(0.2, 0.75)
+				var fs := rng.randf_range(0.025, 0.04)
+				_add_prim(parts, sph, Transform3D(Basis().scaled(Vector3(fs, fs * 0.6, fs)),
+					Vector3(q.x + fo.x, 0.02 + hgt * 1.35, q.y + fo.y)), flowers[rng.randi() % flowers.size()])
+	return _finish(parts)
 
 
 ## One instanced chunk per area, placed at the chunk centre with instance transforms

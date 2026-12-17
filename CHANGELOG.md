@@ -15,6 +15,87 @@ From 0.22.0 on, each release has a title about what it is for, with a little qui
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.23.0] - 2026-12-17 — Cleared for Take-off
+
+The airport arrives, the map stretches south to meet it, and the town gets something fast
+enough to use the runway: the Ferrarghini. Mind the tree pits on the way.
+
+### Added
+- Four more map exports: north-east of town, east of it north of the telecom hill, the
+  airport, and the ground south of the airport. The map is 4.3 × 5.9 km with 4,990 buildings
+  and 156 named districts.
+- The airport, from OpenStreetMap: runway 01/19 (about 2 km of it so far; the rest is past the
+  map's south edge), 7 taxiways, the apron with 7 stands and 4 holding points, all levelled.
+  Runway markings (threshold stripes, "01"/"19", touchdown and aiming-point bars, centre and
+  edge lines), yellow taxiway lines, holding lines and stand lead-ins, white edge lights,
+  green threshold lights, blue taxiway lights, and a windsock at each end. Vehicles grip on
+  all of it, and it is on the minimap and the big map, with its own district.
+- Land cover on the ground, from OpenStreetMap: rippled sand, scrub, cracked bare rock, quarry
+  gravel, white-and-pink salt pans, farmland, wetland and shingle.
+- Road paint and one-way streets, from OpenStreetMap: 194 one-way roads that traffic respects,
+  roundabouts run anticlockwise, and on the 241 asphalt roads dashed centre lines, edge lines
+  on main roads, arrows and lane dashes on one-ways, and 4 zebra crossings. Espargos's
+  cobbled streets stay bare.
+- The Ferrarghini, a mid-engined supercar after Ferrari and Lamborghini: scissor doors, slit
+  headlights, louvred engine cover, side intakes, a rear wing, a diffuser and four tailpipes.
+  Four-wheel drive, 0–100 km/h in 2.7 s and 305 km/h flat out, and hopeless off the tarmac
+  (about 50 km/h on sand). Two are parked in town, about one traffic car in 13 is one, and it
+  has a pin in the museum.
+- Tree pits: street palms and trees on sidewalks and between carriageways stand in a
+  stone-edged pit of dark soil, carpeted with small green bushes; round or square, one shape
+  per street. About one pit in five has no tree and is planted with flowers instead (159
+  pits: 143 with a tree, 16 with flowers).
+- Photo textures (Poly Haven, CC0) for the ground that was a plain colour: the bare stony
+  plains get cracked dusty ground with pebbles (two scales blended, so the tiling doesn't
+  show), the runway dark cracked asphalt, the taxiways lighter worn asphalt, and the apron
+  pale concrete slabs, 5 m each with sealed joints, every slab a little different.
+- Big map: zoom out to the whole island, blips for parked vehicles, weapons, health and
+  armour pickups, and a legend with six layers to switch on and off (keys 1–6), saved between
+  sessions.
+- `tests/bench_cars.gd` (0–100, top speed on road and sand for every vehicle),
+  `tests/bench_map.gd`, `tests/bench_mem.gd`, `tests/capture_v23.gd`, `tests/capture_v24.gd`,
+  `tests/capture_lean.gd`, `tests/capture_sea.gd`, `tests/capture_ground.gd`;
+  `tools/osm_ground.py`, `tools/osm_roads.py`, `tools/road_snap.py`.
+
+### Changed
+- Every vehicle has its own handling on the road and off it, and its own air drag, and the
+  top speeds went up: Dynamo 109 km/h, Aluguer 139, Hilo 174, Duna Cruiser 163, Monstro 124,
+  450 EXC 164 (measured on the flat).
+- Wild vegetation follows the land cover instead of one density for the whole island: bare
+  stony plain gets about one bush every 300 m² (a little more along roads), sand gets
+  succulents and tufts of grass, salt pans and wetland nothing; mapped scrub keeps the old
+  density. 225,000 bushes became 21,000 and 286,000 grass tufts 39,000.
+- Stuck traffic gets itself out: after 2–5 s of patience a driver overtakes if the other lane
+  is clear, a few seconds later squeezes past with less room (honking), and after about 10 s
+  more backs off and turns round.
+- The big map draws its borders, names and blips only when you zoom (dragging slides them),
+  skips names that would overlap, and the world stops rendering behind it while it's open.
+- Lighter world: roads 10.4 M → 1.6 M vertices, terrain 6.9 M → 2.9 M (coarser on flat
+  ground, full detail under roads), the hidden sea under the island removed, one copy of the
+  map data instead of three. Scene 312 → 190 MB, graphics memory 1.44 → 0.88 GB, triangles
+  per frame 5.9 M → 3.6 M.
+- More made-up Sal place names, so every district on the bigger map has a proper name.
+
+### Fixed
+- The exports drawn since 11 December were 4.4 % too big (the web map projection at Sal's
+  latitude): the converter scales them back, and the telecom hill from 0.22 is its true size.
+- An export with few satellite footprints to match (the airport) can still be placed when the
+  fit is unambiguous.
+- 143 road ends that stopped short of the road they meet now join it, so traffic finds the
+  junction instead of turning round.
+- The districts step no longer tries to take 17 GB of memory on the big map (it works in
+  batches, under 0.5 GB), and a brute-force coastline step that took most of an hour now
+  takes seconds.
+- Road numbering after cutting the runway through a road (67,000 bake errors), and bushes and
+  stones on the runway and apron.
+- Big map dragging lag.
+- `sea.tres` had grown to 115 MB (the sea's height texture written into it as text), more
+  than GitHub takes: the texture is now its own compressed half-float file
+  (`sea_heightmap.res`, 10 MB) and the material 1 KB.
+
+### Polish ✨
+- The Ferrarghini's seats sit low enough that the headrests stay under the roof.
+
 ## [0.22.0] - 2026-12-12 — Kerb Your Enthusiasm
 
 Cars take kerbs in their stride, the player can dig deep for a sprint (and run out of breath),

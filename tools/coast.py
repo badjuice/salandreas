@@ -134,29 +134,41 @@ class Loop:
         self.n = len(P)
         self.T, self.N = _loop_frames(P, centre)
 
-    def nearest(self, Q, chunk=2048):
-        """For points Q (k x 2): signed distance (inland +), segment index, fraction."""
+    def nearest(self, Q, chunk=262144):
+        """For points Q (k x 2): signed distance (inland +), segment index, fraction. The loop
+        vertex nearest each point comes from a spatial index, then only the segments next to it
+        are measured (the loop is smooth and finely sampled, so the nearest segment is one of
+        them); a brute force over every segment took most of an hour on a big map."""
+        import shapely
         A = self.P
         B = np.roll(self.P, -1, axis=0)
         AB = B - A
         L2 = np.maximum((AB ** 2).sum(1), 1e-9)
+        tree = shapely.STRtree(shapely.points(A))
         d_out = np.empty(len(Q))
         i_out = np.empty(len(Q), dtype=np.int64)
         f_out = np.empty(len(Q))
+        offs = np.array([-3, -2, -1, 0, 1, 2])
         for k in range(0, len(Q), chunk):
             q = Q[k:k + chunk]
-            t = np.clip((((q[:, None, :] - A[None]) * AB[None]).sum(-1)) / L2[None], 0, 1)
-            proj = A[None] + t[..., None] * AB[None]
+            qi, ti = tree.query_nearest(shapely.points(q))
+            _u, first = np.unique(qi, return_index=True)
+            near = ti[first]
+            cand = (near[:, None] + offs[None]) % self.n                  # (m, 6) segment indices
+            a, ab, l2 = A[cand], AB[cand], L2[cand]
+            t = np.clip(((q[:, None, :] - a) * ab).sum(-1) / l2, 0, 1)
+            proj = a + t[..., None] * ab
             dist2 = ((q[:, None, :] - proj) ** 2).sum(-1)
-            i = dist2.argmin(1)
+            j = dist2.argmin(1)
             rows = np.arange(len(q))
-            pr = proj[rows, i]
-            f = t[rows, i]
+            i = cand[rows, j]
+            pr = proj[rows, j]
+            f = t[rows, j]
             # outward normal interpolated along the segment
             n = self.N[i] * (1 - f)[:, None] + self.N[(i + 1) % self.n] * f[:, None]
             side = -np.sign(((q - pr) * n).sum(1))
             side[side == 0] = 1
-            d_out[k:k + chunk] = np.sqrt(dist2[rows, i]) * side
+            d_out[k:k + chunk] = np.sqrt(dist2[rows, j]) * side
             i_out[k:k + chunk] = i
             f_out[k:k + chunk] = f
         return d_out, i_out, f_out

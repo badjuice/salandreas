@@ -274,8 +274,7 @@ func hospital_spawn() -> Transform3D:
 ## Standing spot on the street in front of a building of this kind (hospital, police...).
 func building_spawn(kind: String) -> Transform3D:
 	if _map == null:
-		_map = MapData.new()
-		_map.load_dir("res://data/espargos")
+		_map = MapData.shared()
 	for b in _map.buildings:
 		if b.kind != kind:
 			continue

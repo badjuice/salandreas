@@ -149,6 +149,19 @@ EXTRA_NAMES = [
     ("Alto do Sol", (1650.0, -150.0)),
     ("Ponta de Areia", (-1900.0, 700.0)),
 ]
+# Fictional but Sal-sounding names for whatever districts are still unnamed once the real ones
+# run out (the far desert and the new south), handed out nearest to town first.
+FILLER_NAMES = [
+    "Chã do Vento", "Morro Pelado", "Rocha Branca", "Achada Seca", "Covão do Sal", "Ribeira Seca",
+    "Pedra Furada", "Lajinha", "Chã das Cabras", "Monte Vermelho", "Alto da Bruma", "Cova Funda",
+    "Tchon de Areia", "Morro do Farol", "Achadinha", "Ponta da Fragata", "Salina Velha", "Chã Grande",
+    "Ribeirinha", "Monte Leste", "Baixa do Sal", "Lombo do Vento", "Achada Pedra", "Rocha Preta",
+    "Campo da Bruma", "Alto da Lagoa", "Tchada Mansa", "Cova do Cão", "Pedra Lisa", "Morro Baixo",
+    "Chã de Poeira", "Lagoinha", "Calhau Grande", "Monte Areia", "Covinha", "Alto das Pedras",
+    "Ponta Rasa", "Chã de Morabeza", "Lombo Seco", "Achada Funda", "Ribeira do Sol", "Monte Branco",
+    "Pedra Badejo do Sal", "Chã do Farol", "Rocha Alta", "Cova Larga", "Morro dos Ventos",
+    "Baixa Grande", "Achada Longa", "Calheta Seca", "Alto da Pista", "Chã da Pista",
+]
 FORCED = {"Morro Curral": "volcano"}     # name -> place type that must own its own district
 
 # fictional street names, Cape Verdean flavour
@@ -239,11 +252,21 @@ def fill_from_neighbours(lab, land):
     return lab
 
 
+def nearest_centroid(pts, cent, budget=2_000_000):
+    """Index of the nearest centroid for each point, in batches so memory stays small
+    (the desert alone is millions of cells against hundreds of pieces)."""
+    out = np.empty(len(pts), np.int32)
+    n = max(1, budget // max(1, len(cent)))
+    for s in range(0, len(pts), n):
+        d = ((pts[s:s + n, None, :] - cent[None, :, :]) ** 2).sum(-1)
+        out[s:s + n] = d.argmin(1)
+    return out
+
+
 def kmeans_cells(pts, k, rng, iters=25):
     cent = pts[rng.choice(len(pts), k, replace=False)].astype(float)
     for _ in range(iters):
-        d = ((pts[:, None, :] - cent[None, :, :]) ** 2).sum(-1)
-        a = d.argmin(1)
+        a = nearest_centroid(pts, cent)
         for i in range(k):
             if (a == i).any():
                 cent[i] = pts[a == i].mean(0)
@@ -307,7 +330,7 @@ def main():
         sub = pts[:: max(1, len(pts) // 6000)]
         a_sub = kmeans_cells(sub.astype(float), pieces, rng)
         cent = np.array([sub[a_sub == i].mean(0) for i in range(pieces)])
-        a = ((pts[:, None, :] - cent[None]) ** 2).sum(-1).argmin(1)
+        a = nearest_centroid(pts.astype(np.float32), cent.astype(np.float32))
         for i in range(1, pieces):
             blocks[rr[a == i], cc[a == i]] = next_id
             next_id += 1
@@ -380,6 +403,32 @@ def main():
         dmask[rr[s_:e_], cc[s_:e_]] = a[i] + 1
     dmask = fill_from_neighbours(dmask, land)
 
+    # --- the airport is a district of its own (the aerodrome fence line from OSM) -----------
+    airport_name, ap_file = None, DATA / "airport.json"
+    if ap_file.exists():
+        ap = json.loads(ap_file.read_text())
+        if len(ap.get("aerodrome", [])) >= 3:
+            img = Image.new("L", (cols, rows), 0)
+            ImageDraw.Draw(img).polygon([to_px(meta, x, z) for x, z in ap["aerodrome"]], fill=255)
+            in_ap = (np.array(img) > 0) & land
+            if in_ap.sum() * cell > 0.25 * target:
+                dmask[in_ap] = k_total + 1
+                k_total += 1
+                airport_name = ap.get("name") or "Aeroporto"
+                # districts the airport swallowed (or left as slivers) give their cells to a neighbour
+                for d in range(1, k_total):
+                    m = dmask == d
+                    if 0 < m.sum() * cell < 0.25 * target:
+                        dmask[m] = 0
+                dmask = fill_from_neighbours(dmask, land)
+                used_ids = [d for d in range(1, k_total + 1) if (dmask == d).any()]
+                remap = np.zeros(k_total + 1, np.int32)
+                for new_i, d in enumerate(used_ids):
+                    remap[d] = new_i + 1
+                dmask = remap[dmask]
+                k_total = len(used_ids)
+                log(f"airport district: {in_ap.sum() * cell / 1e6:.2f} km² ({airport_name})")
+
     # --- names --------------------------------------------------------------------------
     areas = np.array([(dmask == d + 1).sum() * cell for d in range(k_total)])
     cents = []
@@ -397,6 +446,8 @@ def main():
             return int(dmask[r, c]) - 1
         return -1
 
+    if airport_name:
+        names[k_total - 1] = airport_name      # its id is the last one (remapped in order)
     places = lm.get("places", [])
     for pl in places:
         if FORCED.get(pl["name"]) == pl["type"]:
@@ -437,9 +488,10 @@ def main():
             continue
         names[d] = cands[ci][0]
         used.add(ci)
-    for d in range(k_total):
+    pool = [n for n in FILLER_NAMES if n not in set(names)]
+    for d in sorted(range(k_total), key=lambda d: math.dist(anchor, cents[d])):
         if names[d] is None:
-            names[d] = f"Bairro {d + 1}"
+            names[d] = pool.pop(0) if pool else f"Bairro {d + 1}"
             real[d] = False
 
     # merge districts that share a name (two pieces got the same OSM suburb): not possible

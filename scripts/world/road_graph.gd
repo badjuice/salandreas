@@ -17,6 +17,7 @@ enum Kind { MAJOR, MINOR, PATH, UNKNOWN, RING }
 @export var widths: PackedFloat32Array
 @export var sidewalks: PackedFloat32Array     # sidewalk width per side (0: none)
 @export var kinds: PackedByteArray
+@export var oneway: PackedInt32Array          # 0 two-way, 1 one-way along the points, -1 against
 
 var _len: PackedFloat32Array                  # cumulative length per point (along its road)
 var _hash := {}                               # Vector2i -> [point index...]
@@ -37,6 +38,7 @@ static func build(map: MapData) -> RoadGraph:
 		g.sidewalks.append(float(road.get("sidewalk_width", 0.0)) if road.get("sidewalk", false) else 0.0)
 		var k: int = Kind.RING if String(road.get("name", "")) == "Avenida Marginal" else int(kinds_map.get(String(road["class"]), Kind.UNKNOWN))
 		g.kinds.append(k)
+		g.oneway.append(int(road.get("oneway", 0)))
 	g.starts.append(g.pts.size())
 	return g
 
@@ -147,8 +149,22 @@ func project(r: int, p: Vector3, hint := -1.0, window := 40.0) -> float:
 	return best_s
 
 
+## May a vehicle travel road r in direction dir? (One-way streets only one way.)
+func allowed(r: int, dir: int) -> bool:
+	return oneway.is_empty() or oneway[r] == 0 or oneway[r] == dir
+
+
+## A vehicle's lane: metres right of the centre line. A one-way street with room for one car
+## is driven down the middle.
+func lane_offset(r: int) -> float:
+	if not oneway.is_empty() and oneway[r] != 0 and widths[r] < 7.0:
+		return 0.0
+	return clampf(widths[r] * 0.25, 1.3, 2.4)
+
+
 ## Where can we go from the end of road r reached travelling in dir? [[road, s, dir], ...]
-func continuations(r: int, dir: int) -> Array:
+## vehicles: leave out the wrong way down one-way streets.
+func continuations(r: int, dir: int, vehicles := false) -> Array:
 	var end_i := starts[r + 1] - 1 if dir > 0 else starts[r]
 	var p := pts[end_i]
 	var out := []
@@ -162,9 +178,9 @@ func continuations(r: int, dir: int) -> Array:
 					continue
 				seen[rr] = true
 				var s := _len[i]
-				if s < length(rr) - 2.0:
+				if s < length(rr) - 2.0 and (not vehicles or allowed(rr, 1)):
 					out.append([rr, s, 1])
-				if s > 2.0:
+				if s > 2.0 and (not vehicles or allowed(rr, -1)):
 					out.append([rr, s, -1])
 	return out
 

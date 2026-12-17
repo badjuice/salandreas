@@ -10,6 +10,13 @@ const SAMPLE_STEP := 1.5      # along-road vertex spacing (m)
 const ACROSS_STEP := 2.0      # max across-road vertex spacing (m)
 const BEVEL := 0.8            # horizontal run of the invisible collision ramp at curbs (about 15°)
 const JUNCTION_CLEAR := 0.3   # sidewalks stop this far before another road's surface
+const DISC_BEND := 6.0       # degrees of bend at a road point before it gets a round patch
+const PAINT_LIFT := 0.012     # road paint above the road surface
+const LINE_W := 0.12          # centre and lane lines
+const EDGE_W := 0.15          # edge lines (main roads)
+const EDGE_IN := 0.35         # edge line this far in from the road edge
+const PAINT_CLEAR := 1.0      # no paint within this of another road's surface (the junction)
+const ARROW_EVERY := 50.0     # one-way arrows
 const GAP_FILL := 4.0         # a strip of ground this narrow (beyond the sidewalk) between two
                               # roads is paved over instead of left as bare sand
 
@@ -18,6 +25,13 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Roads"
 	var chunks := {}   # Vector2i -> MeshBuilder
+	var ends := {}     # road end points (rounded to 2 m cells, with neighbours): a T junction
+	for road in map.roads:
+		for q: Vector3 in [road.points[0], road.points[-1]]:
+			var c := _end_key(Vector2(q.x, q.z))
+			for dx in range(-1, 2):
+				for dz in range(-1, 2):
+					ends[c + Vector2i(dx, dz)] = true
 	for road in map.roads:
 		var line := _resample(map, road.points)
 		if line.size() < 2:
@@ -33,11 +47,23 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 				chunks[key].planar_uv[vm] = true
 		var mb: MeshBuilder = chunks[key]
 		_ribbon(map, mb, mats.road, line, road.width)
-		for p in road.points:
-			_disc(map, mb, mats.road, Vector2(p.x, p.z), road.width * 0.5)
+		# round patches only where the ribbon leaves a gap: the ends (junctions, dead ends), bends
+		# sharper than a few degrees (the outside corner), and where another road ends on this one
+		var pts: PackedVector3Array = road.points
+		for i in pts.size():
+			var p := Vector2(pts[i].x, pts[i].z)
+			var need := i == 0 or i == pts.size() - 1 or ends.has(_end_key(p))
+			if not need:
+				var d0 := p - Vector2(pts[i - 1].x, pts[i - 1].z)
+				var d1 := Vector2(pts[i + 1].x, pts[i + 1].z) - p
+				need = d0.length() > 0.01 and d1.length() > 0.01 and absf(d0.angle_to(d1)) > deg_to_rad(DISC_BEND)
+			if need:
+				_disc(map, mb, mats.road, p, road.width * 0.5)
 		# roads without sidewalks still pave a narrow strip left between them and another road
 		for side in [-1.0, 1.0]:
 			_sidewalk(map, mb, mats, road, line, side)
+		if mats.has("paint_white"):
+			_paint(map, mb, mats.paint_white, road, line)
 	var sidewalk_collision := MeshBuilder.new()
 	for key in chunks:
 		var mb: MeshBuilder = chunks[key]
@@ -51,6 +77,10 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 	if body:
 		root.add_child(body)
 	return root
+
+
+static func _end_key(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x / 2.0), floori(p.y / 2.0))
 
 
 static func _resample(map: MapData, pts: PackedVector3Array) -> PackedVector2Array:
@@ -101,8 +131,8 @@ static func _ribbon(map: MapData, mb: MeshBuilder, mat: Material, line: PackedVe
 
 ## Round patch at polyline vertices: fills junction gaps and the outside of sharp corners.
 static func _disc(map: MapData, mb: MeshBuilder, mat: Material, c: Vector2, r: float) -> void:
-	const SEG := 14
-	var rings := [0.0, r * 0.5, r]
+	var SEG := 14 if r > 4.0 else 10
+	var rings := [0.0, r] if r < 3.0 else [0.0, r * 0.5, r]
 	var pts := []
 	for ring in rings:
 		var row := []
@@ -230,3 +260,124 @@ static func _sidewalk_run(map: MapData, mb: MeshBuilder, mats: Dictionary, line:
 			mb.add_collision_quad(prev.in_bevel, prev.in_top, cur.in_top, cur.in_bevel)
 			mb.add_collision_quad(prev.out_top, prev.out_bevel, cur.out_bevel, cur.out_top)
 		prev = cur
+
+
+
+# -------------------------------------------------------------------- paint --
+
+## Road markings, Portuguese style (Cape Verde): white dashed centre line on two-way roads,
+## edge lines on main roads, lane lines and arrows on one-way streets, zebra crossings.
+## Only roads OSM says are asphalt get lines (the town's cobbled streets have none); crossings
+## are painted wherever OSM has one.
+static func _paint(map: MapData, mb: MeshBuilder, mat: Material, road: Dictionary, line: PackedVector2Array) -> void:
+	var cum := PackedFloat32Array([0.0])
+	for i in range(1, line.size()):
+		cum.append(cum[i - 1] + line[i].distance_to(line[i - 1]))
+	var total := cum[-1]
+	var w: float = road.width
+	var ow: int = road.get("oneway", 0)
+	var major: bool = road["class"] == "major"
+	if road.get("markings", false) and total > 6.0:
+		var dash := 4.0 if major else 3.0
+		var gap := 8.0 if major else 5.0
+		if ow == 0 and not road.get("roundabout", false):
+			_dashes(map, mb, mat, road, line, cum, 0.0, LINE_W, dash, gap)
+		elif w >= 7.0:
+			# two lanes one way: a lane line in the middle
+			_dashes(map, mb, mat, road, line, cum, 0.0, LINE_W, dash, gap)
+		if major or road.get("roundabout", false):
+			for side in [-1.0, 1.0]:
+				_dashes(map, mb, mat, road, line, cum, side * (w * 0.5 - EDGE_IN), EDGE_W, total, 0.0)
+	if ow != 0 and road.get("markings", false):
+		var lanes := [0.0] if w < 7.0 else [-w * 0.25, w * 0.25]
+		var s := 10.0
+		while s < total - 8.0:
+			for off: float in lanes:
+				_arrow(map, mb, mat, road, line, cum, s, off, ow)
+			s += ARROW_EVERY
+	for c: Vector2 in road.get("crossings", PackedVector2Array()):
+		_zebra(map, mb, mat, road, line, cum, c)
+
+
+## Point and tangent at distance s along the resampled line.
+static func _along(line: PackedVector2Array, cum: PackedFloat32Array, s: float) -> Array:
+	s = clampf(s, 0.0, cum[-1])
+	var i := cum.bsearch(s)
+	i = clampi(i, 1, line.size() - 1)
+	var seg := maxf(cum[i] - cum[i - 1], 1e-4)
+	var t := (line[i] - line[i - 1]) / seg
+	return [line[i - 1] + t * (s - cum[i - 1]), t]
+
+
+## Painted runs (dash, gap) of a line `off` metres left of the centre, skipping junctions.
+static func _dashes(map: MapData, mb: MeshBuilder, mat: Material, road: Dictionary, line: PackedVector2Array,
+		cum: PackedFloat32Array, off: float, width: float, dash: float, gap: float) -> void:
+	var total := cum[-1]
+	var s := 2.0
+	while s < total - 2.0:
+		var e := minf(s + dash, total - 2.0)
+		_strip(map, mb, mat, road, line, cum, s, e, off, width)
+		s = e + gap if gap > 0.0 else total
+
+
+## A painted strip from s0 to s1, broken wherever it would lie on another road.
+static func _strip(map: MapData, mb: MeshBuilder, mat: Material, road: Dictionary, line: PackedVector2Array,
+		cum: PackedFloat32Array, s0: float, s1: float, off: float, width: float) -> void:
+	var n := maxi(1, ceili((s1 - s0) / SAMPLE_STEP))
+	var prev := []
+	for k in n + 1:
+		var s := lerpf(s0, s1, float(k) / n)
+		var at := _along(line, cum, s)
+		var t: Vector2 = at[1]
+		var left := Vector2(-t.y, t.x)
+		var c: Vector2 = at[0] + left * off
+		if map.paint_blocked(c, road.id, t, PAINT_CLEAR):
+			prev = []
+			continue
+		var a := _p3(map, c - left * width * 0.5, ROAD_LIFT + PAINT_LIFT)
+		var b := _p3(map, c + left * width * 0.5, ROAD_LIFT + PAINT_LIFT)
+		if not prev.is_empty():
+			mb.add_quad(mat, prev[0], prev[1], b, a, Vector3.UP)
+		prev = [a, b]
+
+
+## A straight-ahead arrow at s, pointing the way traffic goes (dir: +1 along the points).
+static func _arrow(map: MapData, mb: MeshBuilder, mat: Material, road: Dictionary, line: PackedVector2Array,
+		cum: PackedFloat32Array, s: float, off: float, dir: int) -> void:
+	var at := _along(line, cum, s)
+	var f: Vector2 = (at[1] as Vector2) * float(dir)
+	var left := Vector2(-f.y, f.x)
+	var c: Vector2 = at[0] + Vector2(-(at[1] as Vector2).y, (at[1] as Vector2).x) * off
+	if map.paint_blocked(c, road.id, at[1], PAINT_CLEAR + 2.0):
+		return
+	var y := map.height_at(c.x, c.y) + ROAD_LIFT + PAINT_LIFT
+	var P := func(along: float, across: float) -> Vector3:
+		var q := c + f * along + left * across
+		return Vector3(q.x, maxf(y, map.height_at(q.x, q.y) + ROAD_LIFT + PAINT_LIFT), q.y)
+	# shaft 3 m, head 1.4 m long and 1.1 m wide
+	mb.add_quad(mat, P.call(-2.2, -0.13), P.call(-2.2, 0.13), P.call(0.8, 0.13), P.call(0.8, -0.13), Vector3.UP)
+	mb.add_tri(mat, P.call(0.8, -0.55), P.call(0.8, 0.55), P.call(2.2, 0.0), Vector3.UP)
+
+
+## Zebra crossing: bars along the road, across its whole width.
+static func _zebra(map: MapData, mb: MeshBuilder, mat: Material, road: Dictionary, line: PackedVector2Array,
+		cum: PackedFloat32Array, at_pos: Vector2) -> void:
+	# nearest distance along the line
+	var best := 0.0
+	var best_d := INF
+	for i in line.size():
+		var d := line[i].distance_squared_to(at_pos)
+		if d < best_d:
+			best_d = d
+			best = cum[i]
+	var at := _along(line, cum, best)
+	var t: Vector2 = at[1]
+	var left := Vector2(-t.y, t.x)
+	var half: float = road.width * 0.5 - 0.3
+	var o := -half + 0.25
+	while o <= half - 0.25:
+		var c: Vector2 = at[0] + left * o
+		var q := func(along: float, across: float) -> Vector3:
+			return _p3(map, c + t * along + left * across, ROAD_LIFT + PAINT_LIFT)
+		mb.add_quad(mat, q.call(-1.5, -0.25), q.call(-1.5, 0.25), q.call(1.5, 0.25), q.call(1.5, -0.25), Vector3.UP)
+		o += 1.0

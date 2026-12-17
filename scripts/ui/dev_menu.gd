@@ -458,8 +458,7 @@ func _set_detail_distance(k: float) -> void:
 
 func teleport_to(where: String) -> void:
 	if _map == null:
-		_map = MapData.new()
-		_map.load_dir("res://data/espargos")
+		_map = MapData.shared()
 	var pos := Vector3.INF
 	var yaw := 0.0
 	match where:

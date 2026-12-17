@@ -10,6 +10,7 @@ const OUT_SCENE := "res://scenes/world/espargos.scn"
 const MAT_DIR := "res://assets/materials"
 const TEX := "res://assets/textures/prototype/"
 const GRID := "res://assets/textures/grid/"    # the game's own pack (tools/make_textures.py)
+const PHOTO := "res://assets/textures/polyhaven/"   # CC0 photo textures (placeholders)
 
 
 func _init() -> void:
@@ -46,7 +47,8 @@ func _init() -> void:
 	root.add_child(AntennaBuilder.build(map, mats))
 	root.add_child(CommTowerBuilder.build(map, mats))
 	root.add_child(WallBuilder.build(map, mats))
-	print("[bake] landmarks, antennas, walls done (%d ms)" % (Time.get_ticks_msec() - t0))
+	root.add_child(AirportBuilder.build(map, mats))
+	print("[bake] landmarks, antennas, walls, airport done (%d ms)" % (Time.get_ticks_msec() - t0))
 	var port: Array = PortBuilder.build(map, mats)
 	root.add_child(port[0])
 	root.add_child(SeaBuilder.build(map, mats.sea, port[1]))
@@ -143,6 +145,12 @@ func _materials(map: MapData) -> Dictionary:
 	sh.set_shader_parameter("sea_level", map.sea_level)
 	if FileAccess.file_exists(DATA_DIR.path_join("rock_mask.png")):
 		sh.set_shader_parameter("rock_mask", load(DATA_DIR.path_join("rock_mask.png")))
+	# OpenStreetMap land cover (tools/osm_ground.py)
+	if map.landcover_a_path != "":
+		sh.set_shader_parameter("landcover_a", load(map.landcover_a_path))
+	if map.landcover_b_path != "":
+		sh.set_shader_parameter("landcover_b", load(map.landcover_b_path))
+	sh.set_shader_parameter("bare_rock_tex", load(PHOTO + "dry_ground_rocks_diff.jpg"))
 	m.terrain = _save(sh, "terrain")
 	# sea
 	var sea := ShaderMaterial.new()
@@ -164,6 +172,22 @@ func _materials(map: MapData) -> Dictionary:
 	# roads (world-space triplanar so overlapping pieces match)
 	# roads, sidewalks and roofs get world-XZ UVs from the builders (MeshBuilder.planar_uv)
 	m.road = _save(_planar(_tex_mat(GRID + "asphalt.png", Color(1, 1, 1), 1.0, false), 0.25), "road")
+	# the airport: dark rubbered runway, taxiways like the roads, pale concrete apron; paint;
+	# edge lights (glowing caps); the windsock's orange
+	# (Poly Haven CC0 photo textures, assets/textures/polyhaven: placeholders with real detail)
+	m.runway = _save(_planar(_photo_mat("asphalt_02", Color(0.9, 0.9, 0.92)), 0.22), "runway")
+	m.taxiway = _save(_planar(_photo_mat("asphalt_04", Color(0.95, 0.95, 0.95)), 0.25), "taxiway")
+	# one texture tile = 4 x 4 slabs of 5 m, each turned and shaded a little differently
+	m.apron = _save(_planar(_photo_mat("apron_slab", Color(1, 1, 1)), 0.05), "apron")
+	m.paint_white = _save(_color_mat(Color(0.9, 0.9, 0.88)), "paint_white")
+	m.paint_yellow = _save(_color_mat(Color(0.95, 0.72, 0.1)), "paint_yellow")
+	m.sock_orange = _save(_color_mat(Color(0.95, 0.35, 0.05)), "sock_orange")
+	for lc in [["white", Color(1.0, 0.95, 0.85)], ["green", Color(0.2, 1.0, 0.35)], ["blue", Color(0.25, 0.45, 1.0)]]:
+		var lm := _color_mat(lc[1])
+		lm.emission_enabled = true
+		lm.emission = lc[1]
+		lm.emission_energy_multiplier = 2.5
+		m["light_" + lc[0]] = _save(lm, "airport_light_" + lc[0])
 	# sidewalks: calçada portuguesa on the main streets, basalt cobbles on the others
 	m.sidewalk = _save(_planar(_tex_mat(GRID + "calcada.png", Color(1, 1, 1), 1.0, false), 0.5), "sidewalk")
 	m.sidewalk_variants = []
@@ -252,6 +276,12 @@ func _materials(map: MapData) -> Dictionary:
 			["euphorbia", Color(0.32, 0.46, 0.28)], ["deadwood", Color(0.55, 0.50, 0.44)],
 			["grass_green", Color(0.58, 0.60, 0.33)], ["rock_dark", Color(0.27, 0.25, 0.24)]]:
 		m[spec[0]] = _save(_color_mat(spec[1]), "veg_" + spec[0])
+	# tree pits on the sidewalks: soil, little bushes, flowers (bougainvillea, periwinkle...)
+	for spec in [["pit_dirt", Color(0.30, 0.21, 0.14)], ["pit_green", Color(0.20, 0.42, 0.14)],
+			["pit_green_alt", Color(0.28, 0.50, 0.18)], ["flower_red", Color(0.85, 0.12, 0.15)],
+			["flower_pink", Color(0.92, 0.35, 0.62)], ["flower_white", Color(0.96, 0.95, 0.92)],
+			["flower_yellow", Color(0.98, 0.80, 0.15)], ["flower_purple", Color(0.58, 0.30, 0.75)]]:
+		m[spec[0]] = _save(_color_mat(spec[1]), "veg_" + spec[0])
 	# underwater
 	m.kelp = _save(_sway_mat(Color(0.36, 0.33, 0.12), Color(0.25, 0.38, 0.15), 0.03, 4.0), "uw_kelp")
 	m.kelp_alt = _save(_sway_mat(Color(0.22, 0.42, 0.2), Color(0.35, 0.45, 0.18), 0.025, 4.0), "uw_kelp_alt")
@@ -318,6 +348,15 @@ func _tex_mat(path: String, tint: Color, scale: float, world_triplanar: bool) ->
 	return mat
 
 
+## A Poly Haven photo texture (diffuse + OpenGL normal map) from assets/textures/polyhaven.
+func _photo_mat(id: String, tint: Color) -> StandardMaterial3D:
+	var mat := _tex_mat(PHOTO + id + "_diff.jpg", tint, 1.0, false)
+	mat.normal_enabled = true
+	mat.normal_texture = load(PHOTO + id + "_nor.jpg")
+	mat.normal_scale = 0.8
+	return mat
+
+
 func _planar(mat: StandardMaterial3D, scale: float) -> StandardMaterial3D:
 	mat.uv1_scale = Vector3(scale, scale, 1.0)
 	return mat
@@ -346,6 +385,17 @@ func _noise(size: int, freq: float, octaves: int, seed: int) -> NoiseTexture2D:
 
 func _save(mat: Material, name: String) -> Material:
 	var path := MAT_DIR.path_join(name + ".tres")
+	# big generated images (the sea's height texture) go to their own compressed binary file:
+	# written into the .tres as text they made it over 100 MB, more than GitHub takes
+	if mat is ShaderMaterial:
+		for u in (mat as ShaderMaterial).shader.get_shader_uniform_list():
+			var t: Variant = (mat as ShaderMaterial).get_shader_parameter(u.name)
+			if t is ImageTexture and (t as ImageTexture).resource_path == "":
+				var tp := MAT_DIR.path_join("%s_%s.res" % [name, u.name])
+				if ResourceSaver.save(t, tp, ResourceSaver.FLAG_COMPRESS) == OK:
+					(t as ImageTexture).take_over_path(tp)
+				else:
+					push_error("could not save " + tp)
 	var err := ResourceSaver.save(mat, path)
 	if err != OK:
 		push_error("could not save " + path)

@@ -12,6 +12,8 @@ Outputs in data/espargos/ — all coordinates already in Godot space:
   - meta.json, heightmap.bin (float32, row-major [row=z][col=x], 1 m spacing)
   - buildings.json, roads.json, trees.json, green_areas.json, green_mask.png
   - landmarks.json + building kinds/names and street names from OpenStreetMap (osm_landmarks.py)
+  - airport.json, landcover_a.png, landcover_b.png: the airport levelled into the terrain and
+    OSM land cover (osm_ground.py)
   - rock_mask.png: rugged rock on Morro Curral (mountain.py, which also reshapes the heightmap)
   - coast.json + coast_mask.png: coastline, beaches, ring road and port (coast.py), which also
     reshapes the heightmap and removes what ends up in the sea
@@ -59,7 +61,11 @@ DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Morro
                  "sal-maps/topoexport-A3F501.zip",      # added 10 Dec 2026
                  "sal-maps/topoexport-D230C5.zip",      # added 10 Dec 2026
                  "sal-maps/topoexport-75B70B.zip",      # added 11 Dec 2026: the hill with the antennas
-                 "sal-maps/topoexport-93D6D7.zip"]      # added 11 Dec 2026: open ground (few buildings: placed after 75B70B)
+                 "sal-maps/topoexport-93D6D7.zip",      # added 11 Dec 2026: open ground (few buildings: placed after 75B70B)
+                 "sal-maps/topoexport-E9192D.zip",      # added 14 Dec 2026
+                 "sal-maps/topoexport-3DA637.zip",      # added 14 Dec 2026
+    "sal-maps/topoexport-1A8F06.zip",      # added 15 Dec 2026: south of the airport terminal
+    "sal-maps/topoexport-D22BF5.zip"]      # added 15 Dec 2026: the airport (12 buildings, no runway in the export)
 MERGE_MIN_VOTES = 20            # a translation vote this strong...
 MERGE_VOTE_RATIO = 2.0          # ...and this much above the runner-up means the exports really overlap
 ROOT = Path(__file__).resolve().parent.parent
@@ -646,6 +652,7 @@ def merge_topos(parts, open_buildings=None):
         o_trees = np.array([(x, y) for x, y, *_ in other["trees"]]) if other["trees"] else np.zeros((0, 2))
         tt0, ttop, tsec = (translation_vote(o_trees, ref_trees, lim=3000)
                            if len(o_trees) >= 50 and len(ref_trees) >= 50 else (None, 0.0, 0.0))
+        in_merged, top_o, sec_o = True, 0.0, 1.0
         if top >= MERGE_MIN_VOTES and top >= MERGE_VOTE_RATIO * second:
             _s, R, t, resid, n_inl = align_similarity(cent, ref_cent, t0=t0)
             log(f"merge: export aligned on the merged map with rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.3f}°, "
@@ -666,6 +673,7 @@ def merge_topos(parts, open_buildings=None):
                 log(f"merge: first export on Open Buildings: {ref_on_gob[4]} matches, median {ref_on_gob[3]:.2f} m "
                     f"(votes {ref_on_gob[1]:.0f} vs {ref_on_gob[2]:.0f})")
             to, top_o, sec_o, resid, n_inl = place_on_open_buildings(cent, gob)
+            in_merged = False
             R = np.eye(2)
             t = to - ref_on_gob[0]
             log(f"merge: export overlaps none merged so far (votes {top:.0f} vs {second:.0f}); placed by Open "
@@ -673,7 +681,10 @@ def merge_topos(parts, open_buildings=None):
                 f"median {resid:.2f} m")
             if top_o < MERGE_MIN_VOTES or top_o < 1.3 * sec_o:
                 sys.exit("merge: could not place the export on Open Buildings either")
-        if resid > ALIGN_MAX_RESIDUAL or n_inl < 10:
+        # an export with only a handful of buildings (the airport: 12) can be placed with fewer
+        # matches when the Open Buildings fit is unambiguous (refined score far above any other place)
+        min_inl = 6 if (not in_merged and top_o >= MERGE_MIN_VOTES and sec_o == 0.0 and resid < 1.5) else 10
+        if resid > ALIGN_MAX_RESIDUAL or n_inl < min_inl:
             sys.exit("merge: the exports do not overlap enough to be aligned (need shared buildings)")
         merged_boxes = list(boxes)
         def in_ref(p, m=0.0):
@@ -852,6 +863,39 @@ def merged_heightmap(tris, boxes, W, H, step):
 
 
 # ----------------------------------------------------------------- main -------
+MERCATOR_LAT = 16.76            # degrees: Espargos
+MERCATOR_SQUARE = 0.5           # m: frames this close to square are the newer Web Mercator exports
+
+
+def mercator_scale(topo):
+    """Newer topoexport exports (from 11 Dec 2026: an exact 1042 m square here) are in Web
+    Mercator metres, 1 / cos(latitude) = 4.4 % bigger than true metres on Sal; the older ones (not
+    square) are in true metres. Checked on the data: E9192D fits the east export D230C5 at 0.9575
+    (148 shared buildings, 0.32 m residual) and nothing at 1.0, and 75B70B fits Open Buildings
+    with a 0.44 m median at 0.9575 against 1.71 m at 1.0. Heights are true metres in both."""
+    w, h = topo["frame"]
+    return math.cos(math.radians(MERCATOR_LAT)) if abs(w - h) < MERCATOR_SQUARE else 1.0
+
+
+def scale_part(topo, tris, s):
+    """Scale an export's ground plan (x, y) by s about its origin; heights stay."""
+    if s == 1.0:
+        return topo, tris
+    f = lambda pts: np.asarray(pts, dtype=np.float64) * s
+    topo = dict(topo)
+    topo["buildings"] = [f(p) for p in topo["buildings"]]
+    topo["axes"] = [f(p) for p in topo["axes"]]
+    topo["contours"] = [f(p) for p in topo["contours"]]
+    topo["green"] = [f(p) for p in topo["green"]]
+    topo["heights"] = [(x * s, y * s, hh) for x, y, hh in topo["heights"]]
+    topo["trees"] = [(x * s, y * s, tr, cr) for x, y, tr, cr in topo["trees"]]
+    topo["frame"] = (topo["frame"][0] * s, topo["frame"][1] * s)
+    topo["frame_box"] = tuple(v * s for v in topo["frame_box"])
+    tris = np.array(tris, dtype=np.float64, copy=True)
+    tris[..., :2] *= s
+    return topo, tris
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--topo", action="append", default=None,
@@ -872,9 +916,12 @@ def main():
         for i, z in enumerate(topo_zips):
             zipfile.ZipFile(z).extractall(tmp / f"topo{i}")
             js, binchunk = load_glb(next((tmp / f"topo{i}").rglob("*.glb")))
-            parts.append((load_topo_dxf(next((tmp / f"topo{i}").rglob("*.dxf"))), glb_ground_triangles(js, binchunk)))
+            topo_i = load_topo_dxf(next((tmp / f"topo{i}").rglob("*.dxf")))
+            sc = mercator_scale(topo_i)
+            parts.append(scale_part(topo_i, glb_ground_triangles(js, binchunk), sc))
             log(f"export {Path(z).name}: frame {parts[-1][0]['frame'][0]:.0f} x {parts[-1][0]['frame'][1]:.0f} m, "
-                f"{len(parts[-1][0]['buildings'])} buildings")
+                f"{len(parts[-1][0]['buildings'])} buildings"
+                + (f" (Web Mercator export: scaled by {sc:.4f} to true metres)" if sc != 1.0 else ""))
         zipfile.ZipFile(args.cad).extractall(tmp / "cad")
         cad = load_cad_dxf(next((tmp / "cad").rglob("*.dxf")))
     topo, tri_list, boxes = merge_topos(parts, args.open_buildings)
@@ -1047,6 +1094,10 @@ def main():
 
     # --- OpenStreetMap: landmarks, POI names, street and district names ----------
     landmarks = {"areas": [], "points": [], "places": []}
+    # to_godot reads ox / oz, which the coast step below moves (it pads the heightmap): a copy
+    # fixed to the world frame for the OSM ground step at the end
+    to_godot_fixed = (lambda o_x, o_z: lambda pts: np.stack(
+        [np.asarray(pts, np.float64)[..., 0] + o_x, (src_ymax - np.asarray(pts, np.float64)[..., 1]) + o_z], axis=-1))(ox, oz)
     if Path(args.osm).exists():
         import osm_landmarks
         landmarks = osm_landmarks.apply(args.osm, topo["buildings"], to_godot, h_at, buildings, roads,
@@ -1105,12 +1156,36 @@ def main():
     rows, cols = hm.shape
     size_z = (rows - 1) * GRID_STEP
 
+    # --- OpenStreetMap ground: the airport levelled in, land cover masks -------------------
+    airport, cover_a, cover_b = None, None, None
+    osm_align = getattr(sys.modules.get("osm_landmarks"), "ALIGN", None)
+    if osm_align is not None:
+        import osm_ground
+        airport, cover_a, cover_b = osm_ground.apply(args.osm, osm_align, to_godot_fixed, hm, ox, oz, GRID_STEP,
+                                                     buildings, trees, roads, h_grid, log, coast=coast_mask)
+
+    # road ends that stop short of the road they meet are carried on to touch it
+    import road_snap
+    road_snap.snap(roads, buildings, log=log)
+
+    # one-way streets, lanes, surface (what gets painted), roundabouts, zebra crossings from OSM
+    osm_to_game = None
+    if osm_align is not None:
+        import osm_roads
+        R_, T_ = osm_align
+        to_game = lambda p: to_godot_fixed(np.asarray(p, np.float64).reshape(-1, 2) @ R_.T + T_)
+        probe = np.array([[0.0, 0.0], [1000.0, 0.0], [0.0, 1000.0]])
+        osm_to_game = osm_roads.fit_affine(probe, to_game(probe)).tolist()
+        osm_roads.apply(args.osm, to_game, roads, log=log)
+
     # --- write ---------------------------------------------------------------
     (out / "heightmap.bin").write_bytes(hm.astype("<f4").tobytes())
     meta = {"cols": cols, "rows": rows, "step": GRID_STEP, "origin": [ox, oz],
             "size": [size_x, size_z], "source_zmin": zmin, "max_height": float(hm.max()),
             "cadmapper_aligned": aligned, "export_frames": export_frames,
             "export_names": [Path(z).stem.replace("topoexport-", "") for z in topo_zips]}
+    if osm_to_game is not None:
+        meta["osm_to_game"] = osm_to_game
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     (out / "buildings.json").write_text(json.dumps(buildings))
     (out / "roads.json").write_text(json.dumps(roads))
@@ -1122,6 +1197,11 @@ def main():
     (out / "islands.json").write_text(json.dumps(islands, ensure_ascii=False))
     write_mask(out / "coast_mask.png", coast_mask)
     write_mask(out / "rock_mask.png", rock_mask)
+    if cover_a is not None:
+        osm_ground.write_rgba(out / "landcover_a.png", cover_a)
+        osm_ground.write_rgba(out / "landcover_b.png", cover_b)
+    if airport is not None:
+        (out / "airport.json").write_text(json.dumps(airport, ensure_ascii=False))
     write_green_mask(out / "green_mask.png", meta, green)
     write_debug_png(out / "debug_layout.png", hm, meta, buildings, roads, trees, green)
     log(f"wrote {out}")

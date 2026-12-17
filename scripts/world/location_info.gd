@@ -98,10 +98,12 @@ static func _paved(map: MapData) -> PackedByteArray:
 						mark.call(q)
 					z += map.step
 				x += map.step
+	var paved_polys: Array = []
 	for ar in map.areas:
-		if ar.kind not in ["plaza", "stadium", "pitch"]:
-			continue
-		var poly: PackedVector2Array = ar.polygon
+		if ar.kind in ["plaza", "stadium", "pitch"]:
+			paved_polys.append(ar.polygon)
+	paved_polys.append_array(map.airport.get("paved", []))    # runway, taxiways, apron
+	for poly: PackedVector2Array in paved_polys:
 		var lo := Vector2(INF, INF)
 		var hi := -lo
 		for p in poly:
@@ -118,7 +120,7 @@ static func _paved(map: MapData) -> PackedByteArray:
 	return mask
 
 
-## True on roads, sidewalks, plazas (vehicle grip).
+## True on roads, sidewalks, plazas, the airport's pavement (vehicle grip).
 func paved(p: Vector2) -> bool:
 	if paved_mask.is_empty():
 		return true

@@ -42,6 +42,29 @@ var summit_walls: Array = []
 # radii: Vector2, plateau (height), plateau_rel, outline: PackedVector2Array}; bridges
 # {name, kind (suspension/foot), a, b: Vector3 (x, height, z), width}
 var islands: Array = []
+## The airport (tools/osm_ground.py), empty without one: name, runways [{ref, width, line}],
+## taxiways [{ref, width, line}], aprons [PackedVector2Array], stands [{ref, line}],
+## holding [{pos, dir}], paved [PackedVector2Array], aerodrome (PackedVector2Array);
+## lines are PackedVector2Array in map x/z.
+var airport: Dictionary = {}
+
+static var _shared: MapData
+static var _shared_lock := Mutex.new()
+
+
+## The game's one copy of the map data (63 MB): loaded on first use, from any thread.
+static func shared() -> MapData:
+	_shared_lock.lock()
+	if _shared == null:
+		var m := MapData.new()
+		m.load_dir("res://data/espargos")
+		_shared = m
+	_shared_lock.unlock()
+	return _shared
+
+var _airport_grown := {}     # margin -> [[Rect2, PackedVector2Array], ...]
+var landcover_a_path := ""    # RGBA: sand, scrub, bare rock, quarry (osm_ground.py)
+var landcover_b_path := ""    # RGBA: salt pan, farmland, wetland, shingle
 var bridges: Array = []
 
 var _road_hash := {}         # Vector2i -> Array[Vector3i(road, seg, 0)]
@@ -117,6 +140,10 @@ func load_dir(dir: String) -> Error:
 			"id": int(r.id), "class": String(r["class"]), "width": float(r.width),
 			"sidewalk": bool(r.sidewalk), "sidewalk_width": float(r.sidewalk_width), "points": pts,
 			"name": String(r.get("name", "")), "building_density": float(r.get("building_density", 0.0)),
+			# from OSM (osm_roads.py): one-way (1 along the points, -1 against), lanes, paint
+			"oneway": int(r.get("oneway", 0)), "lanes": int(r.get("lanes", 0)),
+			"markings": bool(r.get("markings", false)), "roundabout": bool(r.get("roundabout", false)),
+			"surface": String(r.get("surface", "")), "crossings": _v2s(r.get("crossings", [])),
 		})
 	for t in _read_json(dir.path_join("trees.json")):
 		trees.append({"pos": Vector3(t.pos[0], t.pos[1], t.pos[2]), "trunk": float(t.trunk), "crown": float(t.crown)})
@@ -182,6 +209,12 @@ func load_dir(dir: String) -> Error:
 		for b in isl.bridges:
 			bridges.append({"name": String(b.name), "kind": String(b.kind), "width": float(b.width),
 				"a": Vector3(b.a[0], b.a[2], b.a[1]), "b": Vector3(b.b[0], b.b[2], b.b[1])})
+	if FileAccess.file_exists(dir.path_join("airport.json")):
+		_load_airport(_read_json(dir.path_join("airport.json")))
+	for k in ["a", "b"]:
+		var lp := dir.path_join("landcover_%s.png" % k)
+		if FileAccess.file_exists(lp):
+			set("landcover_%s_path" % k, lp)
 	StadiumBuilder.prepare(self)    # no houses inside the stadium, level ground under the stand
 	_build_hashes()
 	# the stadium car park (needs the road hash to find its patch of land)
@@ -192,6 +225,39 @@ func load_dir(dir: String) -> Error:
 			lc += q
 		areas.append({"kind": "parking", "name": "", "polygon": lot.poly, "center": lc / (lot.poly as PackedVector2Array).size()})
 	return OK
+
+
+static func _v2s(a: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for q in a:
+		out.append(Vector2(q[0], q[1]))
+	return out
+
+
+func _load_airport(j: Dictionary) -> void:
+	var v2 := func(arr: Array) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for p in arr:
+			out.append(Vector2(p[0], p[1]))
+		return out
+	var lines := func(arr: Array) -> Array:
+		var out := []
+		for e in arr:
+			var d := {"ref": String(e.get("ref", "")), "line": v2.call(e.line)}
+			if e.has("width"):
+				d.width = float(e.width)
+			out.append(d)
+		return out
+	airport = {
+		"name": String(j.get("name", "Aeroporto")), "iata": String(j.get("iata", "")),
+		"runways": lines.call(j.get("runways", [])), "taxiways": lines.call(j.get("taxiways", [])),
+		"stands": lines.call(j.get("stands", [])),
+		"aprons": j.get("aprons", []).map(func(a: Array) -> PackedVector2Array: return v2.call(a)),
+		"paved": j.get("paved", []).map(func(a: Array) -> PackedVector2Array: return v2.call(a)),
+		"aerodrome": v2.call(j.get("aerodrome", [])),
+		"holding": j.get("holding", []).map(func(h: Dictionary) -> Dictionary:
+			return {"pos": Vector2(h.pos[0], h.pos[1]), "dir": Vector2(h.dir[0], h.dir[1])}),
+	}
 
 
 ## Development island by kind ("gym", "zoo", "museum"), or an empty dictionary.
@@ -247,6 +313,24 @@ func _load_coast(c: Dictionary) -> void:
 
 
 ## True inside the port apron (quay), grown by `margin`.
+## On the airport's runway, taxiways or apron, or within margin metres of them.
+func on_airport(p: Vector2, margin := 0.0) -> bool:
+	if not _airport_grown.has(margin):
+		var list := []
+		for poly: PackedVector2Array in airport.get("paved", []):
+			var grown: Array = [poly] if margin <= 0.0 else Geometry2D.offset_polygon(poly, margin)
+			for g: PackedVector2Array in grown:
+				var r := Rect2(g[0], Vector2.ZERO)
+				for q in g:
+					r = r.expand(q)
+				list.append([r, g])
+		_airport_grown[margin] = list
+	for e: Array in _airport_grown[margin]:
+		if (e[0] as Rect2).has_point(p) and Geometry2D.is_point_in_polygon(p, e[1]):
+			return true
+	return false
+
+
 func in_port(p: Vector2, margin := 0.0) -> bool:
 	if port.is_empty():
 		return false
@@ -331,6 +415,35 @@ func road_clearance(p: Vector2, include_sidewalk := true, exclude := -1) -> floa
 					half += road.sidewalk_width
 				best = minf(best, p.distance_to(q) - half)
 	return best
+
+
+## Road paint at p (on road `own`, running along `t`) would lie on a junction: on the surface of
+## a road that crosses this one and is at least as important. Continuations of the same street
+## (lying along it) and smaller side streets don't stop the lines.
+func paint_blocked(p: Vector2, own: int, t: Vector2, clear: float) -> bool:
+	var rank := func(r: Dictionary) -> float:
+		return (2.0 if r["class"] == "major" else (1.0 if r["class"] == "minor" else 0.0)) + float(r.width) * 0.01
+	var mine: float = rank.call(roads[own])
+	var cell := _cell(p)
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			for e in _road_hash.get(cell + Vector2i(dx, dz), []):
+				if e.x == own:
+					continue
+				var road: Dictionary = roads[e.x]
+				var a: Vector3 = road.points[e.y]
+				var b: Vector3 = road.points[e.y + 1]
+				var a2 := Vector2(a.x, a.z)
+				var b2 := Vector2(b.x, b.z)
+				var q := Geometry2D.get_closest_point_to_segment(p, a2, b2)
+				if p.distance_to(q) - float(road.width) * 0.5 >= clear:
+					continue
+				var d := (b2 - a2)
+				if d.length() > 0.01 and absf(d.normalized().dot(t)) > 0.94:
+					continue
+				if float(rank.call(road)) >= mine:
+					return true
+	return false
 
 
 ## Index of the road whose surface is nearest to p (or -1 when none is within a cell).

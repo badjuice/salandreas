@@ -9,6 +9,11 @@ uniform sampler2D noise_detail : filter_linear_mipmap, repeat_enable;
 uniform sampler2D green_mask : filter_linear, repeat_disable;
 uniform sampler2D coast_mask : filter_linear, repeat_disable;
 uniform sampler2D rock_mask : filter_linear, repeat_disable;
+// OpenStreetMap land cover (tools/osm_ground.py); black (none) when the map has no OSM data
+//   a: R sand · G scrub, groves · B bare rock, scree · A quarry, landfill
+//   b: R salt pans · G farmland · B wetland, pools · A shingle
+uniform sampler2D landcover_a : filter_linear, repeat_disable, hint_default_black;
+uniform sampler2D landcover_b : filter_linear, repeat_disable, hint_default_black;
 uniform float sea_level = 0.0;
 uniform vec2 map_origin = vec2(-464.5, -461.5);
 uniform vec2 map_size = vec2(930.0, 924.0);
@@ -33,6 +38,18 @@ uniform float patch_amount : hint_range(0.0, 1.0) = 0.92;
 uniform vec3 beach_color : source_color = vec3(0.93, 0.85, 0.66);
 uniform vec3 wet_sand_color : source_color = vec3(0.62, 0.53, 0.40);
 uniform vec3 sea_bed_color : source_color = vec3(0.55, 0.60, 0.52);
+uniform vec3 dune_color : source_color = vec3(0.88, 0.76, 0.54);
+uniform vec3 scrub_color : source_color = vec3(0.40, 0.40, 0.27);
+uniform vec3 bare_rock_color : source_color = vec3(0.47, 0.42, 0.37);
+// photo texture for the bare stony plains (Poly Haven "Dry Ground Rocks", CC0); white = none
+uniform sampler2D bare_rock_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white;
+uniform float bare_rock_tile = 3.0;   // metres per texture tile up close
+uniform vec3 quarry_color : source_color = vec3(0.74, 0.70, 0.62);
+uniform vec3 salt_color : source_color = vec3(0.94, 0.91, 0.89);
+uniform vec3 salt_pink : source_color = vec3(0.90, 0.74, 0.74);
+uniform vec3 farm_color : source_color = vec3(0.50, 0.37, 0.26);
+uniform vec3 wetland_color : source_color = vec3(0.33, 0.33, 0.27);
+uniform vec3 shingle_color : source_color = vec3(0.60, 0.58, 0.54);
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -66,6 +83,46 @@ void fragment() {
 	bed = mix(bed, sea_bed_color * vec3(0.7, 0.85, 0.65), smoothstep(0.55, 0.75, n_large) * smoothstep(-2.0, -5.0, y) * 0.6);
 	col = mix(col, bed, coast * smoothstep(-0.4, -2.5, y));
 
+	// --- OpenStreetMap land cover ------------------------------------------------------
+	vec4 lca = texture(landcover_a, muv);
+	vec4 lcb = texture(landcover_b, muv);
+	// broken edges: the masks are 2 m cells, real patches fray into the ground round them
+	float fray = (n_mid - 0.5) * 0.5 + (n_fine - 0.5) * 0.2;
+	lca = clamp((lca - 0.5 + fray) * 2.5 + 0.5, 0.0, 1.0) * step(0.02, lca);
+	lcb = clamp((lcb - 0.5 + fray) * 2.5 + 0.5, 0.0, 1.0) * step(0.02, lcb);
+	// sand: pale, with wind ripples
+	float wind = sin(dot(world_pos.xz, vec2(0.55, 0.83)) * 3.1 + n_mid * 6.0) * 0.5 + 0.5;
+	col = mix(col, dune_color * (0.9 + 0.1 * wind) * (0.94 + 0.1 * n_fine), lca.r);
+	// scrub: dark tussocks scattered on dry ground
+	float tussock = smoothstep(0.55, 0.7, texture(noise_detail, world_pos.xz / 1.7 + vec2(0.3, 0.6)).r);
+	col = mix(col, mix(col * 0.95, scrub_color * (0.8 + 0.3 * n_fine), tussock * 0.85), lca.g);
+	// bare rock: grey-brown slabs with dark cracks
+	float crack = smoothstep(0.47, 0.5, n_mid) * (1.0 - smoothstep(0.5, 0.53, n_mid));
+	// two scales of the photo, the far one turned, blended by noise so the tiling doesn't show
+	vec2 ruv = world_pos.xz / bare_rock_tile;
+	vec3 rock_a = texture(bare_rock_tex, ruv).rgb;
+	vec3 rock_b = texture(bare_rock_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * ruv / 3.7 + vec2(0.31, 0.17)).rgb;
+	vec3 rock_photo = mix(rock_a, rock_b, smoothstep(0.3, 0.7, n_mid) * 0.6 + 0.2);
+	// keep the plain's colour from far off, the photo's detail up close; big patches lighter/darker
+	vec3 rock_plain = bare_rock_color * (0.8 + 0.35 * n_large) * (1.0 - 0.25 * crack);
+	vec3 rock_tex = rock_photo / max(dot(rock_photo, vec3(0.333)), 0.05) * dot(rock_plain, vec3(0.333));
+	rock_tex = mix(rock_tex, rock_photo * (0.85 + 0.3 * n_large), 0.6);
+	col = mix(col, rock_tex, lca.b);
+	// quarry / landfill: pale churned gravel
+	col = mix(col, quarry_color * (0.82 + 0.3 * n_fine) * (0.9 + 0.15 * n_mid), lca.a);
+	// salt pans: white crust in polygons, pink brine in the hollows
+	float cells = smoothstep(0.42, 0.58, texture(noise_detail, world_pos.xz / 3.5).r);
+	col = mix(col, mix(salt_pink, salt_color, cells) * (0.95 + 0.05 * n_fine), lcb.r);
+	// farmland: tilled rows, a little green in them
+	float rows = sin(world_pos.x * 2.2 + world_pos.z * 0.4) * 0.5 + 0.5;
+	vec3 farm = mix(farm_color * (0.85 + 0.25 * rows), patch_green * 0.9, smoothstep(0.6, 0.8, n_mid) * 0.5);
+	col = mix(col, farm * (0.92 + 0.12 * n_fine), lcb.g);
+	col = mix(col, wetland_color * (0.85 + 0.25 * n_mid), lcb.b);
+	// shingle: grey pebbles
+	float pebble = texture(noise_detail, world_pos.xz * 2.7).r;
+	col = mix(col, shingle_color * (0.7 + 0.5 * pebble), lcb.a);
+	float bare_cover = max(max(lca.r, lca.b), max(max(lca.a, lcb.r), lcb.a));
+
 	float slope = 1.0 - clamp(world_normal.y, 0.0, 1.0);
 	float rocky = texture(rock_mask, muv).r;
 	// rock colour: plain rock in town, volcanic tones on the mountain
@@ -88,6 +145,7 @@ void fragment() {
 	float patch_mask = smoothstep(0.57, 0.63, edge);
 	patch_mask *= (1.0 - beach) * (1.0 - rocky) * (1.0 - smoothstep(0.05, 0.16, slope));
 	patch_mask *= smoothstep(2.5, 4.0, y);
+	patch_mask *= 1.0 - bare_cover;          // no grass on sand, rock, quarries or salt
 	float tuft = texture(noise_detail, world_pos.xz * vec2(3.1, 2.3) + vec2(0.11, 0.83)).r;
 	vec3 grassy = mix(patch_straw, patch_green, smoothstep(0.3, 0.75, n_large * 0.6 + n_mid * 0.6));
 	grassy *= (0.72 + 0.5 * tuft) * (0.9 + 0.2 * n_fine);

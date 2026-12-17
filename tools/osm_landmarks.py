@@ -55,6 +55,8 @@ def classify(t):
     return None, 0
 
 
+ALIGN = None    # (R, T) of the last accepted alignment: osm_ground.py reuses it
+
 # names we write differently from OSM (local usage): the hill is Morro Curral, as its street
 NAME_FIXES = {"Monte Curral": "Morro Curral"}
 
@@ -294,6 +296,8 @@ def apply(osm_path, topo_buildings_src, to_godot, h_at, buildings, roads, align,
     if resid > ALIGN_MAX_RESIDUAL or n_inl < 50:
         log("WARNING: OSM alignment rejected; no landmarks")
         return None
+    global ALIGN
+    ALIGN = (R, T)
 
     def G(p):   # OSM local metres -> Godot XZ
         return to_godot(np.asarray(p) @ R.T + T)

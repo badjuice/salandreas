@@ -6,6 +6,7 @@ extends RefCounted
 ##     the road, away from junctions, buildings and walls, at least 30 m apart; the first
 ##     one (an aluguer) close to where the player starts (GTA always leaves a car nearby)
 ##   cars: eight of each model in town
+##   the Ferrarghini supercar: two, at the kerb in town
 ##   quad and bike: four each on dirt off the edge of town, beach tracks and the hills
 ##   the barren lands (far from any road or house): off-roaders, pickups and wagons left out
 ##     in the desert, so walking out there is never a dead end
@@ -19,6 +20,7 @@ const CARS_EACH := 8
 const BARREN := ["brutus_monstro", "ventania_450", "duna_cruiser", "nakato_hilo", "brutus_monstro", "ventania_450", "duna_cruiser", "nakato_hilo"]
 const BARREN_GAP := 90.0
 const OFFROAD_EACH := 4
+const SUPER_EACH := 2
 
 
 ## [{id, pos: Vector3, yaw, color: Color}]
@@ -102,6 +104,17 @@ static func compute(map: MapData, player_spawn := Vector3.INF) -> Array:
 				spot["barren"] = true
 				out.append(spot)
 				barren.remove_at(i)
+				break
+	# the supercar: a couple parked in town, picked last so every other spot stays where it was
+	for k in SUPER_EACH:
+		var tries := 0
+		while tries < 400 and not kerb.is_empty():
+			tries += 1
+			var i := rng.randi_range(0, kerb.size() - 1)
+			var c: Dictionary = kerb[i]
+			if _far_enough(out, c.pos, CAR_GAP):
+				out.append(_spot("ferrarghini", c, out.size()))
+				kerb.remove_at(i)
 				break
 	return out
 

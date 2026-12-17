@@ -64,6 +64,8 @@ static func build(id: String, mats: Dictionary) -> RigidBody3D:
 			d = _quad(mb, mats, spec)
 		"bike":
 			d = _bike(mb, mats, spec)
+		"super":
+			d = _ferrarghini(mb, mats, spec)
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	body.mesh = mb.commit()
@@ -419,13 +421,13 @@ static func _wheel_mesh(r: float, w: float, dual: bool, mats: Dictionary) -> Arr
 ## Door mesh builder in hinge-local space: panel from u0 (front, at the hinge) to u1, v0..v1 on
 ## side x (outer face), window frame `win` (u, v) above it.
 static func _door(mats: Dictionary, hinge_u: float, _hinge_x: float, u0: float, u1: float, v0: float, v1: float,
-		win: PackedVector2Array, side: float) -> MeshBuilder:
+		win: PackedVector2Array, side: float, hinge_v := 0.0) -> MeshBuilder:
 	var mb := MeshBuilder.new()
 	var t := 0.06
 	var xo := side * 0.012
 	var xi := -side * t
 	var to_local := func(u: float, v: float, x: float) -> Vector3:
-		return P(u - hinge_u, v, x)
+		return P(u - hinge_u, v - hinge_v, x)
 	# outer skin in paint, inner trim panel in interior grey
 	var outer: Vector3 = Vector3.RIGHT * side
 	var c: Array[Vector3] = [to_local.call(u1, v0, xo), to_local.call(u0, v0, xo), to_local.call(u0, v1, xo), to_local.call(u1, v1, xo)]
@@ -703,6 +705,65 @@ static func _cruiser(mb: MeshBuilder, mats: Dictionary, spec: Dictionary) -> Dic
 		"seat": seat, "door_spot": P(-0.4, 0, -hw - 0.55), "engine": P(1.7, 0.85, 0),
 		"badges": [[P(-2.585, 0.66, 0.0), 0.0, 0.075]], "doors": doors, "spare": P(-2.62, 1.12, 0.0),
 		"half": Vector3(hw, 1.05, 2.5),
+	}
+
+
+## Mid-engined supercar after the Italian ones: a low wedge, cab-forward canopy, engine
+## cover with louvres behind it, side intakes ahead of the rear wheels, a rear wing, diffuser
+## and four tailpipes, slit headlights, scissor doors.
+static func _ferrarghini(mb: MeshBuilder, mats: Dictionary, spec: Dictionary) -> Dictionary:
+	var hw := 0.88
+	var r: float = spec.radius
+	var axles: Array = spec.axles
+	var lo := _arched(-2.0, 2.0, r, axles, r + 0.03, r,
+		[Vector2(2.04, 0.40), Vector2(2.0, 0.5), Vector2(1.7, 0.64), Vector2(0.85, 0.76), Vector2(-0.7, 0.80),
+			Vector2(-1.95, 0.86), Vector2(-2.03, 0.78), Vector2(-2.05, 0.42)])
+	_extrude(mb, mats.paint, lo, -hw, hw)
+	var gh := PackedVector2Array([Vector2(-0.75, 0.80), Vector2(0.85, 0.76), Vector2(0.1, 1.12), Vector2(-0.55, 1.11)])
+	_ub2(mb, mats.paint, axles[0], 0.715, hw - 0.14, 0.78, 0.05, 0.26)            # front fender bulges
+	_greenhouse(mb, mats, gh, hw - 0.08, {1: mats.glass, 2: mats.paint, 3: mats.glass}, [-0.36], 0.07)
+	var deck := func(u: float) -> float:
+		return 0.80 + (-0.7 - u) / 1.25 * 0.06
+	# engine cover louvres, rear wing on struts
+	for k in 6:
+		var u := -0.92 - k * 0.17
+		_ub(mb, mats.trim, u, deck.call(u) + 0.008, 0.0, 0.06, 0.016, 0.95)
+	_ub(mb, mats.trim, -1.84, 1.03, 0.0, 0.34, 0.035, hw * 1.85)
+	for s: float in [-1.0, 1.0]:
+		_ub(mb, mats.trim, -1.82, 0.95, s * 0.52, 0.14, 0.16, 0.035)
+		_ub(mb, mats.trim, -1.84, 1.0, s * hw * 0.92, 0.36, 0.12, 0.02)          # wing end plates
+	# nose: splitter, intakes, slit headlights, a black stripe up the bonnet
+	_ub(mb, mats.trim, 1.92, 0.22, 0.0, 0.3, 0.05, hw * 2.02)
+	_ub(mb, mats.trim, 2.0, 0.32, 0.0, 0.1, 0.12, hw * 1.2)
+	_ub2(mb, mats.trim, 1.97, 0.33, 0.62, 0.12, 0.14, 0.42)
+	_ub2(mb, mats.head, 1.86, 0.53, 0.6, 0.26, 0.045, 0.34)
+	_ub2(mb, mats.trim, 1.86, 0.5, 0.6, 0.27, 0.025, 0.36)
+	# sills and side intakes
+	_ub2(mb, mats.trim, 0.0, 0.25, hw - 0.03, 1.66, 0.15, 0.1)
+	_ub2(mb, mats.trim, -0.6, 0.52, hw + 0.004, 0.42, 0.22, 0.012)
+	_ub2(mb, mats.trim, -0.75, 0.86, hw - 0.1, 0.3, 0.08, 0.08)                   # roof-side scoops
+	# tail: lights, mesh, diffuser with fins, four tailpipes
+	_lights_rear(mb, mats, -2.035, 0.7, 0.6, 0.38, 0.06)
+	_ub(mb, mats.trim, -2.04, 0.5, 0.0, 0.03, 0.2, hw * 1.5)
+	_ub(mb, mats.trim, -1.88, 0.22, 0.0, 0.34, 0.07, hw * 1.75)
+	for k in 5:
+		_ub(mb, mats.trim, -1.95, 0.3, -0.5 + k * 0.25, 0.22, 0.12, 0.02)
+	for x: float in [-0.26, -0.13, 0.13, 0.26]:
+		_tube(mb, mats.chrome, P(-1.98, 0.38, x), P(-2.08, 0.38, x), 0.04, 8)
+	var seat := P(-0.12, 0.2, -0.38)       # sitting low: the headrests stay under the roof
+	_interior(mb, mats, seat, hw - 0.08, 0.12, 0.5, [])
+	var doors := {}
+	var win := PackedVector2Array([Vector2(-0.3, 0.8), Vector2(0.72, 0.77), Vector2(0.16, 1.06), Vector2(-0.3, 1.07)])
+	# scissor doors: hinged at the front, low on the A-pillar, they swing up (Vehicle.set_door)
+	doors["DoorL"] = {"hinge": P(0.8, 0.62, -hw), "mb": _door(mats, 0.8, -hw, 0.8, -0.34, 0.3, 0.77, win, -1.0, 0.62)}
+	doors["DoorR"] = {"hinge": P(0.8, 0.62, hw), "mb": _door(mats, 0.8, hw, 0.8, -0.34, 0.3, 0.77, win, 1.0, 0.62)}
+	_ub(mb, mats.trim, 0.23, 0.54, -hw - 0.006, 1.1, 0.46, 0.004)
+	_ub(mb, mats.trim, 0.23, 0.54, hw + 0.006, 1.1, 0.46, 0.004)
+	return {
+		"shapes": [[P(0.0, 0.56, 0), Vector3(hw * 2, 0.5, 4.05)], [P(-0.2, 0.95, 0), Vector3(hw * 1.6, 0.3, 1.3)]],
+		"seat": seat, "door_spot": P(-0.15, 0, -hw - 0.55), "engine": P(-1.3, 0.6, 0),
+		"badges": [[P(-2.06, 0.6, 0.0), 0.0, 0.055]], "doors": doors,
+		"half": Vector3(hw, 0.6, 2.05),
 	}
 
 

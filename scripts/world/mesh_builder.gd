@@ -65,7 +65,11 @@ func commit() -> ArrayMesh:
 		arr[Mesh.ARRAY_VERTEX] = s.v
 		arr[Mesh.ARRAY_NORMAL] = s.n
 		arr[Mesh.ARRAY_TEX_UV] = s.uv
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		# shared corners become one vertex (a grid of quads has a sixth of the vertices)
+		var st := SurfaceTool.new()
+		st.create_from_arrays(arr)
+		st.index()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, st.commit_to_arrays())
 		mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 	return mesh
 

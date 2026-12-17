@@ -18,15 +18,28 @@ func _ready() -> void:
 	mm.use_custom_data = not custom.is_empty()
 	mm.mesh = instance_mesh
 	mm.instance_count = n
+	# one buffer upload instead of a call per instance: rows of the 3x4 matrix, then custom
+	var stride := 16 if mm.use_custom_data else 12
+	var buf := PackedFloat32Array()
+	buf.resize(n * stride)
+	var t := transforms
 	for i in n:
 		var o := i * 12
-		var t := transforms
-		mm.set_instance_transform(i, Transform3D(
-			Vector3(t[o], t[o + 1], t[o + 2]), Vector3(t[o + 3], t[o + 4], t[o + 5]),
-			Vector3(t[o + 6], t[o + 7], t[o + 8]), Vector3(t[o + 9], t[o + 10], t[o + 11])))
+		var d := i * stride
+		buf[d] = t[o]; buf[d + 1] = t[o + 3]; buf[d + 2] = t[o + 6]; buf[d + 3] = t[o + 9]
+		buf[d + 4] = t[o + 1]; buf[d + 5] = t[o + 4]; buf[d + 6] = t[o + 7]; buf[d + 7] = t[o + 10]
+		buf[d + 8] = t[o + 2]; buf[d + 9] = t[o + 5]; buf[d + 10] = t[o + 8]; buf[d + 11] = t[o + 11]
 		if mm.use_custom_data:
-			mm.set_instance_custom_data(i, Color(custom[i * 4], custom[i * 4 + 1], custom[i * 4 + 2], custom[i * 4 + 3]))
+			buf[d + 12] = custom[i * 4]; buf[d + 13] = custom[i * 4 + 1]
+			buf[d + 14] = custom[i * 4 + 2]; buf[d + 15] = custom[i * 4 + 3]
+	if n > 0:
+		mm.buffer = buf
 	multimesh = mm
+	# the game never saves the world again: drop the second copy (the bake runs headless and
+	# keeps it, it is what gets saved)
+	if DisplayServer.get_name() != "headless":
+		transforms = PackedFloat32Array()
+		custom = PackedFloat32Array()
 
 
 static func pack(xforms: Array, center: Vector3) -> PackedFloat32Array:

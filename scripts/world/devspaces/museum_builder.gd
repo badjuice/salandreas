@@ -240,8 +240,13 @@ static func _model(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData
 	var lo := map.sea_level - 8.0
 	var to_model := func(x: float, z: float, h: float) -> Vector3:
 		return Vector3(g.x + (x - mid.x) * s, top + 0.02 + (maxf(h, lo) - lo) * s * MODEL_VEX, g.z + (z - mid.y) * s)
-	# terrain
-	var k := 4
+	# terrain: a 16 m grid (27 cm on the table) with smooth normals, so neighbouring triangles
+	# share their corners
+	var k := 8
+	var vnorm := func(c: int, r: int) -> Vector3:
+		var dx := (map.h(c + k, r) - map.h(c - k, r)) * MODEL_VEX
+		var dz := (map.h(c, r + k) - map.h(c, r - k)) * MODEL_VEX
+		return Vector3(-dx, 4.0 * k * map.step, -dz).normalized()
 	for r in range(0, map.rows - 1, k):
 		var r2 := mini(r + k, map.rows - 1)
 		for c in range(0, map.cols - 1, k):
@@ -257,11 +262,12 @@ static func _model(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData
 			var b: Vector3 = to_model.call(x1, z0, hs[1])
 			var cc: Vector3 = to_model.call(x1, z1, hs[2])
 			var d: Vector3 = to_model.call(x0, z1, hs[3])
-			for t in [[a, b, cc], [a, cc, d]]:
-				var n: Vector3 = (t[2] - t[0]).cross(t[1] - t[0]).normalized()
-				if n.y < 0.0:
-					n = -n
-				mb.add_tri(mats.model_ground, t[0], t[1], t[2], n)
+			var na: Vector3 = vnorm.call(c, r)
+			var nb: Vector3 = vnorm.call(c2, r)
+			var nc: Vector3 = vnorm.call(c2, r2)
+			var nd: Vector3 = vnorm.call(c, r2)
+			mb.add_tri(mats.model_ground, a, b, cc, Vector3.UP, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, false, na, nb, nc)
+			mb.add_tri(mats.model_ground, a, cc, d, Vector3.UP, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, false, na, nc, nd)
 	# sea
 	var sy: float = to_model.call(0.0, 0.0, map.sea_level).y
 	mb.add_quad(mats.water, Vector3(g.x - w.x * 0.5, sy, g.z - w.y * 0.5), Vector3(g.x + w.x * 0.5, sy, g.z - w.y * 0.5),
@@ -313,9 +319,11 @@ static func _model(mb: MeshBuilder, labels: Node, mats: Dictionary, map: MapData
 ## Where the vehicles are parked (VehicleSpawns): a pin in the model's colour per spot, a
 ## little block turned the way the vehicle faces (no legend: the colours are the models').
 const PIN_MATS := {"nakato_aluguer": "dev_white", "nakato_hilo": "dev_red", "duna_cruiser": "dev_green",
-	"nakato_dynamo": "dev_blue", "brutus_monstro": "dev_orange", "ventania_450": "dev_yellow"}
+	"nakato_dynamo": "dev_blue", "brutus_monstro": "dev_orange", "ventania_450": "dev_yellow",
+	"ferrarghini": "dev_purple"}
 const PIN_COLORS := {"dev_white": Color(0.95, 0.95, 0.95), "dev_red": Color(0.95, 0.3, 0.25), "dev_green": Color(0.4, 0.85, 0.4),
-	"dev_blue": Color(0.35, 0.6, 1.0), "dev_orange": Color(1.0, 0.65, 0.2), "dev_yellow": Color(1.0, 0.9, 0.25)}
+	"dev_blue": Color(0.35, 0.6, 1.0), "dev_orange": Color(1.0, 0.65, 0.2), "dev_yellow": Color(1.0, 0.9, 0.25),
+	"dev_purple": Color(0.7, 0.4, 0.95)}
 
 
 static func _vehicle_pins(mb: MeshBuilder, mats: Dictionary, map: MapData, to_model: Callable) -> void:

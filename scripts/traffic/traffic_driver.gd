@@ -5,7 +5,9 @@ extends Node
 ##   - looks ahead with three rays; slows down behind whatever is in the lane (the player,
 ##     another car, a pedestrian) and stops short of it, sounding the horn if it stays
 ##   - after waiting a couple of seconds behind something that doesn't move, pulls out into
-##     the other lane to go round it if that lane looks clear, then back in
+##     the other lane to go round it if that lane looks clear, then back in; the longer it
+##     waits the less it minds: it squeezes past with less room, then backs off and turns
+##     round (or takes another road) rather than sit there (each driver has their patience)
 ##   - at the end of a road takes one of the roads that continue (mostly the straightest)
 ##   - stuck (hung on a curb, wedged against a wall, nosed into the sand) for a few seconds:
 ##     backs off with the wheel the other way, then heads for the nearest road and carries on
@@ -17,7 +19,10 @@ extends Node
 const LOOK_RAYS := [-0.75, 0.0, 0.75]
 const STUCK_AFTER := 2.5            # seconds not moving while wanting to
 const REVERSE_FOR := 1.6
-const MODEL_PACE := {"nakato_dynamo": 0.75, "nakato_aluguer": 0.9}
+const SQUEEZE_AFTER := 4.0          # s past its patience: pulls out with only a short gap ahead
+const GIVE_UP_AFTER := 9.0          # s past its patience: backs off and turns round
+const GIVE_UP_REVERSE := 2.2
+const MODEL_PACE := {"nakato_dynamo": 0.75, "nakato_aluguer": 0.9, "ferrarghini": 1.2}
 const SPEEDS := {RoadGraph.Kind.MAJOR: 12.5, RoadGraph.Kind.RING: 15.0, RoadGraph.Kind.MINOR: 8.5,
 	RoadGraph.Kind.UNKNOWN: 7.0, RoadGraph.Kind.PATH: 5.0}
 
@@ -45,6 +50,10 @@ var _stuck_t := 0.0
 var _reverse_t := 0.0
 var _rev_steer := 0.0
 var unstuck := 0                     # times it had to back off and find the road again
+var patience := 2.5                  # s behind something before trying to get round it
+var _blocked := 0.0                  # s held up behind something (decays when moving)
+var _give_up := false                # backing off from a jam: turn round afterwards
+var gave_up := 0                     # times it gave up on a jam and turned round
 
 
 func setup(vehicle: Vehicle, driver: Pedestrian, g: RoadGraph, r: int, at_s: float, d: int, rng: RandomNumberGenerator) -> void:
@@ -56,7 +65,8 @@ func setup(vehicle: Vehicle, driver: Pedestrian, g: RoadGraph, r: int, at_s: flo
 	dir = d
 	_rng.seed = rng.randi()
 	cruise = pace(_rng) * float(MODEL_PACE.get(v.model_id, 1.0))
-	lane = clampf(graph.widths[road] * 0.25, 1.3, 2.4)
+	patience = _rng.randf_range(2.0, 5.0)
+	lane = graph.lane_offset(road)
 	_offset = lane
 	v.ai = self
 	v.set_driver(body)
@@ -85,8 +95,12 @@ func _refind(radius: float) -> bool:
 			_next = []
 			_dead_end = false
 			_pass = 0.0
-			lane = clampf(graph.widths[road] * 0.25, 1.3, 2.4)
+			lane = graph.lane_offset(road)
+			if turning_round > 0.0:
+				return true         # mid U-turn: keep the way we are turning to
 			dir = -1 if graph.tangent(road, s, 1).dot(fwd) < 0.0 else 1
+			if not graph.allowed(road, dir):
+				dir = -dir          # facing the wrong way down a one-way street: turn with it
 			return true
 	return false
 
@@ -142,6 +156,9 @@ func _physics_process(delta: float) -> void:
 		v.steer_input = _rev_steer
 		if _reverse_t <= 0.0:
 			_refind(25.0)
+			if _give_up:
+				_give_up = false
+				_turn_round()
 		return
 	# --- target speed: road class, bends ahead -------------------------------------------
 	var want: float = float(SPEEDS.get(graph.kinds[road], 7.0)) * cruise
@@ -167,13 +184,25 @@ func _physics_process(delta: float) -> void:
 	# --- overtaking ---------------------------------------------------------------------------
 	if spd < 0.6 and block < 9.0 and _pass <= 0.0:
 		_wait += delta
+		_blocked += delta
 		_honk += delta
-		v.horn = _honk > 1.5 and _honk < 2.0
-		if _wait > 2.5 and _lane_clear(hs):
+		v.horn = (_honk > 1.5 and _honk < 2.0) or (_blocked > patience + 3.0 and fmod(_honk, 3.0) < 0.3)
+		var two_way := graph.allowed(road, -dir) or graph.lane_offset(road) > 0.5
+		if _wait > patience and two_way and _lane_clear(hs, 30.0 if _blocked < patience + SQUEEZE_AFTER else 10.0):
 			_pass = block + 14.0
 			_wait = 0.0
+		elif _blocked > patience + GIVE_UP_AFTER:
+			# nothing is moving: back off, the wheel turned, and go back the other way
+			_blocked = 0.0
+			_wait = 0.0
+			_give_up = true
+			_reverse_t = GIVE_UP_REVERSE
+			_rev_steer = 1.0 if _rng.randf() < 0.5 else -1.0
+			gave_up += 1
 	else:
 		_wait = maxf(0.0, _wait - delta)
+		if spd > 2.0:
+			_blocked = maxf(0.0, _blocked - delta * 0.5)
 		_honk = 0.0
 		v.horn = false
 	var target_off := lane
@@ -225,9 +254,19 @@ func _look(fwd: Vector3, hs: Vector3, look: float, side: float) -> float:
 	return best
 
 
-func _lane_clear(hs: Vector3) -> bool:
+func _lane_clear(hs: Vector3, dist := 30.0) -> bool:
 	var fwd := -v.global_basis.z
-	return _look(fwd, hs, 30.0, -lane * 2.0) == INF
+	return _look(fwd, hs, dist, -maxf(lane, 1.6) * 2.0) == INF
+
+
+## Give up on this way: turn round and go back to the last junction (down a one-way street
+## too: GTA drivers do that rather than sit in a jam), then on by the roads that allow it.
+func _turn_round() -> void:
+	dir = -dir
+	_next = []
+	_dead_end = false
+	_pass = 0.0
+	turning_round = 6.0
 
 
 func _remaining() -> float:
@@ -242,7 +281,7 @@ func _ahead(dist: float, off: float) -> Vector3:
 		return graph.lane_point(road, s + dist * dir, dir, off)
 	var nr: int = _next[0]
 	var nd: int = _next[2]
-	return graph.lane_point(nr, float(_next[1]) + (dist - left) * nd, nd, clampf(graph.widths[nr] * 0.25, 1.3, 2.4) * signf(off) if absf(off) > 0.1 else 0.0)
+	return graph.lane_point(nr, float(_next[1]) + (dist - left) * nd, nd, graph.lane_offset(nr) * signf(off) if absf(off) > 0.1 else 0.0)
 
 
 func _take_next() -> void:
@@ -259,13 +298,13 @@ func _take_next() -> void:
 	dir = _next[2]
 	_next = []
 	_dead_end = false
-	lane = clampf(graph.widths[road] * 0.25, 1.3, 2.4)
+	lane = graph.lane_offset(road)
 	_pass = 0.0
 
 
 func _pick_next() -> Array:
 	var here := graph.tangent(road, s, dir)
-	var opts := graph.continuations(road, dir).filter(func(o: Array) -> bool: return graph.is_drivable(o[0]))
+	var opts := graph.continuations(road, dir, true).filter(func(o: Array) -> bool: return graph.is_drivable(o[0]))
 	if opts.is_empty():
 		return []
 	# mostly straight on, sometimes a turn
