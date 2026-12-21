@@ -14,7 +14,7 @@ import io
 import urllib.request
 from pathlib import Path
 
-BBOX = (-22.975, 16.720, -22.900, 16.795)   # min lon, min lat, max lon, max lat (same as OSM): Espargos and the ground round it
+BBOX = (-23.000, 16.700, -22.875, 16.795)   # min lon, min lat, max lon, max lat (same as OSM): Espargos, the ground round it, the whole runway, Pedra de Lume, Palmeira
 TILE = "https://storage.googleapis.com/open-buildings-data/v3/polygons_s2_level_4_gzip/095_buildings.csv.gz"
 OUT = Path(__file__).resolve().parent.parent / "data/openbuildings/espargos.csv"
 

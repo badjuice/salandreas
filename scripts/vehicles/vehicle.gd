@@ -43,10 +43,14 @@ const ROLL_DECEL := 0.9        # m/s², tyres and bearings
 const ENGINE_BRAKE := 2.4      # m/s², off the throttle in gear
 const EMPTY_DRAG := 2.4        # m/s², nobody in it (bailed out): stalled in gear, slows like a car off the throttle
 ## Response on top of the spec numbers (snappier pick-up and braking; top speeds unchanged).
-const ENGINE_GAIN := 1.25
+## Yaw assist (GTA-arcade): the body is turned towards the yaw rate the front wheels ask for
+## (within what the tyres can hold), so it turns in sharply and catches a slide by itself;
+## off under the handbrake (drifts) and in the air. x handling, 1/s.
+const YAW_ASSIST := 3.2
+const ENGINE_GAIN := 1.4
 const BRAKE_GAIN := 1.3
-const STEER_IN := 4.6          # rad/s the wheels turn towards the input
-const STEER_BACK := 7.0        # rad/s they straighten when it's let go (or reversed)
+const STEER_IN := 5.4          # rad/s the wheels turn towards the input
+const STEER_BACK := 8.5        # rad/s they straighten when it's let go (or reversed)
 const HOLD_SPEED := 1.2
 const HOLD_GRIP := 0.38        # holds on slopes up to ~20°
 
@@ -367,7 +371,7 @@ func _physics_process(dt: float) -> void:
 	var running := engine_running()
 	var thr := throttle if running else 0.0
 	# the wheel turns less at speed (over an ordinary car's top speed, a supercar's even less)
-	var steer_max := deg_to_rad(float(spec.steer)) * (1.0 - 0.6 * clampf(absf(spd) / minf(top, 45.0), 0.0, 1.0)) \
+	var steer_max := deg_to_rad(float(spec.steer)) * (1.0 - 0.5 * clampf(absf(spd) / minf(top, 45.0), 0.0, 1.0)) \
 		* minf(1.0, 45.0 / maxf(absf(spd), 1.0))
 	var want_steer := -steer_input * steer_max
 	var back := absf(want_steer) < absf(_steer) or want_steer * _steer < 0.0
@@ -496,7 +500,7 @@ func _physics_process(dt: float) -> void:
 		var rear_hb: bool = hb and not w.front
 		var parked := driver == null and hb
 		# how hard the tyre fights a sideways slide: handling on the road and off it
-		var bite := 0.6 * clampf(float(spec.get("off_handling" if is_off else "handling", 1.0)), 0.5, 1.5)
+		var bite := 0.75 * clampf(float(spec.get("off_handling" if is_off else "handling", 1.0)), 0.5, 1.8)
 		var lat := -vs * m_w / dt * (bite if (parked or not rear_hb) else 0.12)
 		# standing still, tyres hold against the slope (static friction): without this a car
 		# parked across a hill creeps sideways, and a parked one rolls along it
@@ -568,7 +572,18 @@ func _physics_process(dt: float) -> void:
 			fv = fv.normalized() * lim
 		# forces at a point raised a little toward the centre of mass (tames the body roll, but a
 		# hard turn at speed can still tip it over: cars aren't protected from flipping)
-		var at := contact + up * (up.dot(com - contact) * 0.25)
+		# (a bike leans into the turn and over the front under braking, so on one its tyre forces
+		# pass through the centre of mass: they neither tip it over nor flip it over the bars)
+		# On a narrow, tall one (the quad) the point goes up further, so that cornering at the
+		# grip limit on flat ground alone can't roll it (track / 2 x height above the tyre is
+		# the sideways g that tips it); bumps, kerbs and slopes still can.
+		var hc := maxf(up.dot(com - contact), 0.05)
+		var raise := 0.25
+		if is_bike():
+			raise = 0.9
+		else:
+			raise = clampf(1.0 - float(spec.track) / (2.0 * hc * mu * 1.1), 0.25, 0.8)
+		var at := contact + up * (hc * raise)
 		apply_force(f * fv.x + right * fv.y, at - global_position)
 		_wheel_visual(w, dt, vl)
 	# anti-roll bars
@@ -581,6 +596,8 @@ func _physics_process(dt: float) -> void:
 		apply_force(up * ar, global_transform * (_wheels[i].rest as Vector3) - global_position)
 		apply_force(-up * ar, global_transform * (_wheels[j].rest as Vector3) - global_position)
 	offroad = off * 2 > grounded_wheels and grounded_wheels > 0
+	if driver != null and not hb and grounded_wheels * 2 >= n and up.y > 0.6:
+		_yaw_assist(dt, spd, up, hd)
 	# downforce, air control, stabilisers
 	apply_central_force(-linear_velocity * linear_velocity.length() * mass * 0.00035 * float(spec.get("drag", 1.0)))    # air drag
 	if grounded_wheels > 0:
@@ -761,6 +778,25 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			spark_with = "%s/%s" % [(other as Node).get_parent().name, (other as Node).name]
 			sparks_count += 1
 			break
+
+
+## Yaw towards what the steering asks for (speed x tan(wheel angle) / wheelbase), capped at the
+## yaw rate the tyres can hold at this speed; fades in above a crawl.
+func _yaw_assist(dt: float, spd: float, up: Vector3, hd: float) -> void:
+	var ax: Array = spec.axles
+	var wb := maxf(float(ax[0]) - float(ax[ax.size() - 1]), 0.8)
+	var mu := float(spec.grip) * (float(spec.offroad_grip) if offroad else 1.0)
+	var cap := mu * 9.8 * 1.1 / maxf(absf(spd), 3.0)
+	var want := clampf(spd * tan(_steer) / wb, -cap, cap)
+	var cur := angular_velocity.dot(up)
+	var fade := clampf((absf(spd) - 2.0) / 4.0, 0.0, 1.0)
+	var st := PhysicsServer3D.body_get_direct_state(get_rid())
+	if st == null:
+		return
+	var iy := 1.0 / maxf(st.inverse_inertia.y, 1e-6)
+	# don't add more than a frame's worth (no overshoot at a low tick rate)
+	var gain := minf(YAW_ASSIST * hd, 0.5 / dt)
+	apply_torque(up * (want - cur) * iy * gain * fade)
 
 
 func _wheel_visual(w: Dictionary, dt: float, vl: float) -> void:

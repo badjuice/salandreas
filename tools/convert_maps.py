@@ -26,6 +26,7 @@ Usage:  tools/.venv/bin/python tools/convert_maps.py [--topo ZIP] [--cad ZIP] [-
 import argparse
 import json
 import math
+import os
 import re
 import struct
 import sys
@@ -43,6 +44,8 @@ SIDEWALK_SEARCH_DIST = 15.0     # how far from the road edge a building counts (
 MIN_SIDEWALK_ROAD_WIDTH = 5.0   # narrow lanes / paths never get sidewalks
 CLASS_MATCH_DIST = 8.0          # max distance to a cadmapper road for class transfer (m)
 ALIGN_MAX_RESIDUAL = 5.0        # median error above which cadmapper alignment is rejected (m)
+FAKE_FLOOR = 6.0                # m above the lowest real ground (about sea level): made-up ground's floor
+FAKE_FLOOR_RAMP = 150.0         # ...reached this far from the real data
 DEFAULT_WIDTH = {"major": 9.0, "minor": 6.5, "path": 3.0, "unknown": 6.0}
 SPARSE_ROAD_WIDTH = 5.0         # unclassified roads in sparse areas (dirt tracks on the outskirts)
 SIDEWALK_WIDTH = 1.6            # per side (m)
@@ -65,15 +68,32 @@ DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Morro
                  "sal-maps/topoexport-E9192D.zip",      # added 14 Dec 2026
                  "sal-maps/topoexport-3DA637.zip",      # added 14 Dec 2026
     "sal-maps/topoexport-1A8F06.zip",      # added 15 Dec 2026: south of the airport terminal
-    "sal-maps/topoexport-D22BF5.zip"]      # added 15 Dec 2026: the airport (12 buildings, no runway in the export)
+    "sal-maps/topoexport-D22BF5.zip",      # added 15 Dec 2026: the airport (12 buildings, no runway in the export)
+    "sal-maps/topoexport-DEC86E.zip",      # added 17 Dec 2026
+    "sal-maps/topoexport-F3B9D0.zip",      # added 17 Dec 2026
+    "sal-maps/topoexport-990593.zip",      # added 18 Dec 2026: Pedra de Lume
+    "sal-maps/topoexport-9726F8.zip",      # added 18 Dec 2026: the last of the runway's south end
+    "sal-maps/topoexport-5C3903.zip"]      # added 21 Dec 2026: Palmeira
+# (topoexport-1DA78E.zip, 21 Dec 2026, is Pedra de Lume again: the same data as 990593, left out)
+# Exports too sparse to place on their own (a handful of buildings in open desert): the south-west
+# corner found by tools/locate_export.py (roads and buildings cross-correlated with OSM and Open
+# Buildings over the whole island), as (lat, lon). The converter starts there and refines on any
+# Open Buildings footprints round it.
+PLACE_HINTS = {"topoexport-DEC86E.zip": (16.72028, -22.95255),    # the runway's south end
+               "topoexport-990593.zip": (16.75826, -22.89904),    # Pedra de Lume
+               "topoexport-9726F8.zip": (16.71671, -22.95171),    # the last of the runway's south end
+               "topoexport-5C3903.zip": (16.75184, -22.98758)}    # Palmeira
 MERGE_MIN_VOTES = 20            # a translation vote this strong...
 MERGE_VOTE_RATIO = 2.0          # ...and this much above the runner-up means the exports really overlap
 ROOT = Path(__file__).resolve().parent.parent
 DESKTOP = ROOT.parent
 
 
+_T0 = __import__("time").monotonic()
+
+
 def log(*a):
-    print("[convert]", *a, flush=True)
+    print(f"[convert {__import__('time').monotonic() - _T0:6.0f}s]", *a, flush=True)
 
 
 # ------------------------------------------------------------------ GLB -------
@@ -159,19 +179,54 @@ def rasterize_heightmap(tris, width, height, step, fill=True):
     return hm
 
 
-def fill_holes(hm):
-    """Fills NaN cells by sweeps of the mean of valid neighbours (edges, gaps between exports)."""
+def fill_holes(hm, _depth=0):
+    """Fills NaN cells (edges, gaps between exports) with a smooth surface between the known
+    heights: a coarse-to-fine pyramid (each level a quarter the size, filled the same way and
+    scaled back up), then relaxation of the filled cells only. One cell per sweep, as before,
+    took hours across the 2 km of desert between town and Pedra de Lume."""
     missing = np.isnan(hm)
-    if missing.any():
+    if not missing.any():
+        return hm
+    if _depth == 0:
         log(f"filling {missing.sum()} heightmap holes")
+    if not (~missing).any():
+        return np.zeros_like(hm)
+    rows, cols = hm.shape
+    if rows * cols > 40000:
+        f = 4
+        pr, pc = (-rows) % f, (-cols) % f
+        padded = np.pad(hm, ((0, pr), (0, pc)), constant_values=np.nan)
+        blocks = padded.reshape((rows + pr) // f, f, (cols + pc) // f, f)
+        cnt = (~np.isnan(blocks)).sum(axis=(1, 3))
+        sm = np.nansum(blocks, axis=(1, 3))
+        coarse = np.where(cnt > 0, sm / np.maximum(cnt, 1), np.nan)
+        coarse = fill_holes(coarse, _depth + 1)
+        # bilinear back up to full size (cell centres)
+        cr, cc = coarse.shape
+        yi = np.clip((np.arange(rows) + 0.5) / f - 0.5, 0, cr - 1)
+        xi = np.clip((np.arange(cols) + 0.5) / f - 0.5, 0, cc - 1)
+        y0 = np.floor(yi).astype(int); x0 = np.floor(xi).astype(int)
+        y1 = np.minimum(y0 + 1, cr - 1); x1 = np.minimum(x0 + 1, cc - 1)
+        ty = (yi - y0)[:, None]; tx = (xi - x0)[None, :]
+        up = (coarse[y0][:, x0] * (1 - tx) + coarse[y0][:, x1] * tx) * (1 - ty) \
+            + (coarse[y1][:, x0] * (1 - tx) + coarse[y1][:, x1] * tx) * ty
+        hm = np.where(missing, up, hm)
+        sweeps = 12
+    else:
         for _ in range(2000):
             if not np.isnan(hm).any():
                 break
             padded = np.pad(hm, 1, mode="edge")
             neigh = np.stack([padded[:-2, 1:-1], padded[2:, 1:-1], padded[1:-1, :-2], padded[1:-1, 2:]])
-            fill = np.nanmean(np.where(np.isnan(neigh), np.nan, neigh), axis=0)
+            fill = np.nanmean(neigh, axis=0)
             hm = np.where(np.isnan(hm), fill, hm)
         hm = np.nan_to_num(hm, nan=np.nanmin(hm))
+        sweeps = 40
+    # smooth the filled cells towards their neighbours (the known heights stay put)
+    for _ in range(sweeps):
+        padded = np.pad(hm, 1, mode="edge")
+        avg = (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:]) * 0.25
+        hm = np.where(missing, avg, hm)
     return hm
 
 
@@ -336,15 +391,20 @@ def translation_candidates(src, dst, lim, n=8):
     return out
 
 
-def align_similarity(src, dst, lim=4000, t0=None, translate_only=False):
+def align_similarity(src, dst, lim=4000, t0=None, translate_only=False, centred=False):
     """Find R(theta), t with dst ≈ R src + t (both datasets are in metres, so scale is fixed at 1).
     Coarse translation vote over all point pairs, then ICP on close matches only (the two
     exports cover different, partly overlapping areas, so most points have no partner). With
     many points the top vote can be a coincidence: the best few votes are each refined and the
     one matching the most points wins."""
     if t0 is None:
+        # centred: both sets cover the same place (OSM / Open Buildings vs the map), so the
+        # offset is near the difference of their means; the vote window is centred there
+        # (from the map's corner it was over 4 km once Palmeira widened the map to 10 km)
+        shift = (dst.mean(0) - src.mean(0)) if centred and len(src) and len(dst) else np.zeros(2)
         best = None
-        for tc in translation_candidates(src, dst, lim):
+        for tc in translation_candidates(src + shift, dst, lim):
+            tc = tc + shift
             r = align_similarity(src, dst, lim, t0=tc, translate_only=translate_only)
             if best is None or (r[4], -r[3]) > (best[4], -best[3]):
                 best = r
@@ -405,7 +465,22 @@ def open_buildings_centroids(path):
     lon0, lat0 = pts.mean(0)
     mlat = 110574.0
     mlon = 111320.0 * math.cos(math.radians(lat0))
+    # (lat, lon) -> the same local metres, for PLACE_HINTS
+    open_buildings_centroids.to_local = lambda lat, lon: np.array([(lon - lon0) * mlon, (lat - lat0) * mlat])
     return np.c_[(pts[:, 0] - lon0) * mlon, (pts[:, 1] - lat0) * mlat]
+
+
+def place_by_hint(cent, gob, corner):
+    """An export placed at a known south-west corner (PLACE_HINTS, local Open Buildings metres),
+    refined on the footprints round its buildings when at least 3 of them have a partner."""
+    t = np.asarray(corner, float)
+    m = cent + t
+    near = gob[np.min(np.hypot(*(gob[:, None, :] - m[None, :, :]).transpose(2, 0, 1)), axis=1) < 40.0] if len(m) else gob[:0]
+    if len(near) >= 3:
+        _s, R, t2, resid, n = align_similarity(cent, near, t0=t, translate_only=True)
+        if n >= 3 and resid < 2.0 and np.linalg.norm(t2 - t) < 40.0:
+            return t2, resid, n
+    return t, 0.0, 0
 
 
 def place_on_open_buildings(cent, gob):
@@ -629,6 +704,12 @@ def stitch_seams(axes, axis_src, boxes):
         f"continuation, {n_tee} to the road ahead, {len(ends) - len(used)} left")
 
 
+def _tree_fit_ok(o_trees, ref_trees, t0):
+    _s, R, t, resid, n = align_similarity(o_trees, ref_trees, t0=t0)
+    log(f"merge: weaker tree vote: fit at ({t[0]:.1f}, {t[1]:.1f}), {n} shared trees, median {resid:.2f} m")
+    return n >= 20 and resid < 1.0
+
+
 def merge_topos(parts, open_buildings=None):
     """parts: [(topo_dxf_dict, glb_triangles)], the first is the reference. Returns one merged
     (topo, tris) in a frame whose lower-left corner is (0, 0), plus a list of the source frames
@@ -657,8 +738,11 @@ def merge_topos(parts, open_buildings=None):
             _s, R, t, resid, n_inl = align_similarity(cent, ref_cent, t0=t0)
             log(f"merge: export aligned on the merged map with rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.3f}°, "
                 f"translation ({t[0]:.1f}, {t[1]:.1f}), {n_inl} shared buildings, median residual {resid:.2f} m")
-        elif ttop >= 3 * MERGE_MIN_VOTES and ttop >= 2.0 * tsec:
-            # few buildings in common, but the trees (same Overture source) overlap: a rigid fit on them
+        elif (ttop >= 3 * MERGE_MIN_VOTES and ttop >= 2.0 * tsec) or (ttop >= 25 and ttop >= 3.0 * tsec
+                and _tree_fit_ok(o_trees, ref_trees, tt0)):
+            # few buildings in common, but the trees (same Overture source) overlap: a rigid fit on
+            # them. A weaker vote (a small overlap) counts only if it then lines up 20+ trees
+            # within a metre, which chance doesn't do.
             _s, R, t, resid, n_inl = align_similarity(o_trees, ref_trees, t0=tt0)
             log(f"merge: export aligned on the merged map by its trees (building votes {top:.0f} vs {second:.0f}, "
                 f"tree votes {ttop:.0f} vs {tsec:.0f}): rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.3f}°, "
@@ -672,7 +756,14 @@ def merge_topos(parts, open_buildings=None):
                 ref_on_gob = place_on_open_buildings(rc0, gob)
                 log(f"merge: first export on Open Buildings: {ref_on_gob[4]} matches, median {ref_on_gob[3]:.2f} m "
                     f"(votes {ref_on_gob[1]:.0f} vs {ref_on_gob[2]:.0f})")
-            to, top_o, sec_o, resid, n_inl = place_on_open_buildings(cent, gob)
+            hint = PLACE_HINTS.get(other.get("src", ""))
+            if hint is not None:
+                to, resid, n_inl = place_by_hint(cent, gob, open_buildings_centroids.to_local(*hint))
+                top_o, sec_o = float(MERGE_MIN_VOTES), 0.0
+                log(f"merge: {other['src']} placed by its hint (lat {hint[0]}, lon {hint[1]}), "
+                    + (f"refined on {n_inl} Open Buildings footprints, median {resid:.2f} m" if n_inl else "not refined"))
+            else:
+                to, top_o, sec_o, resid, n_inl = place_on_open_buildings(cent, gob)
             in_merged = False
             R = np.eye(2)
             t = to - ref_on_gob[0]
@@ -684,6 +775,8 @@ def merge_topos(parts, open_buildings=None):
         # an export with only a handful of buildings (the airport: 12) can be placed with fewer
         # matches when the Open Buildings fit is unambiguous (refined score far above any other place)
         min_inl = 6 if (not in_merged and top_o >= MERGE_MIN_VOTES and sec_o == 0.0 and resid < 1.5) else 10
+        if not in_merged and other.get("src", "") in PLACE_HINTS:
+            min_inl = 0         # placed where the locator found it
         if resid > ALIGN_MAX_RESIDUAL or n_inl < min_inl:
             sys.exit("merge: the exports do not overlap enough to be aligned (need shared buildings)")
         merged_boxes = list(boxes)
@@ -917,6 +1010,7 @@ def main():
             zipfile.ZipFile(z).extractall(tmp / f"topo{i}")
             js, binchunk = load_glb(next((tmp / f"topo{i}").rglob("*.glb")))
             topo_i = load_topo_dxf(next((tmp / f"topo{i}").rglob("*.dxf")))
+            topo_i["src"] = Path(z).name
             sc = mercator_scale(topo_i)
             parts.append(scale_part(topo_i, glb_ground_triangles(js, binchunk), sc))
             log(f"export {Path(z).name}: frame {parts[-1][0]['frame'][0]:.0f} x {parts[-1][0]['frame'][1]:.0f} m, "
@@ -936,6 +1030,17 @@ def main():
     # Godot row r (z increasing south) corresponds to source y = (rows-1-r)*step
     hm = (hm_src[::-1, :] - zmin).astype(np.float32)
     fake = fake_src[::-1, :]          # cells no export covers (gaps of the union): made-up ground
+    # made-up ground stays above the sea: since Pedra de Lume (an export reaching down to the
+    # shore) the filled gap sank to sea level and the coast step made a 2.5 km lake of it. The
+    # floor eases in over FAKE_FLOOR_RAMP from the real data, so no cliff at a frame's edge.
+    if fake.any():
+        import coast as _coast
+        d_real = _coast.grid_distance(~fake, GRID_STEP, FAKE_FLOOR_RAMP)
+        ramp = np.clip(d_real / FAKE_FLOOR_RAMP, 0.0, 1.0)
+        floor = FAKE_FLOOR * ramp * ramp * (3 - 2 * ramp)
+        low = fake & (hm < floor)
+        hm = np.where(fake, np.maximum(hm, floor), hm).astype(np.float32)
+        log(f"made-up ground: {low.sum() * GRID_STEP * GRID_STEP / 1e6:.2f} km² raised to the {FAKE_FLOOR:.0f} m floor")
     log(f"heightmap {cols}x{rows}, height range 0..{hm.max():.1f} m (source zmin {zmin:.1f})")
     size_x = (cols - 1) * GRID_STEP
     size_z = (rows - 1) * GRID_STEP
@@ -998,7 +1103,7 @@ def main():
                  (("major", "major_roads"), ("minor", "minor_roads"), ("path", "paths"))}
     aligned = False
     if len(cad_cent) > 20:
-        s, R, t, resid, n_inl = align_similarity(cad_cent, topo_cent)
+        s, R, t, resid, n_inl = align_similarity(cad_cent, topo_cent, lim=6000)   # (the map is 10 km wide: the cadmapper offset is near 4 km)
         log(f"cadmapper alignment: rotation {math.degrees(math.atan2(R[1, 0], R[0, 0])):.2f}°, "
             f"translation ({t[0]:.1f}, {t[1]:.1f}), {n_inl} matched buildings, median residual {resid:.2f} m")
         if resid <= ALIGN_MAX_RESIDUAL and n_inl >= 30:
@@ -1101,7 +1206,7 @@ def main():
     if Path(args.osm).exists():
         import osm_landmarks
         landmarks = osm_landmarks.apply(args.osm, topo["buildings"], to_godot, h_at, buildings, roads,
-                                        align_similarity, log, sections_csv=args.open_buildings) or landmarks
+                                        lambda a, b, **kw: align_similarity(a, b, centred=True, **kw), log, sections_csv=args.open_buildings) or landmarks
         # nothing may stand on a pitch or in a pool (stray footprints, mapped trees)
         from osm_landmarks import point_in_poly as _pip
         open_areas = [a["polygon"] for a in landmarks["areas"] if a["kind"] in ("pitch", "pool")]
@@ -1113,11 +1218,27 @@ def main():
             b["id"] = i
         trees = [t for t in trees if not blocked((t["pos"][0], t["pos"][2]))]
         log(f"removed {n0 - len(buildings)} buildings and {t0 - len(trees)} trees standing on pitches/pools")
+        # the real roads across the ground no export covers (the road to Pedra de Lume)
+        _al = getattr(sys.modules.get("osm_landmarks"), "ALIGN", None)
+        if _al is not None:
+            import osm_gap_roads
+            _R, _T = _al
+            osm_gap_roads.apply(args.osm, lambda p: to_godot(np.asarray(p, np.float64).reshape(-1, 2) @ _R.T + _T),
+                                fake, ox, oz, GRID_STEP, h_at, roads, DEFAULT_WIDTH, SPARSE_ROAD_WIDTH, log)
     else:
         log(f"no OSM file at {args.osm} (run tools/fetch_osm.py); skipping landmarks")
 
     # --- coastline, beaches, ring road, port (reshapes the terrain) ---------------
     import coast as coast_mod
+    # CONVERT_CHECKPOINT=<file>: save what the coast step gets (tools/coast.py can then be
+    # run alone on it: python tools/coast.py <file>)
+    if os.environ.get("CONVERT_CHECKPOINT"):
+        import pickle
+        with open(os.environ["CONVERT_CHECKPOINT"], "wb") as fh:
+            pickle.dump({"hm": hm, "meta": {"step": GRID_STEP, "origin": [ox, oz], "size": [size_x, size_z]},
+                         "buildings": buildings, "roads": roads, "trees": trees, "landmarks": landmarks,
+                         "green": green, "sidewalk": SIDEWALK_WIDTH, "fake": fake}, fh)
+        log(f"checkpoint before the coast step: {os.environ['CONVERT_CHECKPOINT']}")
     # the heightmap grows by coast.PAD on every side (room for the sea bed and the slopes)
     hm, (ox, oz), (size_x, size_z), buildings, roads, trees, green, coast, coast_mask = coast_mod.apply(
         hm, {"step": GRID_STEP, "origin": [ox, oz], "size": [size_x, size_z]},

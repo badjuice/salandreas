@@ -50,6 +50,26 @@ def _smoothstep(e0, e1, x):
 
 
 def apply(hm, origin, step, peak, buildings, roads, log):
+    """Reshapes hm (in place) round the peak; returns the rock mask (full size). Works on the
+    square round the peak only (the noise square: nothing changes outside it): on the whole
+    grid it held some 18 full-size float64 arrays, 2.5 GB on the 10 km map with Palmeira."""
+    rows, cols = hm.shape
+    ox, oz = origin
+    N = int(np.ceil(2 * RADIUS / step)) + 8
+    r0 = int(round((peak[1] - oz) / step)) - N // 2
+    c0 = int(round((peak[0] - ox) / step)) - N // 2
+    rs, re = max(r0, 0), min(r0 + N, rows)
+    cs, ce = max(c0, 0), min(c0 + N, cols)
+    rock = np.zeros(hm.shape, np.float32)
+    if re <= rs or ce <= cs:
+        log("mountain: the peak is off the map; nothing reshaped")
+        return rock
+    sub = hm[rs:re, cs:ce]          # a view: _apply writes the new ground straight into hm
+    rock[rs:re, cs:ce] = _apply(sub, (ox + cs * step, oz + rs * step), step, peak, buildings, roads, log)
+    return rock
+
+
+def _apply(hm, origin, step, peak, buildings, roads, log):
     rng = np.random.default_rng(SEED)
     rows, cols = hm.shape
     ox, oz = origin

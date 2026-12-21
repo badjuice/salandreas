@@ -40,7 +40,8 @@ def _value_noise(shape, step, wavelength, rng):
     d = grid[r0 + 1][:, c0 + 1]
     top = a + (b - a) * fc[None, :]
     bot = cc + (d - cc) * fc[None, :]
-    return top + (bot - top) * fr[:, None]
+    # (float32: on the 10 km map each full-size float64 array is 140 MB)
+    return (top + (bot - top) * fr[:, None]).astype(np.float32)
 
 
 def apply(hm, origin, step, sea, port, log):
@@ -52,12 +53,16 @@ def apply(hm, origin, step, sea, port, log):
         if ridged:
             n = 1.0 - 2.0 * np.abs(n)      # sharp crests: rocky ridges
         relief += n * amp
-    w = _smoothstep(FADE[0], FADE[1], depth)
+    w = _smoothstep(FADE[0], FADE[1], depth).astype(np.float32)
     if port:
+        # the port stays smooth: only the square within 90 m of it is touched
         ox, oz = origin
-        gx, gz = np.meshgrid(ox + np.arange(hm.shape[1]) * step, oz + np.arange(hm.shape[0]) * step)
         cx, cz = port["center"]
-        w *= _smoothstep(40.0, 90.0, np.hypot(gx - cx, gz - cz))
+        c0 = max(0, int((cx - 92.0 - ox) / step)); c1 = min(hm.shape[1], int((cx + 92.0 - ox) / step) + 2)
+        r0 = max(0, int((cz - 92.0 - oz) / step)); r1 = min(hm.shape[0], int((cz + 92.0 - oz) / step) + 2)
+        if c1 > c0 and r1 > r0:
+            gx, gz = np.meshgrid(ox + np.arange(c0, c1) * step, oz + np.arange(r0, r1) * step)
+            w[r0:r1, c0:c1] *= _smoothstep(40.0, 90.0, np.hypot(gx - cx, gz - cz)).astype(np.float32)
     new = hm + (relief * w).astype(np.float32)
     deep = depth > SURFACE_GAP
     new = np.where(deep, np.minimum(new, sea - SURFACE_GAP), new).astype(np.float32)

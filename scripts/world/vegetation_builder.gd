@@ -9,6 +9,12 @@ extends RefCounted
 
 const CHUNK := 96.0
 const WILD_STEP := 3.0             # jittered grid spacing for wild vegetation
+## Wild plants are grouped coarser than the town's: each group is a node (about 7 KB with its
+## multimesh whatever it holds) and 96 m squares made 57,000 of them on the 11 x 7 km map. The
+## visibility range counts from a group's centre, so it grows by the extra half-diagonal and
+## nothing near the camera goes missing that showed before.
+const WILD_CHUNK := 192.0
+const WILD_RANGE_EXTRA := (WILD_CHUNK - CHUNK) * 0.7071
 const WILD_DENSITY_RADIUS := 40.0  # look for houses within this radius...
 const WILD_MAX_BUILDINGS := 2      # ...and only grow wild stuff if at most this many
 const SEED := 20261203
@@ -590,7 +596,7 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 			else:
 				basis = basis.scaled(Vector3(s, s * rng.randf_range(0.8, 1.2), s))
 			var pos := Vector3(p.x, map.height_at(p.x, p.y) - 0.05, p.y)
-			var gk := [type, v, Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK))]
+			var gk := [type, v, Vector2i(floori(p.x / WILD_CHUNK), floori(p.y / WILD_CHUNK))]
 			if not groups.has(gk):
 				groups[gk] = []
 			groups[gk].append(Transform3D(basis, pos))
@@ -598,8 +604,8 @@ static func _wild(map: MapData, mats: Dictionary) -> Node3D:
 		z += WILD_STEP
 	for gk in groups:
 		node.add_child(_multimesh("%s%d_%d_%d" % [gk[0], gk[1], gk[2].x, gk[2].y], meshes[gk[0]][gk[1]], groups[gk],
-			WILD_TYPES[gk[0]][1], false))
-	print("[bake] wild vegetation: ", counts)
+			WILD_TYPES[gk[0]][1] + WILD_RANGE_EXTRA, false))
+	print("[bake] wild vegetation: ", counts, " in %d groups" % groups.size())
 	return node
 
 

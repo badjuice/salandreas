@@ -10,7 +10,7 @@ OSM data is (c) OpenStreetMap contributors, ODbL.
 import urllib.request
 from pathlib import Path
 
-BBOX = (-22.975, 16.720, -22.900, 16.795)   # min lon, min lat, max lon, max lat (Espargos and the ground round it)
+BBOX = (-23.000, 16.700, -22.875, 16.795)   # min lon, min lat, max lon, max lat (Espargos, the ground round it, the whole runway, Pedra de Lume, Palmeira)
 OUT = Path(__file__).resolve().parent.parent / "data/osm/espargos.osm"
 
 url = "https://api.openstreetmap.org/api/0.6/map?bbox=" + ",".join(map(str, BBOX))

@@ -81,7 +81,11 @@ builders change; the results are saved in the project.
    already merged, its duplicates are dropped and the heightmaps are joined. An export that
    shares no buildings with any merged one (the north pair sits a few metres past the old
    map's edge) is placed by matching both to Google Open Buildings instead
-   (`data/openbuildings/espargos.csv`, about 2 m). Roads an export cut at its edge are joined
+   (`data/openbuildings/espargos.csv`, about 2 m). An export with almost no buildings in open
+   desert (the runway's south end: 10 and 4) is placed on a small overlap of its trees when
+   20+ of them then line up within a metre, or else found with `tools/locate_export.py` (its
+   roads and buildings cross-correlated with the whole island's OSM roads and Open Buildings)
+   and given to the converter in `PLACE_HINTS`. Roads an export cut at its edge are joined
    to their continuation in the neighbouring export on a smooth S-curve (or, with none, to
    the road straight ahead as a T-junction); roads cut off at the outer edge carry on to the
    ring road; the ground is eased 40 m each side of every seam so no step shows. Ground no
@@ -196,7 +200,7 @@ out in the desert. A car you jump out of runs down quickly (stalled in gear). Th
 | Duna Cruiser | Land Cruiser 70 wagon | best car | 40° |
 | Brutus Monstro | monster quad | very good | 35° |
 | Ventania 450 EXC | KTM 450 EXC enduro | best | 35° |
-| Ferrarghini | Ferrari / Lamborghini supercar, scissor doors (two in town) | hopeless | not measured |
+| Jongola Ferrarghini | Ferrari / Lamborghini supercar, scissor doors (two in town) | hopeless | not measured |
 
 - `scripts/vehicles/vehicle_catalog.gd`: names, sizes, handling numbers, colours.
 - `scripts/vehicles/vehicle_model.gd` builds the models; `godot --headless --script

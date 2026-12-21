@@ -10,7 +10,7 @@ extends RefCounted
 ##   duna_cruiser    Land Cruiser 70-like wagon with snorkel and roof rack: best car off-road
 ##   brutus_monstro  monster quad: no doors, agile, at home on sand and rock
 ##   ventania_450    KTM 450 EXC-like enduro bike: fastest off-road
-##   ferrarghini     mid-engined supercar after the Italian ones (Ferrari + Lamborghini):
+##   ferrarghini     Jongola Ferrarghini, mid-engined supercar after the Italian ones (Ferrari + Lamborghini):
 ##                   300 km/h, scissor doors, hopeless off the tarmac
 ##
 ## Physics (see Vehicle): mass kg, engine N (at the wheels, total), top m/s, grip = road tyre
@@ -28,8 +28,8 @@ const IDS := ["nakato_dynamo", "nakato_aluguer", "nakato_hilo", "duna_cruiser", 
 const SPECS := {
 	"nakato_dynamo": {
 		"name": "Dynamo", "make": "Nakato", "badge": "NAKATO DYNAMO", "kind": "truck",
-		"health": 1500.0, "mass": 3400.0, "engine": 16000.0, "top": 32.0, "brake": 26000.0, "grip": 1.05,
-		"offroad_grip": 0.95, "offroad_drag": 0.04, "off_top": 62.0, "off_kw": 130.0, "crawl": 2.0, "awd_off": true, "handling": 0.75, "off_handling": 0.7, "drag": 1.3,
+		"health": 1500.0, "mass": 3400.0, "engine": 19500.0, "top": 38.0, "brake": 30000.0, "grip": 1.3,
+		"offroad_grip": 1.05, "offroad_drag": 0.01, "off_top": 100.0, "off_kw": 210.0, "crawl": 2.0, "awd_off": true, "handling": 1.0, "off_handling": 0.95, "drag": 1.3,
 		"steer": 34.0,
 		"radius": 0.42, "tyre_w": 0.26, "track": 1.62, "axles": [1.75, -1.7], "dual_rear": true,
 		"travel": 0.17, "com_y": 0.75, "cam": [9.0, 2.6],
@@ -37,8 +37,8 @@ const SPECS := {
 	},
 	"nakato_aluguer": {
 		"name": "Aluguer", "make": "Nakato", "badge": "NAKATO ALUGUER", "kind": "van",
-		"health": 1100.0, "mass": 2100.0, "engine": 11500.0, "top": 41.0, "brake": 19000.0, "grip": 1.05,
-		"offroad_grip": 0.95, "offroad_drag": 0.09, "off_top": 80.0, "off_kw": 115.0, "crawl": 1.9, "awd_off": true, "handling": 0.85, "off_handling": 0.75, "drag": 1.2,
+		"health": 1100.0, "mass": 2100.0, "engine": 14500.0, "top": 47.0, "brake": 23000.0, "grip": 1.32,
+		"offroad_grip": 1.05, "offroad_drag": 0.015, "off_top": 120.0, "off_kw": 190.0, "crawl": 1.9, "awd_off": true, "handling": 1.1, "off_handling": 1.0, "drag": 1.2,
 		"steer": 36.0,
 		"radius": 0.36, "tyre_w": 0.22, "track": 1.62, "axles": [1.45, -1.55], "dual_rear": false,
 		"travel": 0.16, "com_y": 0.72, "cam": [7.6, 2.2],
@@ -46,8 +46,8 @@ const SPECS := {
 	},
 	"nakato_hilo": {
 		"name": "Hilo", "make": "Nakato", "badge": "NAKATO HILO", "kind": "pickup",
-		"health": 1000.0, "mass": 1850.0, "engine": 12500.0, "top": 50.0, "brake": 18000.0, "grip": 1.12,
-		"offroad_grip": 1.05, "offroad_drag": 0.02, "off_top": 125.0, "off_kw": 135.0, "crawl": 1.9, "handling": 1.0, "off_handling": 1.05, "drag": 1.0,
+		"health": 1000.0, "mass": 1850.0, "engine": 15500.0, "top": 57.0, "brake": 22000.0, "grip": 1.42,
+		"offroad_grip": 1.2, "offroad_drag": 0.0, "off_top": 170.0, "off_kw": 230.0, "crawl": 1.9, "handling": 1.25, "off_handling": 1.3, "drag": 1.0,
 		"steer": 36.0,
 		"radius": 0.39, "tyre_w": 0.25, "track": 1.56, "axles": [1.5, -1.5], "dual_rear": false,
 		"travel": 0.2, "com_y": 0.65, "cam": [6.6, 2.0],
@@ -55,8 +55,8 @@ const SPECS := {
 	},
 	"duna_cruiser": {
 		"name": "Duna Cruiser", "make": "Nakato", "badge": "DUNA CRUISER", "kind": "wagon",
-		"health": 1250.0, "mass": 2250.0, "engine": 14000.0, "top": 47.0, "brake": 20000.0, "grip": 1.1,
-		"offroad_grip": 1.15, "offroad_drag": 0.015, "off_top": 122.0, "off_kw": 170.0, "crawl": 2.1, "handling": 0.9, "off_handling": 1.15, "drag": 1.15,
+		"health": 1250.0, "mass": 2250.0, "engine": 17500.0, "top": 55.0, "brake": 24000.0, "grip": 1.4,
+		"offroad_grip": 1.28, "offroad_drag": 0.0, "off_top": 170.0, "off_kw": 260.0, "crawl": 2.1, "handling": 1.2, "off_handling": 1.4, "drag": 1.15,
 		"steer": 35.0,
 		"radius": 0.41, "tyre_w": 0.27, "track": 1.58, "axles": [1.4, -1.45], "dual_rear": false,
 		"travel": 0.22, "com_y": 0.72, "cam": [7.0, 2.1],
@@ -64,8 +64,8 @@ const SPECS := {
 	},
 	"brutus_monstro": {
 		"name": "Monstro", "make": "Brutus", "badge": "BRUTUS MONSTRO", "kind": "quad",
-		"health": 650.0, "mass": 380.0, "engine": 3900.0, "top": 35.0, "brake": 4200.0, "grip": 1.15,
-		"offroad_grip": 1.15, "offroad_drag": 0.0, "off_top": 95.0, "off_kw": 32.0, "crawl": 1.6, "handling": 1.1, "off_handling": 1.3, "drag": 1.2,
+		"health": 650.0, "mass": 380.0, "engine": 4800.0, "top": 43.0, "brake": 5200.0, "grip": 1.45,
+		"offroad_grip": 1.3, "offroad_drag": 0.0, "off_top": 145.0, "off_kw": 55.0, "crawl": 1.6, "handling": 1.35, "off_handling": 1.5, "drag": 1.2,
 		"steer": 32.0,
 		"radius": 0.42, "tyre_w": 0.34, "track": 1.3, "axles": [0.68, -0.66], "dual_rear": false,
 		"travel": 0.2, "com_y": 0.42, "cam": [4.6, 1.6],
@@ -73,18 +73,18 @@ const SPECS := {
 	},
 	"ventania_450": {
 		"name": "450 EXC", "make": "Ventania", "badge": "VENTANIA 450 EXC", "kind": "bike",
-		"health": 500.0, "mass": 230.0, "engine": 2900.0, "top": 47.0, "brake": 2800.0, "grip": 1.2,
-		"offroad_grip": 1.1, "offroad_drag": 0.0, "off_top": 140.0, "off_kw": 34.0, "crawl": 1.5, "handling": 1.2, "off_handling": 1.25, "drag": 0.9,
+		"health": 500.0, "mass": 230.0, "engine": 3600.0, "top": 56.0, "brake": 3400.0, "grip": 1.5,
+		"offroad_grip": 1.25, "offroad_drag": 0.0, "off_top": 185.0, "off_kw": 52.0, "crawl": 1.5, "handling": 1.45, "off_handling": 1.5, "drag": 0.9,
 		"steer": 26.0,
 		"radius": 0.36, "tyre_w": 0.11, "track": 0.5, "axles": [0.74, -0.72], "dual_rear": false,
 		"travel": 0.2, "com_y": 0.55, "cam": [4.2, 1.6],
 		"colors": [Color(0.97, 0.42, 0.02), Color(0.97, 0.42, 0.02), Color(0.95, 0.95, 0.95)],
 	},
 	"ferrarghini": {
-		"name": "Ferrarghini", "make": "Ferrarghini", "badge": "FERRARGHINI", "kind": "super",
-		"health": 900.0, "mass": 1450.0, "engine": 14000.0, "top": 88.0, "brake": 32000.0, "grip": 1.45,
-		"offroad_grip": 0.55, "offroad_drag": 0.12, "off_top": 60.0, "off_kw": 70.0, "crawl": 1.2, "awd": true,
-		"handling": 1.45, "off_handling": 0.45, "drag": 0.5,
+		"name": "Ferrarghini", "make": "Jongola", "badge": "JONGOLA FERRARGHINI", "kind": "super",
+		"health": 900.0, "mass": 1450.0, "engine": 17000.0, "top": 96.0, "brake": 33000.0, "grip": 1.8,
+		"offroad_grip": 0.8, "offroad_drag": 0.04, "off_top": 120.0, "off_kw": 150.0, "crawl": 1.2, "awd": true,
+		"handling": 1.7, "off_handling": 0.9, "drag": 0.5,
 		"steer": 33.0,
 		"radius": 0.33, "tyre_w": 0.28, "track": 1.5, "axles": [1.22, -1.22], "dual_rear": false,
 		"travel": 0.09, "com_y": 0.38, "cam": [6.0, 1.6], "scissor": true,

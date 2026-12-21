@@ -82,11 +82,20 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
         coast_mask = np.vstack([coast_mask, np.ones((extra, cols), np.float32)])
         rock_mask = np.vstack([rock_mask, np.zeros((extra, cols), np.float32)])
         rows += extra
-    gx, gz = np.meshgrid(ox + np.arange(cols) * step, oz + np.arange(rows) * step)
+    xs = ox + np.arange(cols) * step
+    zs = oz + np.arange(rows) * step
 
     out = {"islands": [], "bridges": []}
     for name, kind, off, (rx, rz) in ISLANDS:
         c = zoo_c + np.array(off)
+        # only the square the islet and its slope down to the sea bed can reach (the whole grid
+        # held a dozen full-size float64 arrays per islet on the 10 km map)
+        reach = max(rx, rz) * (1.0 + sum(abs(a) for _, a in SHORE_HARMONICS) + HEADLAND[0] + 0.1) \
+            + SEA_SLOPE * max(rx, rz) / min(rx, rz) + 4 * step
+        cs_, ce_ = np.searchsorted(xs, c[0] - reach), np.searchsorted(xs, c[0] + reach, side="right")
+        rs_, re_ = np.searchsorted(zs, c[1] - reach), np.searchsorted(zs, c[1] + reach, side="right")
+        gx, gz = np.meshgrid(xs[cs_:ce_], zs[rs_:re_])
+        hmw = hm[rs_:re_, cs_:ce_]          # a view: the islet is written straight into hm
         dx, dz = (gx - c[0]) / rx, (gz - c[1]) / rz
         ang = np.arctan2(dz, dx)
         # bridges land towards the zoo (and the town for the zoo): keep the headland away
@@ -141,7 +150,11 @@ def apply(hm, origin, step, coast, coast_mask, rock_mask, landmarks, log):
         seabed = sea - (SEA_BED_DEPTH if kind != "palm" else 5.0) * _smoothstep(0, SEA_SLOPE, outside)
         h = np.where(rel <= shore, h, seabed)
         mask = rel < shore + SEA_SLOPE / rad_m + 0.05
-        hm[mask] = np.maximum(hm[mask], h[mask].astype(np.float32))
+        # the window must hold all of it (unless it stops at the grid's own edge)
+        if (mask[0].any() and rs_ > 0) or (mask[-1].any() and re_ < rows) or \
+                (mask[:, 0].any() and cs_ > 0) or (mask[:, -1].any() and ce_ < cols):
+            raise RuntimeError(f"islands: {name} reaches past its window ({reach:.0f} m)")
+        hmw[mask] = np.maximum(hmw[mask], h[mask].astype(np.float32))
         # outline at the waterline for the minimap
         th = np.linspace(0, math.tau, 96, endpoint=False)
         outline = []

@@ -30,6 +30,9 @@ SEED = 7
 TARGET_AREA = 95_000.0          # m² per district (the town is about 1 km²)
 SPLIT_BLOCK = 0.45              # blocks bigger than this × target are cut into pieces
 PIECE = 0.25                    # ... of about this × target, so the balancing has room
+TOWN_REACH = 150.0              # m from a building that counts as built-up...
+EMPTY_WEIGHT = 0.15             # ...beyond it the land counts this much towards a district's size
+                                # (open desert gets districts about 7x bigger than the town's)
 LAND_MIN = 0.4                  # height above sea level that counts as land
 SPLIT_CLASSES = ("major", "minor", "unknown")
 
@@ -161,6 +164,13 @@ FILLER_NAMES = [
     "Ponta Rasa", "Chã de Morabeza", "Lombo Seco", "Achada Funda", "Ribeira do Sol", "Monte Branco",
     "Pedra Badejo do Sal", "Chã do Farol", "Rocha Alta", "Cova Larga", "Morro dos Ventos",
     "Baixa Grande", "Achada Longa", "Calheta Seca", "Alto da Pista", "Chã da Pista",
+    # more for the 10 km map (Palmeira to Pedra de Lume: 175 districts)
+    "Chã de Salina", "Morro do Cascalho", "Achada do Pó", "Covão Seco", "Lombo da Areia",
+    "Ribeira da Pedra", "Monte Poeira", "Chã das Dunas", "Rocha do Mar", "Alto do Cardo",
+    "Achada dos Ventos", "Cova da Salina", "Morro Liso", "Tchon Seco", "Baixa da Pedra",
+    "Chã do Lume", "Monte Cinzento", "Ribeira Branca", "Lombo Grande", "Achada Mole",
+    "Pedra do Sol", "Cova Rasa", "Alto do Lume", "Chã de Palmeira", "Morro da Areia",
+    "Achada da Rocha", "Monte Seco", "Baixa do Vento", "Calhau Branco", "Chã do Cascalho",
 ]
 FORCED = {"Morro Curral": "volcano"}     # name -> place type that must own its own district
 
@@ -289,8 +299,21 @@ def main():
     sizes = np.bincount(comp.ravel())
     sizes[0] = 0
     land = comp == sizes.argmax()
-    land_area = land.sum() * cell
-    log(f"land {land_area / 1e6:.2f} km², {n} landmasses")
+    log(f"land {land.sum() * cell / 1e6:.2f} km², {n} landmasses")
+    # how much each cell counts towards a district's size: built-up ground in full, open
+    # desert far less (between the town and Pedra de Lume, say)
+    img = Image.new("L", (cols, rows), 0)
+    dr = ImageDraw.Draw(img)
+    rad = TOWN_REACH / step
+    for bd in blds:
+        fp = np.array(bd["footprint"], float)
+        if len(fp) == 0:
+            continue
+        cx, cy = to_px(meta, fp[:, 0].mean(), fp[:, 1].mean())
+        dr.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=255)
+    W = np.where(np.array(img) > 0, 1.0, EMPTY_WEIGHT)
+    land_area = (W * land).sum() * cell
+    log(f"weighted land {land_area / 1e6:.2f} km² (built-up {(land & (W == 1.0)).sum() * cell / 1e6:.2f} km²)")
 
     # --- roads cut the land into blocks ------------------------------------------------
     img = Image.new("L", (cols, rows), 0)
@@ -312,6 +335,7 @@ def main():
     # tiny slivers (traffic islands) join the surrounding road and get filled later
     bsz = np.bincount(blocks.ravel(), minlength=nb + 1) * cell
     tiny = bsz < 150.0
+    bsz = np.bincount(blocks.ravel(), weights=W.ravel(), minlength=nb + 1) * cell
     tiny[0] = False
     blocks[tiny[blocks]] = 0
 
@@ -342,7 +366,7 @@ def main():
     bl, rr, cc = bl[order], rr[order], cc[order]
     starts = np.searchsorted(bl, ids)
     ends = np.searchsorted(bl, ids, side="right")
-    b_area = np.array([(e - s) * cell for s, e in zip(starts, ends)])
+    b_area = np.array([W[rr[s:e], cc[s:e]].sum() * cell for s, e in zip(starts, ends)])
     b_cent = np.array([[cc[s:e].mean(), rr[s:e].mean()] for s, e in zip(starts, ends)]) * step
     log(f"{len(ids)} blocks after splitting, K = {k_total}, target {target:.0f} m²")
 
@@ -350,7 +374,7 @@ def main():
     full = fill_from_neighbours(blocks, land)
     # weigh each block with the road and beach it will be given at the end (fill_from_neighbours
     # below), or districts on a long beach end up far bigger than the balancing thought
-    fa = np.bincount(full.ravel(), minlength=int(blocks.max()) + 1) * cell
+    fa = np.bincount(full.ravel(), weights=W.ravel(), minlength=int(blocks.max()) + 1) * cell
     b_area = np.array([max(fa[b], ba) for b, ba in zip(ids, b_area)])
     idx = {b: i for i, b in enumerate(ids)}
     nbrs = [set() for _ in ids]
@@ -459,7 +483,9 @@ def main():
     cands = []
     seen = set()
     for pl in places:
-        if pl["type"] != "suburb" or pl["name"] in seen or pl["name"] in names:
+        # (a village counts too once the map reaches it: Pedra de Lume)
+        village_in = (pl["type"] == "village" or (pl["type"] == "town" and pl["name"] != "Espargos")) and district_at(*pl["pos"]) >= 0
+        if (pl["type"] != "suburb" and not village_in) or pl["name"] in seen or pl["name"] in names:
             continue
         seen.add(pl["name"])
         cands.append((pl["name"], tuple(pl["pos"]), True))

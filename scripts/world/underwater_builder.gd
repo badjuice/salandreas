@@ -8,7 +8,10 @@ extends RefCounted
 ## Culling: everything is chunked (CHUNK m) with short visibility ranges; nothing here casts
 ## shadows.
 
-const CHUNK := 64.0
+## 128 m groups (64 m made 45,000 nodes at about 7 KB each on the 11 x 7 km map); ranges count
+## from a group's centre, so they grow by the extra half-diagonal (RANGE_EXTRA)
+const CHUNK := 128.0
+const RANGE_EXTRA := (CHUNK - 64.0) * 0.7071
 const STEP := 2.5
 const SEED := 9001
 const PLANT_RANGE := 70.0
@@ -91,7 +94,7 @@ static func build(map: MapData, mats: Dictionary) -> Node3D:
 		z += STEP
 	for gk in groups:
 		var mmi := VegetationBuilder._multimesh("%s%d_%d_%d" % [gk[0], gk[1], gk[2].x, gk[2].y],
-			meshes[gk[0]][gk[1]], groups[gk], PLANT_RANGE, false)
+			meshes[gk[0]][gk[1]], groups[gk], PLANT_RANGE + RANGE_EXTRA, false)
 		root.add_child(mmi)
 	var n_fish := _fish(root, map, mats, rng)
 	var n_boulders := _boulders(root, map, mats, rng)
@@ -193,7 +196,7 @@ static func _boulders(root: Node3D, map: MapData, mats: Dictionary, rng: RandomN
 		z += BOULDER_STEP
 	for gk in groups:
 		var mmi := VegetationBuilder._multimesh("Boulder%d_%d_%d" % [gk[0], gk[1].x, gk[1].y],
-			meshes[gk[0]], groups[gk], BOULDER_RANGE, false)
+			meshes[gk[0]], groups[gk], BOULDER_RANGE + RANGE_EXTRA, false)
 		root.add_child(mmi)
 	return count
 

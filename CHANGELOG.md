@@ -15,6 +15,72 @@ From 0.22.0 on, each release has a title about what it is for, with a little qui
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.24.0] - 2026-12-21 — Off the Beaten Track
+
+Coast to coast: Palmeira in the west, Pedra de Lume in the east, the whole runway in between,
+and 10 km of desert in between with every car finally happy to drive across it.
+
+### Added
+- Five more map exports: the runway's south end and the ground west of it, the last piece
+  south of the runway, Pedra de Lume on the east coast and Palmeira on the west coast. The map
+  is now 10.5 × 5.8 km inside its sea (11 × 7 km with it), with 5,488 buildings and 171
+  districts; runway 01/19 is there in full (2,996 m, its whole length in OpenStreetMap).
+- Real roads across the ground no export covers yet, from OpenStreetMap: the EN3-SL-02 to
+  Pedra de Lume, the Palmeira road and 65 km of other roads and dirt tracks, joining the
+  exports' roads at their edges.
+- The coast bends out round outlying villages and towns (Pedra de Lume, Palmeira) instead of
+  drowning them in the corners of the island.
+- `tools/locate_export.py`: finds where an export lies on Sal by matching its roads and
+  buildings against OpenStreetMap and Google Open Buildings over the whole island, for exports
+  with too few buildings to place themselves; the converter takes the result as a hint.
+- Benchmarks: `tests/bench_handling.gd` (cornering grip, speed kept, braking from 100 km/h on
+  road and sand) and `tests/probe_terrain.gd` (every vehicle flat out over the real island's
+  sand and rock).
+
+### Changed
+- The Ferrarghini's maker is Jongola: "Jongola Ferrarghini" on screen and on its badge.
+- Neighbourhoods count open desert at a seventh of its size, so the empty ground between towns
+  gets big districts instead of hundreds of numbered "Bairro"s. Villages and outlying towns
+  name their own district (Pedra de Lume, Palmeira).
+- Made-up ground between exports stays at least 6 m above the sea (it had sunk into a 2.5 km
+  lake once an export reached down to the shore).
+
+### Fixed
+- The game ran out of memory on the bigger map: the terrain collision was one non-square
+  height map, which Jolt stores as a triangle mesh (about six times the memory of a square
+  one). It's now square tiles of 513 samples.
+- The game no longer locks up loading the bigger map with graphics on:
+  - made-up ground away from roads gets a looser terrain fit (20 cm), and terrain chunks use
+    Godot's compressed vertex format with no UVs: 8.2 → 6.3 million vertices, 586 → 414 MB
+  - wild plants are grouped in 192 m squares and sea life in 128 m squares (57,600 and 45,100
+    nodes at about 7 KB each down to a quarter), with longer view ranges so nothing near the
+    camera goes missing
+  - the world takes 450 MB less with graphics on; with the browser open the game now starts
+    and runs, using some swap
+- The bike tipped over in hard turns on sand and braked poorly (57 m from 100 km/h): its tyre
+  forces now act through its centre of mass, as on a real leaning bike.
+- The narrow quad no longer rolls over from cornering alone on flat ground (bumps, kerbs and
+  slopes can still flip it).
+- Map converter on a 10 km map: filling the gaps between exports took hours (now seconds, a
+  coarse-to-fine fill); the OpenStreetMap and cadmapper alignments searched only 4 km from the
+  map's corner and lost their match (the cadmapper one now matches 445 buildings, it was 44);
+  the coast, mountain, islet and sea-bed steps built full-map arrays (3 GB for the coast
+  alone) and made the converter crawl at its memory cap; they now work in bands or windows
+  (the whole run peaks at 3.1 GB and takes 32 minutes). A broken coast loop now stops the
+  converter instead of quietly deleting a town.
+
+### Polish ✨
+- Vehicle handling, grip and speed, much better everywhere and above all on dirt:
+  - Top speed on dirt up 50 to 110 %: Dynamo 55 → 91 km/h, Aluguer 62 → 108, Hilo 107 → 155,
+    Duna Cruiser 107 → 153, Brutus Monstro 91 → 136, Ventania 450 127 → 168, Ferrarghini 49 → 103.
+  - Top speed on the road up 10 to 23 %, and 0-100 km/h 0.6 to 3 s quicker (Ferrarghini 2.1 s).
+  - Cornering grip 1.4 to 2.0 g on the road and 1.4 to 2.3 g on sand (was 0.7 to 1.7 g).
+  - Braking from 100 km/h in 26 to 38 m (17 m in the Ferrarghini).
+  - A yaw assist (GTA-style) turns the car towards where the front wheels point, so it turns
+    in sharply and catches its own slides; it's off under the handbrake, so drifts still work.
+    The wheel turns in and straightens faster.
+  - The bike corners at 1.8 g (was 0.7 g).
+
 ## [0.23.0] - 2026-12-17 — Cleared for Take-off
 
 The airport arrives, the map stretches south to meet it, and the town gets something fast
