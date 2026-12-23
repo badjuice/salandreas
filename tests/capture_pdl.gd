@@ -35,14 +35,11 @@ func _run() -> void:
 	# [name, export whose frame centre is the target (or a point), camera offset]
 	var shots := [
 		["pdl_high", "990593", Vector3(-420, 260, 380)],
-		["pdl_low", "990593", Vector3(-120, 30, 140)],
-		["pdl_from_sea", "990593", Vector3(380, 60, 120)],
-		["road_to_pdl", Vector3(3217.5, 17.0, -1491.2), Vector3(-60, 14, 40)],
-		["road_to_pdl_high", Vector3(3217.5, 17.0, -1491.2), Vector3(-500, 300, 450)],
-		["palmeira_high", "5C3903", Vector3(420, 260, 380)],
-		["palmeira_low", "5C3903", Vector3(120, 30, 140)],
-		["palmeira_from_sea", "5C3903", Vector3(-420, 60, 60)],
-		["road_to_palmeira", Vector3(-2950.5, 21.5, -1848.4), Vector3(60, 14, 40)],
+		["crater_high", "DFC186", Vector3(-420, 260, 380)],
+		["crater_low", "DFC186", Vector3(-160, 30, 160)],
+		["pdl_east_high", "591C97", Vector3(-420, 260, 380)],
+		["pdl_east_low", "591C97", Vector3(-160, 30, 160)],
+		["pdl_east_from_sea", "591C97", Vector3(420, 60, -120)],
 		["runway_last_south", "9726F8", Vector3(-330, 200, 300)],
 	]
 	for s in shots:

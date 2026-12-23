@@ -44,6 +44,9 @@ var _checks := {}
 var _map: MapData
 var _borders := PackedVector2Array()   # neighbourhood borders, world XZ segment pairs
 var _load_task := -1
+# frames left to render the map's viewport: a one-off render can show the camera as it was a
+# step or two earlier (the zoom after a burst of wheel steps), so a change renders a few frames
+var _render_frames := 0
 var _center := Vector2.ZERO     # world x, z at the middle of the screen
 var _size := 500.0
 var _zoom_max := 1800.0
@@ -135,7 +138,8 @@ func _wait_map() -> void:
 		_load_task = -1
 		# the whole map fits (top to bottom, or side to side on a tall window) with a margin
 		var vs := get_viewport().get_visible_rect().size
-		_zoom_max = maxf(_map.size.y, _map.size.x * vs.y / maxf(1.0, vs.x)) * 1.08
+		var wr := _map.world_rect()
+		_zoom_max = maxf(wr.size.y, wr.size.x * vs.y / maxf(1.0, vs.x)) * 1.08
 
 
 # ------------------------------------------------------------------- legend --
@@ -291,6 +295,9 @@ func _on_gui_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not open:
 		return
+	if _render_frames > 0:
+		_render_frames -= 1
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var v := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
@@ -314,13 +321,20 @@ func _zoom_at(screen: Vector2, k: float) -> void:
 ## sizes and which labels fit change with it).
 func _update_camera() -> void:
 	if _map:
-		var lo := _map.origin - Vector2(200, 200)
-		var hi := _map.origin + _map.size + Vector2(200, 200)
-		_center = _center.clamp(lo, hi)
+		# keep the island on screen: the view's edge may go at most 200 m past the world's, and
+		# a view wider than the world centres on it
+		var wr := _map.world_rect().grow(200.0)
+		var vs := _root.size if _root.size.y > 0.0 else Vector2(16, 9)
+		var half := Vector2(_size * vs.x / vs.y, _size) * 0.5
+		for ax in 2:
+			var lo := wr.position[ax] + half[ax]
+			var hi := wr.end[ax] - half[ax]
+			_center[ax] = (wr.position[ax] + wr.end[ax]) * 0.5 if lo > hi else clampf(_center[ax], lo, hi)
 	_cam.size = _size
 	_cam.global_transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2.0),
 		Vector3(_center.x, MinimapGeometry.BASE_Y + 50.0, _center.y))
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_render_frames = 3
 	var mpp := _m_per_px()
 	_borders_layer.scale = Vector2.ONE / mpp
 	_borders_layer.position = _root.size * 0.5 - _center / mpp

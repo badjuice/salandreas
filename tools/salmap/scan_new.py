@@ -31,6 +31,19 @@ hm = np.fromfile(f"{D}/heightmap.bin", np.float32).reshape(rows, cols)
 sea = json.load(open(f"{D}/coast.json"))["sea_level"]
 coast = np.asarray(Image.open(f"{D}/coast_mask.png")) > 127
 land = hm > sea + 0.05
+# since v0.25 the whole island (tools/island_base.py): an 8 m base round the core, land and sea
+# from the OSM coastline (the crater floor below the sea is land), heights from the open
+# elevation model wherever no export reaches
+base = meta.get("base")
+if base:
+    bo = np.array(base["origin"]); bs = base["step"]; bc, br = base["cols"], base["rows"]
+    ocean = np.asarray(Image.open(f"{D}/ocean_mask.png")) > 127
+    def ocean_at(x, z):
+        c = np.clip(np.round((x - bo[0]) / bs).astype(int), 0, bc - 1)
+        r = np.clip(np.round((z - bo[1]) / bs).astype(int), 0, br - 1)
+        return ocean[r, c]
+    land = ~ocean_at(ox + np.arange(cols)[None, :] * step, oz + np.arange(rows)[:, None] * step)
+    coast[:] = False
 rock = np.asarray(Image.open(f"{D}/rock_mask.png")) > 127
 def raster(polys, width=0):
     im = Image.new("L", (cols, rows)); d = ImageDraw.Draw(im)
@@ -55,12 +68,27 @@ if "export_frames" in meta:
     inexp = np.zeros((rows, cols), bool)
     for x0, z0, x1, z1 in meta["export_frames"]:
         inexp |= (gx >= x0) & (gx <= x1) & (gz >= z0) & (gz <= z1)
-    tier[(tier >= 2) & ~inexp] = 1
+    tier[(tier >= 2) & ~inexp] = 7 if base else 1
+if base:
+    tier[land & ~isl & (tier == 1)] = 7
 km2 = lambda m: round(float(m.sum()) * step * step / 1e6, 2)
-stats = {"real_km2": km2(tier >= 2), "town_km2": km2(tier >= 4), "invented_km2": km2(tier == 1),
-         "sea_km2": km2(tier == 0), "buildings": len(blds), "frame": [round(meta["size"][0] / 1000, 2), round(meta["size"][1] / 1000, 2)],
+real_t = (tier >= 2) & (tier <= 6)
+open_km2 = km2(tier == 7)
+sea_km2 = km2(tier == 0)
+size = meta["size"]
+if base:
+    # the island round the core, on the base grid
+    bx = bo[0] + np.arange(bc) * bs; bz = bo[1] + np.arange(br) * bs
+    outside = ~((bx[None, :] >= ox) & (bx[None, :] <= ox + meta["size"][0]) & (bz[:, None] >= oz) & (bz[:, None] <= oz + meta["size"][1]))
+    open_km2 = round(open_km2 + float((~ocean & outside).sum()) * bs * bs / 1e6, 2)
+    sea_km2 = round(sea_km2 + float((ocean & outside).sum()) * bs * bs / 1e6, 2)
+    size = [(bc - 1) * bs, (br - 1) * bs]
+stats = {"real_km2": km2(real_t), "town_km2": km2((tier >= 4) & (tier <= 6)), "invented_km2": km2(tier == 1),
+         "open_km2": open_km2,
+         "sea_km2": sea_km2, "buildings": len(blds), "frame": [round(size[0] / 1000, 2), round(size[1] / 1000, 2)],
          "road_km": round(sum(np.sum(np.hypot(*np.diff(np.array([(p[0], p[-1]) for p in r["points"]]), axis=0).T)) for r in roads) / 1000, 1)}
-fr = np.array([[ox, oz], [ox + meta["size"][0], oz], [ox + meta["size"][0], oz + meta["size"][1]], [ox, oz + meta["size"][1]]]) + off
+ex0, ez0 = (bo if base else (ox, oz))
+fr = np.array([[ex0, ez0], [ex0 + size[0], ez0], [ex0 + size[0], ez0 + size[1]], [ex0, ez0 + size[1]]]) + off
 edge = g2ll(fr)
 d = json.load(open("old_data.json"))
 (la0, lo0), (la1, lo1) = d["detail"]["bounds"]
@@ -72,9 +100,17 @@ LAT, LON = np.meshgrid(np.linspace(la1, la0, OH), np.linspace(lo0, lo1, OW), ind
 G = (np.stack([LAT, LON, np.ones_like(LAT)], -1) @ Ainv.T)[..., :2] - off
 ci = np.floor((G[..., 0] - ox) / step).astype(int); ri = np.floor((G[..., 1] - oz) / step).astype(int)
 inside = (ci >= 0) & (ci < cols) & (ri >= 0) & (ri < rows)
-T = np.full((OH, OW), 255, np.uint8); T[inside] = tier[ri[inside], ci[inside]]
+T = np.full((OH, OW), 255, np.uint8)
+if base:
+    bci = np.round((G[..., 0] - bo[0]) / bs).astype(int); bri = np.round((G[..., 1] - bo[1]) / bs).astype(int)
+    bin_ = (bci >= 0) & (bci < bc) & (bri >= 0) & (bri < br)
+    T[bin_] = np.where(ocean[bri[bin_], bci[bin_]], 0, 7)
+    for i in json.load(open(f"{D}/islands.json"))["islands"]:
+        c = i["center"]; r_ = i["radii"]
+        T[bin_ & ((((G[..., 0] - c[0]) / r_[0]) ** 2 + ((G[..., 1] - c[1]) / r_[1]) ** 2) < 1.15)] = 1
+T[inside] = tier[ri[inside], ci[inside]]
 COL = {0: (38, 110, 200, 70), 1: (160, 60, 220, 140), 2: (150, 80, 40, 170), 3: (255, 180, 0, 115),
-       4: (240, 90, 40, 120), 5: (122, 44, 0, 235), 6: (60, 60, 66, 200)}
+       4: (240, 90, 40, 120), 5: (122, 44, 0, 235), 6: (60, 60, 66, 200), 7: (47, 163, 138, 120)}
 rgba = np.zeros((OH, OW, 4), np.uint8)
 for k, c in COL.items(): rgba[T == k] = c
 Image.fromarray(rgba, "RGBA").save(f"preview_{sid}.png")
@@ -95,7 +131,7 @@ d["bridges"] = []
 for b in isj.get("bridges", []):
     pa = b.get("a"); pb = b.get("b")
     if isinstance(pa, dict): pa = [pa["x"], pa["z"]]; pb = [pb["x"], pb["z"]]
-    elif pa is not None and len(pa) == 3: pa = [pa[0], pa[2]]; pb = [pb[0], pb[2]]
+    elif pa is not None and len(pa) == 3: pa = pa[:2]; pb = pb[:2]      # [x, z, height]
     if pa is not None:
         d["bridges"].append({"name": b.get("name", "bridge"), "pts": g2ll(np.array([pa, pb], float) + off).round(6).tolist()})
 json.dump(d, open("data_new.json", "w"), separators=(",", ":"))

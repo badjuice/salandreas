@@ -24,7 +24,7 @@ static func _p(key: String, fallback: Variant) -> Variant:
 		_params.ok = true
 		var m := load(MATERIAL) as ShaderMaterial
 		if m:
-			for k in ["sea_level", "wave_height", "wave_speed", "wave_fade_start", "wave_fade_end", "island_center"]:
+			for k in ["sea_level", "wave_height", "wave_speed", "wave_fade_start", "wave_fade_end", "island_center", "wave_half"]:
 				var v: Variant = m.get_shader_parameter(k)
 				if v != null:
 					_params[k] = v
@@ -39,8 +39,10 @@ static func height(xz: Vector2, depth := 10.0) -> float:
 
 ## How far the waves lift (or drop) the surface at `xz` from the calm sea level.
 static func offset(xz: Vector2, depth := 10.0) -> float:
-	var far := 1.0 - smoothstep(float(_p("wave_fade_start", 700.0)), float(_p("wave_fade_end", 900.0)),
-		xz.distance_to(_p("island_center", Vector2.ZERO)))
+	# the swell fades out at the edge of the water's fine grid (a rectangle round the core)
+	var rel: Vector2 = (xz - _p("island_center", Vector2.ZERO)).abs() - _p("wave_half", Vector2(700, 700))
+	var far := 1.0 - smoothstep(float(_p("wave_fade_start", -150.0)), float(_p("wave_fade_end", 48.0)),
+		maxf(rel.x, rel.y))
 	var amp: float = float(_p("wave_height", 0.22)) * far * (0.35 + 0.65 * smoothstep(0.0, 2.5, depth))
 	var t: float = time * float(_p("wave_speed", 1.0))
 	var h := 0.0

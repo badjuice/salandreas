@@ -35,9 +35,10 @@ func _init() -> void:
 	print("[bake] %d pickups" % pspawns.size())
 	var root := Node3D.new()
 	root.name = "Espargos"
-	root.add_child(TerrainBuilder.build(map, mats.terrain))
+	root.add_child(TerrainBuilder.build(map, mats.terrain, mats.get("terrain_base")))
 	print("[bake] terrain done (%d ms)" % (Time.get_ticks_msec() - t0))
 	root.add_child(RoadBuilder.build(map, mats))
+	root.add_child(IslandRoadBuilder.build(map, mats))
 	print("[bake] roads done (%d ms)" % (Time.get_ticks_msec() - t0))
 	root.add_child(BuildingBuilder.build(map, mats.walls, mats.roof, mats.kind_walls, mats))
 	print("[bake] buildings done (%d ms)" % (Time.get_ticks_msec() - t0))
@@ -152,6 +153,20 @@ func _materials(map: MapData) -> Dictionary:
 		sh.set_shader_parameter("landcover_b", load(map.landcover_b_path))
 	sh.set_shader_parameter("bare_rock_tex", load(PHOTO + "dry_ground_rocks_diff.jpg"))
 	m.terrain = _save(sh, "terrain")
+	# the rest of the island (8 m base): the same ground, its own beach mask, no town masks
+	if map.base != null:
+		var bsh: ShaderMaterial = sh.duplicate()
+		var blank := ImageTexture.create_from_image(Image.create_empty(4, 4, false, Image.FORMAT_L8))
+		var g := map.base
+		bsh.set_shader_parameter("map_origin", g.origin - Vector2.ONE * g.step * 0.5)
+		bsh.set_shader_parameter("map_size", Vector2(g.cols, g.rows) * g.step)
+		bsh.set_shader_parameter("coast_mask", load(map.base_coast_mask_path))
+		bsh.set_shader_parameter("green_mask", blank)
+		bsh.set_shader_parameter("rock_mask", blank)
+		var blank4 := ImageTexture.create_from_image(Image.create_empty(4, 4, false, Image.FORMAT_RGBA8))
+		bsh.set_shader_parameter("landcover_a", blank4)
+		bsh.set_shader_parameter("landcover_b", blank4)
+		m.terrain_base = _save(bsh, "terrain_base")
 	# sea
 	var sea := ShaderMaterial.new()
 	sea.shader = load("res://shaders/sea.gdshader")
@@ -161,9 +176,17 @@ func _materials(map: MapData) -> Dictionary:
 	sea.set_shader_parameter("map_texels", Vector2(map.cols, map.rows))
 	sea.set_shader_parameter("sea_level", map.sea_level)
 	sea.set_shader_parameter("island_center", map.origin + map.size * 0.5)
-	var half_diag := (map.size * 0.5).length()
-	sea.set_shader_parameter("wave_fade_start", half_diag)
-	sea.set_shader_parameter("wave_fade_end", half_diag + SeaBuilder.GRID_MARGIN * 0.8)
+	# the swell fades out just inside the fine water grid's edge (a rectangle round the core)
+	sea.set_shader_parameter("wave_half", map.size * 0.5)
+	sea.set_shader_parameter("wave_fade_start", -150.0)
+	sea.set_shader_parameter("wave_fade_end", SeaBuilder.GRID_MARGIN * 0.8)
+	if map.base != null:
+		var g := map.base
+		sea.set_shader_parameter("has_base", true)
+		sea.set_shader_parameter("base_heightmap", SeaBuilder.height_texture(map, g))
+		sea.set_shader_parameter("base_origin", g.origin)
+		sea.set_shader_parameter("base_size", Vector2(g.cols - 1, g.rows - 1) * g.step)
+		sea.set_shader_parameter("base_texels", Vector2(g.cols, g.rows))
 	var ripples := _noise(256, 0.06, 3, 41)
 	ripples.as_normal_map = true
 	ripples.bump_strength = 6.0

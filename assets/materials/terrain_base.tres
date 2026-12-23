@@ -1,0 +1,66 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://shaders/terrain.gdshader" id="1_xp7gr"]
+[ext_resource type="Texture2D" path="res://assets/textures/polyhaven/dry_ground_rocks_diff.jpg" id="2_enu5o"]
+[ext_resource type="Texture2D" path="res://data/espargos/base_coast_mask.png" id="3_ch8ji"]
+[ext_resource type="Texture2D" path="res://assets/materials/terrain_base_green_mask.res" id="4_hhd0w"]
+[ext_resource type="Texture2D" path="res://assets/materials/terrain_base_landcover_a.res" id="5_iujdl"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_s7gn1"]
+seed = 23
+frequency = 0.03
+fractal_octaves = 4
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_wldir"]
+noise = SubResource("FastNoiseLite_s7gn1")
+seamless = true
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_l2h8e"]
+seed = 11
+frequency = 0.012
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_4jpfn"]
+noise = SubResource("FastNoiseLite_l2h8e")
+seamless = true
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_xp7gr")
+shader_parameter/noise_large = SubResource("NoiseTexture2D_4jpfn")
+shader_parameter/noise_detail = SubResource("NoiseTexture2D_wldir")
+shader_parameter/green_mask = ExtResource("4_hhd0w")
+shader_parameter/coast_mask = ExtResource("3_ch8ji")
+shader_parameter/rock_mask = ExtResource("4_hhd0w")
+shader_parameter/landcover_a = ExtResource("5_iujdl")
+shader_parameter/landcover_b = ExtResource("5_iujdl")
+shader_parameter/sea_level = 0.0
+shader_parameter/map_origin = Vector2(-8043, -13202)
+shader_parameter/map_size = Vector2(16136, 33032)
+shader_parameter/sand_color = null
+shader_parameter/dirt_color = null
+shader_parameter/rock_color = null
+shader_parameter/basalt_color = null
+shader_parameter/scoria_color = null
+shader_parameter/strata_color = null
+shader_parameter/gravel_grey = null
+shader_parameter/gravel_red = null
+shader_parameter/grass_color = null
+shader_parameter/green_strength = null
+shader_parameter/patch_green = null
+shader_parameter/patch_straw = null
+shader_parameter/patch_amount = null
+shader_parameter/beach_color = null
+shader_parameter/wet_sand_color = null
+shader_parameter/sea_bed_color = null
+shader_parameter/dune_color = null
+shader_parameter/scrub_color = null
+shader_parameter/bare_rock_color = null
+shader_parameter/bare_rock_tex = ExtResource("2_enu5o")
+shader_parameter/bare_rock_tile = null
+shader_parameter/quarry_color = null
+shader_parameter/salt_color = null
+shader_parameter/salt_pink = null
+shader_parameter/farm_color = null
+shader_parameter/wetland_color = null
+shader_parameter/shingle_color = null

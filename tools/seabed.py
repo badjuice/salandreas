@@ -44,16 +44,21 @@ def _value_noise(shape, step, wavelength, rng):
     return (top + (bot - top) * fr[:, None]).astype(np.float32)
 
 
-def apply(hm, origin, step, sea, port, log):
+def apply(hm, origin, step, sea, port, log, only=None):
+    """only: bool mask of the cells that may change (the open sea: not the crater floor)."""
     rng = np.random.default_rng(SEED)
     depth = sea - hm
     relief = np.zeros_like(hm)
     for wl, amp, ridged in OCTAVES:
+        if wl < 2.5 * step:            # finer than the grid can hold
+            continue
         n = _value_noise(hm.shape, step, wl, rng)
         if ridged:
             n = 1.0 - 2.0 * np.abs(n)      # sharp crests: rocky ridges
         relief += n * amp
     w = _smoothstep(FADE[0], FADE[1], depth).astype(np.float32)
+    if only is not None:
+        w *= only
     if port:
         # the port stays smooth: only the square within 90 m of it is touched
         ox, oz = origin

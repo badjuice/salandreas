@@ -1,4 +1,7 @@
-"""Coastline, beaches, ring road and port for convert_maps.py.
+"""The invented coast of v0.6 to v0.24 (no longer run: tools/real_coast.py follows the real
+OpenStreetMap coastline since v0.25). Its helpers stay in use: value_noise, grid_distance.
+
+What apply() did: coastline, beaches, ring road and port for convert_maps.py.
 
 Turns the square map into an island-like town:
   - a closed ring road ("Avenida Marginal") runs ~40 m inside the old square edge, on a gently

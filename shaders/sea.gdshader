@@ -13,9 +13,16 @@ uniform float sea_level = 0.0;
 global uniform float sea_time;   // the waves' clock, shared with SeaWaves (GDScript) so floating things ride them
 uniform float wave_height = 0.22;
 uniform float wave_speed = 1.0;
-uniform float wave_fade_start = 700.0;     // displacement fades out far from the island
-uniform float wave_fade_end = 900.0;
+uniform float wave_fade_start = -150.0;   // displacement fades out at the fine grid's edge: metres
+uniform float wave_fade_end = 48.0;       // outside the rectangle island_center +- wave_half
 uniform vec2 island_center = vec2(0.0, 0.0);
+uniform vec2 wave_half = vec2(700.0, 700.0);
+// the whole island round the core (8 m): heights where the core's map has none
+uniform sampler2D base_heightmap : filter_linear, repeat_disable;
+uniform vec2 base_origin = vec2(0.0);
+uniform vec2 base_size = vec2(1.0);
+uniform vec2 base_texels = vec2(2.0);
+uniform bool has_base = false;
 uniform sampler2D ripple_noise : hint_normal, filter_linear_mipmap, repeat_enable;
 
 uniform vec3 deep_color : source_color = vec3(0.03, 0.22, 0.38);
@@ -30,6 +37,11 @@ const vec4 WAVES[4] = vec4[](vec4(0.8, 0.6, 23.0, 1.0), vec4(-0.3, 0.95, 14.0, 0
 	vec4(0.95, -0.3, 9.0, 0.35), vec4(-0.7, -0.7, 5.5, 0.2));
 
 float terrain_h(vec2 xz) {
+	vec2 rel = (xz - map_origin) / map_size;
+	if (has_base && (rel.x < 0.0 || rel.y < 0.0 || rel.x > 1.0 || rel.y > 1.0)) {
+		vec2 buv = ((xz - base_origin) / base_size * (base_texels - 1.0) + 0.5) / base_texels;
+		return texture(base_heightmap, clamp(buv, vec2(0.5) / base_texels, vec2(1.0) - vec2(0.5) / base_texels)).r;
+	}
 	// off the map: the (deep, flat) sea bed at the heightmap edge continues
 	vec2 uv = ((xz - map_origin) / map_size * (map_texels - 1.0) + 0.5) / map_texels;
 	return texture(heightmap, clamp(uv, vec2(0.5) / map_texels, vec2(1.0) - vec2(0.5) / map_texels)).r;
@@ -54,7 +66,8 @@ vec3 waves(vec2 xz, float t) {
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float depth = sea_level - terrain_h(world_pos.xz);
-	float far = 1.0 - smoothstep(wave_fade_start, wave_fade_end, length(world_pos.xz - island_center));
+	vec2 out_d = abs(world_pos.xz - island_center) - wave_half;
+	float far = 1.0 - smoothstep(wave_fade_start, wave_fade_end, max(out_d.x, out_d.y));
 	// waves calm down in very shallow water so they don't climb up the beach
 	wave_amp = wave_height * far * (0.35 + 0.65 * smoothstep(0.0, 2.5, depth));
 	vec3 w = waves(world_pos.xz, sea_time * wave_speed);

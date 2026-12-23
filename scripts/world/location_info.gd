@@ -9,6 +9,13 @@ extends Node
 const LOCAL_RADIUS := {"peak": 160.0, "volcano": 160.0, "harbour": 90.0, "islet": 110.0, "bridge": 120.0}
 
 @export var default_zone := "Espargos"
+## Off the core (the rest of the island): the nearest OSM place within its reach, else this
+const BADLANDS := "Badlands"
+const FAR_REACH := {"town": 2500.0, "village": 1200.0, "suburb": 900.0, "hamlet": 700.0,
+	"neighbourhood": 600.0, "locality": 600.0}
+@export var far_names: PackedStringArray
+@export var far_pos: PackedVector2Array
+@export var far_radius: PackedFloat32Array
 @export var place_names: PackedStringArray
 @export var place_pos: PackedVector2Array
 @export var place_radius: PackedFloat32Array
@@ -34,15 +41,24 @@ const LOCAL_RADIUS := {"peak": 160.0, "volcano": 160.0, "harbour": 90.0, "islet"
 static func build(map: MapData) -> LocationInfo:
 	var info := LocationInfo.new()
 	info.name = "LocationInfo"
+	# the fallback zone: the town nearest the middle of the map (Espargos, not Palmeira)
+	var mid := map.origin + map.size * 0.5
+	var best_town := INF
 	for pl in map.places:
 		if pl.type == "town":
-			info.default_zone = pl.name
+			if pl.pos.distance_to(mid) < best_town:
+				best_town = pl.pos.distance_to(mid)
+				info.default_zone = pl.name
 			continue
 		if not LOCAL_RADIUS.has(pl.type):
 			continue      # suburbs: the neighbourhood mask covers them
 		info.place_names.append(pl.name)
 		info.place_pos.append(pl.pos)
 		info.place_radius.append(LOCAL_RADIUS[pl.type])
+	for pl in map.island_places:
+		info.far_names.append(pl.name)
+		info.far_pos.append(pl.pos)
+		info.far_radius.append(FAR_REACH.get(pl.type, 600.0))
 	for d in map.districts:
 		info.district_names.append(d.name)
 	info.district_mask = map.district_mask
@@ -144,7 +160,18 @@ func zone_at(p: Vector2) -> String:
 				d = district_index(p + Vector2.from_angle(k * TAU / 8.0) * r)
 				if d >= 0:
 					return district_names[d]
-		return default_zone
+		var off_core := p.x < mask_origin.x or p.y < mask_origin.y \
+			or p.x > mask_origin.x + (mask_cols - 1) * mask_step or p.y > mask_origin.y + (mask_rows - 1) * mask_step
+		if not off_core or far_names.is_empty():
+			return default_zone
+		var best := BADLANDS
+		var best_k := INF
+		for i in far_names.size():
+			var k := p.distance_to(far_pos[i]) / far_radius[i]
+			if k < 1.0 and k < best_k:
+				best_k = k
+				best = far_names[i]
+		return best
 	return district_names[d]
 
 

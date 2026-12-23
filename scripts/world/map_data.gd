@@ -20,6 +20,7 @@ var green_mask_path: String
 var areas: Array = []        # landmarks: {kind, name, polygon: PackedVector2Array, ...} (pitch/stadium/plaza/pool)
 var points: Array = []       # landmarks: {kind, name, pos: Vector2} (obelisk/statue/fuel)
 var places: Array = []       # district / hill names: {name, pos: Vector2, type}
+var island_places: Array = []   # OSM towns, villages, localities off the core: {name, pos, type}
 # neighbourhoods (tools/districts.py): {name, real, centroid: Vector2, area}; the mask is one
 # byte per heightmap sample (0 = none, i + 1 = district i); spots = small named places
 # {name, kind, pos: Vector2, radius} (plazas, pitches, pools)
@@ -47,6 +48,46 @@ var islands: Array = []
 ## holding [{pos, dir}], paved [PackedVector2Array], aerodrome (PackedVector2Array);
 ## lines are PackedVector2Array in map x/z.
 var airport: Dictionary = {}
+
+## The whole island round the core (tools/island_base.py): an 8 m grid. The core (cols, rows,
+## heights above: the 2 m exported map) sits on its lattice; the islets have 2 m patches.
+class Grid:
+	var cols: int
+	var rows: int
+	var step: float
+	var origin: Vector2
+	var heights: PackedFloat32Array
+	var name := ""
+
+	func rect() -> Rect2:
+		return Rect2(origin, Vector2(cols - 1, rows - 1) * step)
+
+	func h(c: int, r: int) -> float:
+		return heights[clampi(r, 0, rows - 1) * cols + clampi(c, 0, cols - 1)]
+
+	## Same triangulation as the terrain mesh (each cell split along its (0,0)-(1,1) diagonal).
+	func height_at(x: float, z: float) -> float:
+		var fx := clampf((x - origin.x) / step, 0.0, cols - 1.0001)
+		var fz := clampf((z - origin.y) / step, 0.0, rows - 1.0001)
+		var c := int(fx)
+		var r := int(fz)
+		fx -= c
+		fz -= r
+		var h00 := h(c, r)
+		var h10 := h(c + 1, r)
+		var h01 := h(c, r + 1)
+		var h11 := h(c + 1, r + 1)
+		if fx >= fz:
+			return h00 + fx * (h10 - h00) + fz * (h11 - h10)
+		return h00 + fz * (h01 - h00) + fx * (h11 - h01)
+
+var base: Grid               # null on a map without the island base
+var patches: Array[Grid] = []
+var core_rect := Rect2()     # the 2 m core (origin, size)
+var ocean: PackedByteArray   # on the base grid: 1 = the open sea (not the crater floor)
+var base_coast_mask_path := ""
+var island_map_path := ""    # the whole island as a picture (island_map.png, base grid)
+var island_outline: Array = []   # PackedVector2Array per coastline polygon (coast.json "outline")
 
 static var _shared: MapData
 static var _shared_lock := Mutex.new()
@@ -96,6 +137,19 @@ func load_dir(dir: String) -> Error:
 	if heights.size() != cols * rows:
 		push_error("heightmap size mismatch: %d vs %d" % [heights.size(), cols * rows])
 		return ERR_INVALID_DATA
+	core_rect = Rect2(origin, size)
+	if meta.has("base") and FileAccess.file_exists(dir.path_join("base_height.bin")):
+		base = _grid(meta.base, dir.path_join("base_height.bin"))
+		var oimg := Image.load_from_file(ProjectSettings.globalize_path(dir.path_join("ocean_mask.png")))
+		if oimg and oimg.get_width() == base.cols and oimg.get_height() == base.rows:
+			oimg.convert(Image.FORMAT_L8)
+			ocean = oimg.get_data()
+		base_coast_mask_path = dir.path_join("base_coast_mask.png")
+		island_map_path = dir.path_join("island_map.png")
+	for pm in meta.get("patches", []):
+		var g := _grid(pm, dir.path_join("patch_%s.bin" % pm.name))
+		g.name = String(pm.name)
+		patches.append(g)
 
 	for b in _read_json(dir.path_join("buildings.json")):
 		var fp := PackedVector2Array()
@@ -172,6 +226,8 @@ func load_dir(dir: String) -> Error:
 				"pos": Vector2(pt.pos[0], pt.pos[1])})
 		for pl in lm.get("places", []):
 			places.append({"name": String(pl.name), "type": String(pl.type), "pos": Vector2(pl.pos[0], pl.pos[1])})
+		for pl in lm.get("island_places", []):
+			island_places.append({"name": String(pl.name), "type": String(pl.type), "pos": Vector2(pl.pos[0], pl.pos[1])})
 	if FileAccess.file_exists(dir.path_join("districts.json")):
 		var dj: Dictionary = _read_json(dir.path_join("districts.json"))
 		for d in dj.get("districts", []):
@@ -291,8 +347,22 @@ func island_flat_half(i: Dictionary) -> Vector2:
 	return i.radii * i.plateau_rel * 0.7071
 
 
+func _grid(m: Dictionary, path: String) -> Grid:
+	var g := Grid.new()
+	g.cols = int(m.cols)
+	g.rows = int(m.rows)
+	g.step = float(m.step)
+	g.origin = Vector2(m.origin[0], m.origin[1])
+	g.heights = FileAccess.get_file_as_bytes(path).to_float32_array()
+	if g.heights.size() != g.cols * g.rows:
+		push_error("%s: size mismatch" % path)
+	return g
+
+
 func _load_coast(c: Dictionary) -> void:
 	sea_level = float(c.sea_level)
+	for ol in c.get("outline", []):
+		island_outline.append(_v2s(ol))
 	for q in c.loop:
 		coast_loop.append({"pos": Vector2(q[0], q[1]), "height": float(q[2]), "normal": Vector2(q[3], q[4]),
 			"shore": float(q[5]), "port": float(q[6]), "beach": float(q[7])})
@@ -367,6 +437,11 @@ func h(c: int, r: int) -> float:
 ## Terrain height at a world XZ point. Matches the terrain mesh triangulation exactly
 ## (each cell split along the (0,0)-(1,1) diagonal), so draped geometry never clips.
 func height_at(x: float, z: float) -> float:
+	if base != null and not core_rect.has_point(Vector2(x, z)):
+		for g in patches:
+			if g.rect().has_point(Vector2(x, z)):
+				return g.height_at(x, z)
+		return base.height_at(x, z)
 	var fx := clampf((x - origin.x) / step, 0.0, cols - 1.0001)
 	var fz := clampf((z - origin.y) / step, 0.0, rows - 1.0001)
 	var c := int(fx)
@@ -389,6 +464,33 @@ func normal_at(x: float, z: float) -> Vector3:
 	return Vector3(-dx, 2.0 * e, -dz).normalized()
 
 
+## The whole world (the island base), or the core where there is none.
+func world_rect() -> Rect2:
+	return base.rect() if base != null else Rect2(origin, size)
+
+
+func in_world(p: Vector2, margin := 0.0) -> bool:
+	return world_rect().grow(-margin).has_point(p)
+
+
+## Open sea at p: the water there is the sea's (the crater floor and the salt pans lie below the
+## sea level but hold no sea). Without the island base: everywhere.
+func is_ocean(p: Vector2) -> bool:
+	if base == null or ocean.is_empty():
+		return true
+	var c := clampi(roundi((p.x - base.origin.x) / base.step), 0, base.cols - 1)
+	var r := clampi(roundi((p.y - base.origin.y) / base.step), 0, base.rows - 1)
+	# the 8 m mask grown by a cell: the water's edge is the sea's
+	for dr in [-1, 0, 1]:
+		for dc in [-1, 0, 1]:
+			var rr := clampi(r + dr, 0, base.rows - 1)
+			var cc := clampi(c + dc, 0, base.cols - 1)
+			if ocean[rr * base.cols + cc] > 127:
+				return true
+	return false
+
+
+## The core (the 2 m exported map with its buildings and roads).
 func contains(p: Vector2, margin := 0.0) -> bool:
 	return p.x >= origin.x + margin and p.y >= origin.y + margin \
 		and p.x <= origin.x + size.x - margin and p.y <= origin.y + size.y - margin

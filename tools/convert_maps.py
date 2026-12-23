@@ -44,8 +44,6 @@ SIDEWALK_SEARCH_DIST = 15.0     # how far from the road edge a building counts (
 MIN_SIDEWALK_ROAD_WIDTH = 5.0   # narrow lanes / paths never get sidewalks
 CLASS_MATCH_DIST = 8.0          # max distance to a cadmapper road for class transfer (m)
 ALIGN_MAX_RESIDUAL = 5.0        # median error above which cadmapper alignment is rejected (m)
-FAKE_FLOOR = 6.0                # m above the lowest real ground (about sea level): made-up ground's floor
-FAKE_FLOOR_RAMP = 150.0         # ...reached this far from the real data
 DEFAULT_WIDTH = {"major": 9.0, "minor": 6.5, "path": 3.0, "unknown": 6.0}
 SPARSE_ROAD_WIDTH = 5.0         # unclassified roads in sparse areas (dirt tracks on the outskirts)
 SIDEWALK_WIDTH = 1.6            # per side (m)
@@ -73,16 +71,25 @@ DEFAULT_TOPOS = ["sal-maps/topoexport-5EE561.zip",      # Espargos centre, Morro
     "sal-maps/topoexport-F3B9D0.zip",      # added 17 Dec 2026
     "sal-maps/topoexport-990593.zip",      # added 18 Dec 2026: Pedra de Lume
     "sal-maps/topoexport-9726F8.zip",      # added 18 Dec 2026: the last of the runway's south end
-    "sal-maps/topoexport-5C3903.zip"]      # added 21 Dec 2026: Palmeira
+    "sal-maps/topoexport-5C3903.zip",      # added 21 Dec 2026: Palmeira
+    "sal-maps/topoexport-591C97.zip",      # added 22 Dec 2026: east of Pedra de Lume, on the coast
+    "sal-maps/topoexport-DFC186.zip",      # added 22 Dec 2026: north of Pedra de Lume, the crater floor
+    "sal-maps/topoexport-264F5E.zip",      # added 23 Dec 2026: the crater's north rim
+    "sal-maps/topoexport-70B594.zip"]      # added 23 Dec 2026: the crater's west rim
 # (topoexport-1DA78E.zip, 21 Dec 2026, is Pedra de Lume again: the same data as 990593, left out)
 # Exports too sparse to place on their own (a handful of buildings in open desert): the south-west
 # corner found by tools/locate_export.py (roads and buildings cross-correlated with OSM and Open
-# Buildings over the whole island), as (lat, lon). The converter starts there and refines on any
-# Open Buildings footprints round it.
+# Buildings over the whole island) or by tools/locate_dem.py (its ground matched to the Copernicus
+# 30 m elevation model: far surer for exports with almost no buildings), as (lat, lon). The
+# converter starts there and refines on any Open Buildings footprints round it.
 PLACE_HINTS = {"topoexport-DEC86E.zip": (16.72028, -22.95255),    # the runway's south end
                "topoexport-990593.zip": (16.75826, -22.89904),    # Pedra de Lume
                "topoexport-9726F8.zip": (16.71671, -22.95171),    # the last of the runway's south end
-               "topoexport-5C3903.zip": (16.75184, -22.98758)}    # Palmeira
+               "topoexport-5C3903.zip": (16.75184, -22.98758),    # Palmeira
+               "topoexport-591C97.zip": (16.75954, -22.89051),    # DEM 0.93, overlap with 990593 0.85 m RMS
+               "topoexport-DFC186.zip": (16.76778, -22.90583),    # DEM 0.995
+               "topoexport-264F5E.zip": (16.77222, -22.90389),    # DEM 0.998
+               "topoexport-70B594.zip": (16.77389, -22.91056)}    # DEM 0.999
 MERGE_MIN_VOTES = 20            # a translation vote this strong...
 MERGE_VOTE_RATIO = 2.0          # ...and this much above the runner-up means the exports really overlap
 ROOT = Path(__file__).resolve().parent.parent
@@ -995,10 +1002,18 @@ def main():
                     help="topoexport zip; repeat for neighbouring exports (the first is the reference)")
     ap.add_argument("--cad", default=str(DESKTOP / "sal-maps/cadmapper-espargos-sal-cv.zip"))
     ap.add_argument("--osm", default=str(ROOT / "data/osm/espargos.osm"))
+    ap.add_argument("--island-osm", default=str(ROOT / "data/osm/sal.osm"),
+                    help="the whole island (tools/fetch_osm.py --island): coastline, roads, places")
     ap.add_argument("--open-buildings", default=str(ROOT / "data/openbuildings/espargos.csv"),
                         help="Google Open Buildings CSV (tools/fetch_open_buildings.py), splits large footprints")
     ap.add_argument("--out", default=str(ROOT / "data/espargos"))
     args = ap.parse_args()
+    if os.environ.get("CONVERT_RESUME"):
+        import pickle
+        with open(os.environ["CONVERT_RESUME"], "rb") as fh:
+            st = pickle.load(fh)
+        log(f"resumed from {os.environ['CONVERT_RESUME']}")
+        return finish(st)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -1027,21 +1042,12 @@ def main():
     hm_src, fake_src = merged_heightmap(tri_list, boxes, W, Hh, GRID_STEP)
     zmin = float(hm_src.min())
     rows, cols = hm_src.shape
-    # Godot row r (z increasing south) corresponds to source y = (rows-1-r)*step
-    hm = (hm_src[::-1, :] - zmin).astype(np.float32)
-    fake = fake_src[::-1, :]          # cells no export covers (gaps of the union): made-up ground
-    # made-up ground stays above the sea: since Pedra de Lume (an export reaching down to the
-    # shore) the filled gap sank to sea level and the coast step made a 2.5 km lake of it. The
-    # floor eases in over FAKE_FLOOR_RAMP from the real data, so no cliff at a frame's edge.
-    if fake.any():
-        import coast as _coast
-        d_real = _coast.grid_distance(~fake, GRID_STEP, FAKE_FLOOR_RAMP)
-        ramp = np.clip(d_real / FAKE_FLOOR_RAMP, 0.0, 1.0)
-        floor = FAKE_FLOOR * ramp * ramp * (3 - 2 * ramp)
-        low = fake & (hm < floor)
-        hm = np.where(fake, np.maximum(hm, floor), hm).astype(np.float32)
-        log(f"made-up ground: {low.sum() * GRID_STEP * GRID_STEP / 1e6:.2f} km² raised to the {FAKE_FLOOR:.0f} m floor")
-    log(f"heightmap {cols}x{rows}, height range 0..{hm.max():.1f} m (source zmin {zmin:.1f})")
+    # Godot row r (z increasing south) corresponds to source y = (rows-1-r)*step. Heights are the
+    # exports' own: metres above the sea (they agree with the Copernicus model to 0.1 m), so the
+    # game's y = 0 is the real sea level.
+    hm = hm_src[::-1, :].astype(np.float32)
+    fake = fake_src[::-1, :]          # cells no export covers: the elevation model fills them (real_coast)
+    log(f"heightmap {cols}x{rows}, height range {zmin:.1f}..{hm.max():.1f} m")
     size_x = (cols - 1) * GRID_STEP
     size_z = (rows - 1) * GRID_STEP
     ox, oz = -size_x / 2, -size_z / 2   # Godot coords of heightmap sample (0,0)
@@ -1228,21 +1234,55 @@ def main():
     else:
         log(f"no OSM file at {args.osm} (run tools/fetch_osm.py); skipping landmarks")
 
-    # --- coastline, beaches, ring road, port (reshapes the terrain) ---------------
-    import coast as coast_mod
-    # CONVERT_CHECKPOINT=<file>: save what the coast step gets (tools/coast.py can then be
-    # run alone on it: python tools/coast.py <file>)
+    # CONVERT_CHECKPOINT=<file>: save the state here; CONVERT_RESUME=<file> starts from it (the
+    # export merge, buildings, roads and OSM above take most of the 40 minutes)
+    state = {"hm": hm, "fake": fake, "ox": ox, "oz": oz, "size_x": size_x, "size_z": size_z,
+             "buildings": buildings, "roads": roads, "trees": trees, "green": green, "landmarks": landmarks,
+             "aligned": aligned, "export_frames": export_frames, "topo_zips": topo_zips, "zmin": zmin,
+             "src_ymax": src_ymax, "align": getattr(sys.modules.get("osm_landmarks"), "ALIGN", None),
+             "osm": args.osm, "island_osm": args.island_osm, "out": str(out)}
     if os.environ.get("CONVERT_CHECKPOINT"):
         import pickle
         with open(os.environ["CONVERT_CHECKPOINT"], "wb") as fh:
-            pickle.dump({"hm": hm, "meta": {"step": GRID_STEP, "origin": [ox, oz], "size": [size_x, size_z]},
-                         "buildings": buildings, "roads": roads, "trees": trees, "landmarks": landmarks,
-                         "green": green, "sidewalk": SIDEWALK_WIDTH, "fake": fake}, fh)
-        log(f"checkpoint before the coast step: {os.environ['CONVERT_CHECKPOINT']}")
-    # the heightmap grows by coast.PAD on every side (room for the sea bed and the slopes)
-    hm, (ox, oz), (size_x, size_z), buildings, roads, trees, green, coast, coast_mask = coast_mod.apply(
-        hm, {"step": GRID_STEP, "origin": [ox, oz], "size": [size_x, size_z]},
-        buildings, roads, trees, landmarks, green, SIDEWALK_WIDTH, log, fake_mask=fake)
+            pickle.dump(state, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        log(f"checkpoint: {os.environ['CONVERT_CHECKPOINT']}")
+    finish(state)
+
+
+def finish(S):
+    """The whole island, the real coast and everything after (see main)."""
+    import osm_landmarks
+    osm_landmarks.ALIGN = S["align"]
+    hm, fake, ox, oz, size_x, size_z = S["hm"], S["fake"], S["ox"], S["oz"], S["size_x"], S["size_z"]
+    buildings, roads, trees, green, landmarks = S["buildings"], S["roads"], S["trees"], S["green"], S["landmarks"]
+    aligned, export_frames, topo_zips, zmin = S["aligned"], S["export_frames"], S["topo_zips"], S["zmin"]
+    out = Path(S["out"])
+    args = argparse.Namespace(osm=S["osm"], island_osm=S["island_osm"])
+    ox0, oz0, src_ymax = S["ox"], S["oz"], S["src_ymax"]
+    to_godot_fixed = lambda pts: np.stack([np.asarray(pts, np.float64)[..., 0] + ox0,
+                                           (src_ymax - np.asarray(pts, np.float64)[..., 1]) + oz0], axis=-1)
+    # --- the whole island (tools/island_base.py) and the real coast (tools/real_coast.py) -------
+    import island_base
+    import real_coast
+    import seabed
+    osm_align = getattr(sys.modules.get("osm_landmarks"), "ALIGN", None)
+    if osm_align is None:
+        raise SystemExit("the OSM alignment failed: the island can't be placed (see the log above)")
+    R_, T_ = osm_align
+    to_game = lambda p: to_godot_fixed(np.asarray(p, np.float64).reshape(-1, 2) @ R_.T + T_)
+    probe = np.array([[0.0, 0.0], [1000.0, 0.0], [0.0, 1000.0]])
+    import osm_roads
+    osm_to_game = osm_roads.fit_affine(probe, to_game(probe)).tolist()
+    osm_head = Path(args.osm).read_text(errors="ignore")[:2000]
+    bnd = {k: float(v) for k, v in re.findall(r'(minlat|minlon|maxlat|maxlon)="([-0-9.]+)"', osm_head)}
+    geo = island_base.Geo(osm_to_game, (bnd["minlat"] + bnd["maxlat"]) / 2, (bnd["minlon"] + bnd["maxlon"]) / 2)
+    rect = real_coast.core_rect(ox, oz, size_x, size_z, GRID_STEP)
+    base = island_base.build(args.island_osm, geo, rect, log)
+    base["heights"] = seabed.apply(base["heights"], base["origin"], base["step"], 0.0, None, log,
+                                   only=base["ocean"].astype(np.float32))
+    hm, (ox, oz), (size_x, size_z), buildings, roads, trees, green, coast, coast_mask, core_land = real_coast.apply(
+        hm, fake, ox, oz, GRID_STEP, base, rect, buildings, roads, trees, landmarks, green, log)
+    del fake
     rows, cols = hm.shape
     if landmarks.get("areas"):
         osm_landmarks.refit_pitches(landmarks, roads, buildings, log)
@@ -1268,18 +1308,20 @@ def main():
     hg = lambda x, z: float(h_grid(hm, ox, oz, x, z))
     walls = town.alley_walls(buildings, roads, hg, log) + town.summit_wall(roads, peak, hg, log)
 
-    # --- the development islands (gym, zoo, museum) and their bridges; grows the heightmap --
+    # --- the development islets (gym, zoo, museum, range), one off each tip of the island ------
     import islands as islands_mod
-    hm, coast_mask, rock_mask, islands = islands_mod.apply(hm, (ox, oz), GRID_STEP, coast, coast_mask,
-                                                           rock_mask, landmarks, log)
-    import seabed
-    hm = seabed.apply(hm, (ox, oz), GRID_STEP, coast["sea_level"], coast.get("port"), log)
-    rows, cols = hm.shape
-    size_z = (rows - 1) * GRID_STEP
+    islands, patches = islands_mod.apply(base, landmarks, log)
+    # the island's named places off the core (Santa Maria, Murdeira...): zone names out there
+    core_r = (ox, oz, ox + size_x, oz + size_z)
+    landmarks["island_places"] = [
+        {"name": t["name"], "type": t["place"], "pos": [round(x, 1), round(z, 1)]}
+        for t, (x, z) in base["places"]
+        if t.get("place") in ("town", "village", "hamlet", "suburb", "neighbourhood", "locality")
+        and not (core_r[0] <= x <= core_r[2] and core_r[1] <= z <= core_r[3])]
+    log(f"island places off the core: {', '.join(p_['name'] for p_ in landmarks['island_places'])}")
 
     # --- OpenStreetMap ground: the airport levelled in, land cover masks -------------------
     airport, cover_a, cover_b = None, None, None
-    osm_align = getattr(sys.modules.get("osm_landmarks"), "ALIGN", None)
     if osm_align is not None:
         import osm_ground
         airport, cover_a, cover_b = osm_ground.apply(args.osm, osm_align, to_godot_fixed, hm, ox, oz, GRID_STEP,
@@ -1290,23 +1332,18 @@ def main():
     road_snap.snap(roads, buildings, log=log)
 
     # one-way streets, lanes, surface (what gets painted), roundabouts, zebra crossings from OSM
-    osm_to_game = None
-    if osm_align is not None:
-        import osm_roads
-        R_, T_ = osm_align
-        to_game = lambda p: to_godot_fixed(np.asarray(p, np.float64).reshape(-1, 2) @ R_.T + T_)
-        probe = np.array([[0.0, 0.0], [1000.0, 0.0], [0.0, 1000.0]])
-        osm_to_game = osm_roads.fit_affine(probe, to_game(probe)).tolist()
-        osm_roads.apply(args.osm, to_game, roads, log=log)
+    osm_roads.apply(args.osm, to_game, roads, log=log)
 
     # --- write ---------------------------------------------------------------
     (out / "heightmap.bin").write_bytes(hm.astype("<f4").tobytes())
     meta = {"cols": cols, "rows": rows, "step": GRID_STEP, "origin": [ox, oz],
             "size": [size_x, size_z], "source_zmin": zmin, "max_height": float(hm.max()),
             "cadmapper_aligned": aligned, "export_frames": export_frames,
-            "export_names": [Path(z).stem.replace("topoexport-", "") for z in topo_zips]}
-    if osm_to_game is not None:
-        meta["osm_to_game"] = osm_to_game
+            "export_names": [Path(z).stem.replace("topoexport-", "") for z in topo_zips],
+            "osm_to_game": osm_to_game,
+            "base": {"cols": base["cols"], "rows": base["rows"], "step": base["step"], "origin": list(base["origin"])},
+            "patches": [{"name": p_["name"], "origin": p_["origin"], "cols": p_["cols"], "rows": p_["rows"],
+                         "step": p_["step"]} for p_ in patches]}
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     (out / "buildings.json").write_text(json.dumps(buildings))
     (out / "roads.json").write_text(json.dumps(roads))
@@ -1317,6 +1354,17 @@ def main():
     (out / "walls.json").write_text(json.dumps(walls))
     (out / "islands.json").write_text(json.dumps(islands, ensure_ascii=False))
     write_mask(out / "coast_mask.png", coast_mask)
+    island_base.write(base, out, log)
+    for p_ in patches:
+        (out / f"patch_{p_['name']}.bin").write_bytes(p_["heights"].astype("<f4").tobytes())
+    island_base.write_overview(base, out / "island_map.png", roads, islands, log)
+
+    def h_world(x, z):
+        x, z = np.asarray(x, float), np.asarray(z, float)
+        inside = (x >= ox) & (x <= ox + size_x) & (z >= oz) & (z <= oz + size_z)
+        return np.where(inside, h_grid(hm, ox, oz, x, z), island_base.sample(base, x, z))
+    iroads = island_base.island_roads(base, export_frames, roads, h_world, log)
+    (out / "island_roads.json").write_text(json.dumps(iroads, ensure_ascii=False))
     write_mask(out / "rock_mask.png", rock_mask)
     if cover_a is not None:
         osm_ground.write_rgba(out / "landcover_a.png", cover_a)

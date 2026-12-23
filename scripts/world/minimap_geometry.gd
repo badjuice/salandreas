@@ -54,7 +54,13 @@ static func build(map: MapData) -> Node3D:
 	# ground
 	var o := map.origin
 	var e := map.origin + map.size
-	if map.coast_loop.is_empty():
+	if map.base != null:
+		# the whole island: its picture (hillshade, sea by depth, OSM roads) under everything,
+		# the core's land drawn over it in the map's own ground colour
+		# the whole island as one picture (hillshade, sea, roads); the core's streets, blocks
+		# and landmarks are drawn over it
+		root.add_child(_island_picture(map))
+	elif map.coast_loop.is_empty():
 		_flat_quad(mb, mats.ground, Vector2(o.x - 500, o.y - 500), Vector2(e.x + 500, e.y + 500), 0.0)
 	else:
 		_flat_quad(mb, mats.sea, Vector2(o.x - 2000, o.y - 2000), Vector2(e.x + 2000, e.y + 2000), 0.0)
@@ -133,6 +139,23 @@ static func build(map: MapData) -> Node3D:
 
 static func _v(p: Vector2, dy: float) -> Vector3:
 	return Vector3(p.x, BASE_Y + dy, p.y)
+
+
+static func _island_picture(map: MapData) -> MeshInstance3D:
+	var r := map.world_rect()
+	var mi := MeshInstance3D.new()
+	mi.name = "IslandPicture"
+	var pm := PlaneMesh.new()
+	pm.size = r.size
+	mi.mesh = pm
+	mi.position = Vector3(r.get_center().x, BASE_Y - 0.02, r.get_center().y)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_texture = load(map.island_map_path)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mi.material_override = m
+	mi.layers = LAYER
+	return mi
 
 
 static func _flat_quad(mb: MeshBuilder, mat: Material, a: Vector2, b: Vector2, dy: float) -> void:

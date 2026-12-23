@@ -1,4 +1,4 @@
-"""Neighbourhoods, fictional street names and small place names (post-processing step).
+"""Neighbourhoods, fictional street names and official small place names (post-processing step).
 
 Reads what convert_maps.py wrote to data/espargos and adds:
   - districts.png: L8 index mask on the heightmap grid (0 = none, i+1 = district i)
@@ -10,8 +10,9 @@ Districts are GTA-like: about the same size, and their borders run along roads w
 there is one. The land minus the road ribbons is flood-filled into blocks; whole blocks are
 grouped by an area-balanced k-means (a power diagram whose weights grow for districts that
 are too big), so borders only cross a block where the block itself is bigger than a district
-(open desert, the mountain). Names come from the real neighbourhoods of Espargos (OSM
-`place=suburb`), matched to the nearest district, then other real Sal place names.
+(open desert, the mountain). Names are official only (OpenStreetMap place points inside the
+district); built-up districts without one take their town's name, the rest is "Badlands", and
+neighbours with the same name merge. Small places (squares, pitches) keep OSM names only.
 
   tools/.venv/bin/python tools/districts.py [--debug out.png]
 """
@@ -36,143 +37,10 @@ EMPTY_WEIGHT = 0.15             # ...beyond it the land counts this much towards
 LAND_MIN = 0.4                  # height above sea level that counts as land
 SPLIT_CLASSES = ("major", "minor", "unknown")
 
-# Real names that have no OSM point inside the map, with roughly where they lie, in metres from
-# the OSM "Espargos" place point (east, south: Godot x, z; -z is north). Used after the OSM
-# suburbs, nearest district first. The town's own neighbourhoods are close by; further out
-# come other places of Sal, in their real direction from Espargos, for the outskirts.
-EXTRA_NAMES = [
-    ("Alto São João", (425.0, -45.0)),
-    ("Chã de Fraqueza", (655.0, -135.0)),
-    ("Fontona", (515.0, 485.0)),
-    ("Zona Industrial", (615.0, 225.0)),
-    ("África 70", (-485.0, 525.0)),
-    ("Terra Boa", (-105.0, -275.0)),
-    ("Ponta Preta", (245.0, 805.0)),
-    ("Murdeira", (-285.0, 805.0)),
-    ("Pedra de Lume", (675.0, 35.0)),
-    ("Morrinho do Carvão", (760.0, -40.0)),
-    ("Palmeira", (-900.0, 100.0)),
-    ("Buracona", (-700.0, -700.0)),
-    ("Monte Grande", (300.0, -900.0)),
-    ("Igrejinha", (-850.0, -350.0)),
-    ("Calheta Funda", (700.0, -600.0)),
-    ("Feijoal", (-200.0, -950.0)),
-    ("Regona", (-600.0, 900.0)),
-    ("Serra Negra", (900.0, 700.0)),
-    ("Algodoeiro", (-100.0, 1100.0)),
-    ("Santa Maria", (200.0, 1200.0)),
-    ("Monte Leão", (-1000.0, -600.0)),
-    ("Curral Velho", (950.0, 300.0)),
-    ("Rabo de Junco", (-950.0, 500.0)),
-    ("Ponta do Sinó", (500.0, 1200.0)),
-    ("Baía da Parda", (-800.0, -900.0)),
-    ("Ponta da Fragata", (1000.0, -300.0)),
-    ("Cascalheira", (-400.0, 1000.0)),
-    ("Pedrinha", (800.0, 1000.0)),
-    ("Morro de Areia", (-1100.0, 0.0)),
-    ("Zona Aeroporto", (-700.0, 300.0)),
-    ("Ponta Leme Velho", (-500.0, -500.0)),
-    ("Alto do Farol", (100.0, -600.0)),
-    # more for the bigger map (v0.20: six exports, mostly north and west of the centre)
-    ("Monte Vermelho", (-300.0, -1500.0)),
-    ("Rocha Salina", (450.0, -1450.0)),
-    ("Baía da Fiura", (-750.0, -1400.0)),
-    ("Joaquim Petinha", (150.0, -1250.0)),
-    ("Lomba", (-450.0, -1200.0)),
-    ("Covoada", (650.0, -1250.0)),
-    ("Tanque Velho", (-100.0, -1400.0)),
-    ("Achada Grande", (850.0, -900.0)),
-    ("Lajedo", (-650.0, -1050.0)),
-    ("Fontainhas", (300.0, -1100.0)),
-    ("Ribeira da Fonte", (-350.0, -1000.0)),
-    ("Chã de Pedras", (550.0, -950.0)),
-    ("Cova Funda", (-50.0, -1150.0)),
-    ("Morro Branco", (-850.0, -700.0)),
-    ("Terra Branca", (-200.0, -800.0)),
-    ("Chã de Areia", (-550.0, -800.0)),
-    ("Ponta do Morro", (900.0, -500.0)),
-    ("Monte Largo", (750.0, -800.0)),
-    ("Lajinha", (-700.0, 200.0)),
-    ("Achadinha", (-300.0, 300.0)),
-    ("Tchon de Baixo", (350.0, 600.0)),
-    ("Salineiros", (1000.0, 100.0)),
-    ("Cabeça de Vaca", (-1000.0, -200.0)),
-    ("Brandão", (100.0, 800.0)),
-    ("Rotcha Fora", (-850.0, 750.0)),
-    ("Morrinho Branco", (650.0, 700.0)),
-    # v0.22: the map now reaches ~1.9 km out on every side (most new ground east and south-east)
-    ("Costa da Fragata", (1500.0, -300.0)),
-    ("Monte Leste", (1600.0, 100.0)),
-    ("Ponta do Altar", (1800.0, -600.0)),
-    ("Baía da Mordeira", (-1600.0, 900.0)),
-    ("Chã de Matias", (-1400.0, -100.0)),
-    ("Alta Santa Cruz", (-1200.0, 400.0)),
-    ("Ribeira Funda", (-1500.0, -400.0)),
-    ("Morro Negro", (1300.0, -1000.0)),
-    ("Monte das Antenas", (1400.0, 800.0)),
-    ("Chã das Salinas", (1700.0, 500.0)),
-    ("Caldeira", (1250.0, 450.0)),
-    ("Baía da Pedra Lume", (1900.0, 0.0)),
-    ("Morrinho do Açúcar", (1100.0, 1100.0)),
-    ("Ponta da Mãe Joana", (1500.0, 1200.0)),
-    ("Pedra Furada", (1800.0, 900.0)),
-    ("Tchã de Mato", (1000.0, 1350.0)),
-    ("Lajedo Grande", (-1700.0, 1100.0)),
-    ("Cabo Verdinho", (-1800.0, -300.0)),
-    ("Ponta Norte", (-500.0, -1700.0)),
-    ("Monte Curralinho", (-1300.0, -800.0)),
-    ("Baía do Galego", (-1600.0, 500.0)),
-    ("Achada do Vento", (1200.0, -600.0)),
-    ("Chã do Monte", (1500.0, -800.0)),
-    ("Lombo Comprido", (1100.0, -1300.0)),
-    ("Pico do Tchiquinho", (1700.0, -1100.0)),
-    ("Cova de Areia", (1400.0, -1300.0)),
-    ("Ribeira Seca", (1250.0, 50.0)),
-    ("Fonte do Sal", (1050.0, 650.0)),
-    ("Covão", (1600.0, 650.0)),
-    ("Morro do Cachorro", (1150.0, 900.0)),
-    ("Ponta do Pargo", (1900.0, 300.0)),
-    ("Terreiro", (1350.0, -150.0)),
-    ("Mato Velho", (950.0, -1150.0)),
-    ("Lagoa Seca", (1600.0, -500.0)),
-    ("Achada Leite", (1300.0, 1150.0)),
-    ("Chã da Cruz", (-1300.0, 1000.0)),
-    ("Morro da Fome", (-1700.0, 100.0)),
-    ("Covão Grande", (-1400.0, 700.0)),
-    ("Monte Penoso", (-1200.0, -350.0)),
-    ("Ponta do Pesqueiro", (-1650.0, -650.0)),
-    ("Tarrafal do Sal", (800.0, 1400.0)),
-    ("Varandinha", (-800.0, 1300.0)),
-    ("Achada Baleia", (400.0, 1450.0)),
-    ("Porto Velho", (-300.0, 1500.0)),
-    ("Chã de Lagoa", (1900.0, -300.0)),
-    ("Ladeira", (1750.0, 1150.0)),
-    ("Zona do Reservatório", (1000.0, 950.0)),
-    ("Bairro dos Correios", (900.0, 450.0)),
-    ("Alto do Sol", (1650.0, -150.0)),
-    ("Ponta de Areia", (-1900.0, 700.0)),
-]
-# Fictional but Sal-sounding names for whatever districts are still unnamed once the real ones
-# run out (the far desert and the new south), handed out nearest to town first.
-FILLER_NAMES = [
-    "Chã do Vento", "Morro Pelado", "Rocha Branca", "Achada Seca", "Covão do Sal", "Ribeira Seca",
-    "Pedra Furada", "Lajinha", "Chã das Cabras", "Monte Vermelho", "Alto da Bruma", "Cova Funda",
-    "Tchon de Areia", "Morro do Farol", "Achadinha", "Ponta da Fragata", "Salina Velha", "Chã Grande",
-    "Ribeirinha", "Monte Leste", "Baixa do Sal", "Lombo do Vento", "Achada Pedra", "Rocha Preta",
-    "Campo da Bruma", "Alto da Lagoa", "Tchada Mansa", "Cova do Cão", "Pedra Lisa", "Morro Baixo",
-    "Chã de Poeira", "Lagoinha", "Calhau Grande", "Monte Areia", "Covinha", "Alto das Pedras",
-    "Ponta Rasa", "Chã de Morabeza", "Lombo Seco", "Achada Funda", "Ribeira do Sol", "Monte Branco",
-    "Pedra Badejo do Sal", "Chã do Farol", "Rocha Alta", "Cova Larga", "Morro dos Ventos",
-    "Baixa Grande", "Achada Longa", "Calheta Seca", "Alto da Pista", "Chã da Pista",
-    # more for the 10 km map (Palmeira to Pedra de Lume: 175 districts)
-    "Chã de Salina", "Morro do Cascalho", "Achada do Pó", "Covão Seco", "Lombo da Areia",
-    "Ribeira da Pedra", "Monte Poeira", "Chã das Dunas", "Rocha do Mar", "Alto do Cardo",
-    "Achada dos Ventos", "Cova da Salina", "Morro Liso", "Tchon Seco", "Baixa da Pedra",
-    "Chã do Lume", "Monte Cinzento", "Ribeira Branca", "Lombo Grande", "Achada Mole",
-    "Pedra do Sol", "Cova Rasa", "Alto do Lume", "Chã de Palmeira", "Morro da Areia",
-    "Achada da Rocha", "Monte Seco", "Baixa do Vento", "Calhau Branco", "Chã do Cascalho",
-]
 FORCED = {"Morro Curral": "volcano"}     # name -> place type that must own its own district
+BADLANDS = "Badlands"            # land no official source names yet
+TOWN_MIN_BUILDINGS = 15          # a district with this many buildings is part of the town...
+TOWN_NAME_REACH = 2500.0         # ...nearest within this distance (m), and takes its name
 
 # fictional street names, Cape Verdean flavour
 STREET_WORDS = [
@@ -192,10 +60,6 @@ STREET_WORDS = [
 LANDMARK_WORDS = {"stadium": "do Estádio", "hospital": "da Clínica", "police": "da Esquadra",
                   "church": "da Igreja", "school": "da Escola", "fire_station": "dos Bombeiros",
                   "market": "do Mercado", "tower": "das Antenas", "tank": "do Reservatório"}
-PLAZA_NAMES = ["Largo do Mercado", "Praça da Morabeza", "Largo da Igreja Velha", "Praça dos Pescadores",
-               "Largo do Coreto", "Praça 5 de Julho", "Largo das Salinas", "Praça do Sol"]
-PITCH_NAMES = ["Campo do Bairro", "Polidesportivo da Juventude", "Campo da Areia"]
-POOL_NAMES = ["Piscina Municipal", "Piscina do Hotel Morabeza"]
 
 
 def log(*a):
@@ -295,6 +159,17 @@ def main():
 
     # --- land: the main landmass only (islets keep their own names) ----------------------
     land_all = hm > sea + LAND_MIN
+    # since v0.25: land is what the open sea doesn't reach (the Pedra de Lume crater floor and
+    # the salt pans lie below the sea but are land)
+    base = meta.get("base")
+    if base and (DATA / "ocean_mask.png").exists():
+        ocean = np.array(Image.open(DATA / "ocean_mask.png")) > 127
+        bo, bs = base["origin"], base["step"]
+        xs = meta["origin"][0] + np.arange(cols) * step
+        zs = meta["origin"][1] + np.arange(rows) * step
+        bc = np.clip(np.round((xs - bo[0]) / bs).astype(int), 0, base["cols"] - 1)
+        br = np.clip(np.round((zs - bo[1]) / bs).astype(int), 0, base["rows"] - 1)
+        land_all = ~ocean[br[:, None], bc[None, :]] & (hm > -15.0)
     comp, n = label_components(land_all)
     sizes = np.bincount(comp.ravel())
     sizes[0] = 0
@@ -478,51 +353,77 @@ def main():
             d = district_at(*pl["pos"])
             if d >= 0:
                 names[d] = pl["name"]
-    # OSM suburbs: inside the map they name the district they're in; outside, they are
-    # matched to the nearest free district (globally nearest pair first)
-    cands = []
-    seen = set()
-    for pl in places:
-        # (a village counts too once the map reaches it: Pedra de Lume)
-        village_in = (pl["type"] == "village" or (pl["type"] == "town" and pl["name"] != "Espargos")) and district_at(*pl["pos"]) >= 0
-        if (pl["type"] != "suburb" and not village_in) or pl["name"] in seen or pl["name"] in names:
+    # Only official names (OpenStreetMap), and only where OSM puts them: a district takes the
+    # name of a neighbourhood, settlement, locality or hill whose OSM point lies inside it
+    # (settlements and neighbourhoods first). Built-up districts left over take the name of
+    # the town or village they belong to; the rest is "Badlands" until an official name turns
+    # up. Neighbouring districts with the same name are then merged.
+    rank = {"suburb": 0, "neighbourhood": 0, "quarter": 0, "village": 1, "town": 1, "hamlet": 1,
+            "locality": 2, "volcano": 3, "peak": 3}
+    for pl in sorted(places, key=lambda pl: rank.get(pl["type"], 9)):
+        if pl["type"] not in rank or pl["name"] in names or pl["name"] == "Espargos":
             continue
-        seen.add(pl["name"])
-        cands.append((pl["name"], tuple(pl["pos"]), True))
-    anchor = next((tuple(pl["pos"]) for pl in places if pl["name"] == "Espargos"), (0.0, 0.0))
-    for nm, off in EXTRA_NAMES:
-        if nm not in seen and nm not in names:
-            seen.add(nm)
-            cands.append((nm, (anchor[0] + off[0], anchor[1] + off[1]), False))
-    inside = [(nm, pos) for nm, pos, osm in cands if osm and district_at(*pos) >= 0]
-    for nm, pos in inside:
-        d = district_at(*pos)
-        if names[d] is None:
-            names[d] = nm
-    taken = set(n for n in names if n)
-    pairs = []
-    for ci, (nm, pos, osm) in enumerate(cands):
-        if nm in taken:
+        d = district_at(*pl["pos"])
+        if d >= 0 and names[d] is None:
+            names[d] = pl["name"]
+    settlements = [(pl["name"], tuple(pl["pos"])) for pl in places if pl["type"] in ("town", "village", "hamlet")]
+    built = np.zeros(k_total)
+    for bd in blds:
+        fp = np.array(bd["footprint"], float)
+        if len(fp):
+            d = district_at(fp[:, 0].mean(), fp[:, 1].mean())
+            if d >= 0:
+                built[d] += 1
+    for d in range(k_total):
+        if names[d] is not None:
             continue
-        for d in range(k_total):
-            dist = math.dist(pos, cents[d]) + (0.0 if osm else 400.0)   # OSM names first
-            pairs.append((dist, ci, d))
-    pairs.sort()
-    used = set()
-    for dist, ci, d in pairs:
-        if names[d] is not None or ci in used:
-            continue
-        names[d] = cands[ci][0]
-        used.add(ci)
-    pool = [n for n in FILLER_NAMES if n not in set(names)]
-    for d in sorted(range(k_total), key=lambda d: math.dist(anchor, cents[d])):
-        if names[d] is None:
-            names[d] = pool.pop(0) if pool else f"Bairro {d + 1}"
+        near = min(settlements, key=lambda t: math.dist(t[1], cents[d]), default=None)
+        if built[d] >= TOWN_MIN_BUILDINGS and near and math.dist(near[1], cents[d]) < TOWN_NAME_REACH:
+            names[d] = near[0]
+        else:
+            names[d] = BADLANDS
             real[d] = False
 
-    # merge districts that share a name (two pieces got the same OSM suburb): not possible
-    # by construction, but keep the output honest
-    assert len(set(names)) == len(names), names
+    # merge neighbouring districts that share a name
+    adj = set()
+    for sh in ((0, 1), (1, 0)):
+        a_ = dmask[: rows - sh[0], : cols - sh[1]]
+        b_ = dmask[sh[0]:, sh[1]:]
+        m = (a_ != b_) & (a_ > 0) & (b_ > 0)
+        adj |= set(zip(a_[m].tolist(), b_[m].tolist()))
+    parent = list(range(k_total + 1))
+
+    def root(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for u, v in adj:
+        if names[u - 1] == names[v - 1]:
+            parent[root(u)] = root(v)
+    groups = sorted(set(root(d) for d in range(1, k_total + 1)))
+    remap = np.zeros(k_total + 1, np.int32)
+    for new_i, g in enumerate(groups):
+        for d in range(1, k_total + 1):
+            if root(d) == g:
+                remap[d] = new_i + 1
+    old_names, old_real = names, real
+    names = [None] * len(groups)
+    real = [True] * len(groups)
+    for d in range(1, k_total + 1):
+        names[remap[d] - 1] = old_names[d - 1]
+        real[remap[d] - 1] = old_real[d - 1]
+    dmask = remap[dmask]
+    k_total = len(groups)
+    areas = np.array([(dmask == d + 1).sum() * cell for d in range(k_total)])
+    cents = []
+    for d in range(k_total):
+        r_, c_ = np.nonzero(dmask == d + 1)
+        cents.append(to_world(meta, c_.mean(), r_.mean()) if len(r_) else (0.0, 0.0))
+    cents = np.array(cents)
+    log(f"{k_total} districts after merging same-named neighbours; "
+        f"{sum(1 for n in names if n == BADLANDS)} Badlands pieces, "
+        f"{sum(areas[d] for d in range(k_total) if names[d] == BADLANDS) / 1e6:.1f} km²")
 
     # --- borders, for the big map -------------------------------------------------------
     borders = []
@@ -536,16 +437,11 @@ def main():
 
     # --- small places -------------------------------------------------------------------
     spots = []
-    plazas = iter(PLAZA_NAMES)
-    pitches = iter(PITCH_NAMES)
-    pools = iter(POOL_NAMES)
     for ar in lm.get("areas", []):
         poly = np.array(ar["polygon"])
         c = poly.mean(0)
         rad = float(np.sqrt(((poly - c) ** 2).sum(1)).max()) + 4.0
-        nm = ar.get("name")
-        if not nm:
-            nm = next({"plaza": plazas, "pitch": pitches, "pool": pools}.get(ar["kind"], iter([])), None)
+        nm = ar.get("name")      # official (OSM) names only
         if nm:
             spots.append({"name": nm, "kind": ar["kind"], "pos": [round(float(c[0]), 2), round(float(c[1]), 2)],
                           "radius": round(min(rad, 60.0), 1)})

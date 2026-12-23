@@ -31,6 +31,7 @@ var traffic: TrafficManager
 var wanted: Wanted
 var _spawns: Array[Marker3D] = []
 var _respawn_check := 0.0
+var _ocean_check := 0.0
 
 
 func _ready() -> void:
@@ -217,8 +218,13 @@ func _process(delta: float) -> void:
 	if _respawn_check <= 0.0 and vehicles:
 		_respawn_check = 2.0
 		_respawn_vehicles()
+	_ocean_check -= delta
+	if _ocean_check <= 0.0:
+		_ocean_check = 0.15
+		_update_water()
 	var cam := get_viewport().get_camera_3d()
-	var under := cam != null and cam.global_position.y < sea_level - 0.05
+	var under := cam != null and cam.global_position.y < sea_level - 0.05 \
+		and (_map == null or _map.is_ocean(Vector2(cam.global_position.x, cam.global_position.z)))
 	if under != _underwater:
 		_underwater = under
 		_tint.visible = under
@@ -226,6 +232,21 @@ func _process(delta: float) -> void:
 		env.fog_light_color = UNDERWATER_FOG if under else _fog.color
 		env.fog_density = UNDERWATER_FOG_DENSITY if under else _fog.density
 		env.fog_sky_affect = 1.0 if under else _fog.sky
+
+
+## The sea is only where the open sea reaches: the Pedra de Lume crater floor and the salt pans lie
+## below the sea level but are dry ground (no swimming, no drowned engines there).
+func _update_water() -> void:
+	if _map == null:
+		_map = MapData.shared()
+	var pp := player.global_position
+	player.has_water = _map.is_ocean(Vector2(pp.x, pp.z))
+	if vehicles == null:
+		return
+	for v in vehicles.get_children():
+		if v is Vehicle and (v as Vehicle).global_position.distance_to(pp) < 250.0:
+			var vp := (v as Vehicle).global_position
+			(v as Vehicle).sea_level = sea_level if _map.is_ocean(Vector2(vp.x, vp.z)) else -1000.0
 
 
 ## Camera far plane and the end of the depth fog together (the dev menu's Render distance).

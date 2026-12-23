@@ -15,6 +15,48 @@ From 0.22.0 on, each release has a title about what it is for, with a little qui
 The version lives in `project.godot` (`application/config/version`) and shows on the
 debug line in game (F1).
 
+## [0.25.0] - 2026-12-23 — The Whole Island
+
+All 216 km² of Sal, coast to coast: if it isn't exported yet, it's still where the map says it is.
+
+### Added
+- The whole island of Sal, about 30 × 12 km with 1.5 km of sea round it. Outside the 23 map
+  exports the ground comes from the Copernicus GLO-30 elevation model (with the buildings taken
+  out of it in the towns), and land and sea from the OpenStreetMap coastline
+  (`tools/island_base.py`, `tools/real_coast.py`, `data/osm/sal.osm` from
+  `tools/fetch_osm.py --island`). Santa Maria, Murdeira, Monte Grande, the north coast and
+  everything between are there to drive to, on an 8 m grid with its own far terrain tiles.
+- Two more map exports: the north and west rims of the Pedra de Lume crater
+  (`tools/locate_dem.py` places them on the elevation model, 0.998 and 0.999 match).
+- 364 km of the island's OpenStreetMap roads and tracks outside the exports, the EN1 to Santa
+  Maria included: asphalt or dirt ribbons on the ground.
+- The island's towns and villages from OpenStreetMap (Santa Maria, Murdeira, Palha Verde,
+  Lomba Branca...) as zone names away from the exported area.
+- The big map and the minimap show the whole island: hillshade, sea by depth, roads.
+- SalInSal: a new "open data" category (17.8 km² from the exports, 202.4 km² from open data,
+  0 invented); the scan covers the whole island.
+
+### Changed
+- The coast is the real one. The invented oval coast, its beaches, port and the ring road
+  (Avenida Marginal) are gone.
+- Heights are metres above the real sea: the game's y = 0 is the sea level (the exports agree
+  with the elevation model to 0.1 m).
+- The sea is only where the open sea reaches: the Pedra de Lume crater floor and the salt pans,
+  below the sea level, stay dry. Swimming, diving and boats follow the same mask.
+- The four islets moved off the island's tips, one each: the gym north, the zoo (with the palm
+  sandbank) south, the museum east, the shooting range west. Suspension bridges reach the gym,
+  zoo and museum from the shore; the range is reached by teleport pad.
+- Ground no export covers takes the elevation model instead of made-up relief, eased onto the
+  exports over 60 to 250 m.
+- The big map zooms out to the whole island and keeps it on screen.
+
+### Fixed
+- The Pedra de Lume crater was cut in half by the old map edge and its invented sea: the whole
+  bowl is there now, dry, with its salt pans.
+- The big map picture could lag a zoom step or two behind the markers after fast zooming.
+- The zone name falls back to the town nearest the middle of the map (Espargos), not the last
+  town listed (Palmeira).
+
 ## [0.24.0] - 2026-12-21 — Off the Beaten Track
 
 Coast to coast: Palmeira in the west, Pedra de Lume in the east, the whole runway in between,

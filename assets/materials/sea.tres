@@ -1,35 +1,42 @@
 [gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" path="res://shaders/sea.gdshader" id="1_cquxq"]
-[ext_resource type="Texture2D" path="res://assets/materials/sea_heightmap.res" id="2_4py57"]
+[ext_resource type="Shader" path="res://shaders/sea.gdshader" id="1_4py57"]
+[ext_resource type="Texture2D" path="res://assets/materials/sea_base_heightmap.res" id="2_nujo2"]
+[ext_resource type="Texture2D" path="res://assets/materials/sea_heightmap.res" id="3_jwmdq"]
 
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_nujo2"]
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_6hxse"]
 seed = 41
 frequency = 0.06
 fractal_octaves = 3
 
-[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_jwmdq"]
+[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_npeu8"]
 width = 256
 height = 256
-noise = SubResource("FastNoiseLite_nujo2")
+noise = SubResource("FastNoiseLite_6hxse")
 seamless = true
 as_normal_map = true
 bump_strength = 6.0
 
 [resource]
 render_priority = 0
-shader = ExtResource("1_cquxq")
-shader_parameter/heightmap = ExtResource("2_4py57")
-shader_parameter/map_origin = Vector2(-5477, -3154)
-shader_parameter/map_size = Vector2(10954, 6978)
-shader_parameter/map_texels = Vector2(5478, 3490)
+shader = ExtResource("1_4py57")
+shader_parameter/heightmap = ExtResource("3_jwmdq")
+shader_parameter/map_origin = Vector2(-5991, -3982)
+shader_parameter/map_size = Vector2(12032, 8192)
+shader_parameter/map_texels = Vector2(6017, 4097)
 shader_parameter/sea_level = 0.0
 shader_parameter/wave_height = null
 shader_parameter/wave_speed = null
-shader_parameter/wave_fade_start = 6493.893
-shader_parameter/wave_fade_end = 6541.893
-shader_parameter/island_center = Vector2(0, 335)
-shader_parameter/ripple_noise = SubResource("NoiseTexture2D_jwmdq")
+shader_parameter/wave_fade_start = -150.0
+shader_parameter/wave_fade_end = 48.0
+shader_parameter/island_center = Vector2(25, 114)
+shader_parameter/wave_half = Vector2(6016, 4096)
+shader_parameter/base_heightmap = ExtResource("2_nujo2")
+shader_parameter/base_origin = Vector2(-8039, -13198)
+shader_parameter/base_size = Vector2(16128, 33024)
+shader_parameter/base_texels = Vector2(2017, 4129)
+shader_parameter/has_base = true
+shader_parameter/ripple_noise = SubResource("NoiseTexture2D_npeu8")
 shader_parameter/deep_color = null
 shader_parameter/shallow_color = null
 shader_parameter/foam_color = null

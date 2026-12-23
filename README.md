@@ -87,9 +87,10 @@ builders change; the results are saved in the project.
    roads and buildings cross-correlated with the whole island's OSM roads and Open Buildings)
    and given to the converter in `PLACE_HINTS`. Roads an export cut at its edge are joined
    to their continuation in the neighbouring export on a smooth S-curve (or, with none, to
-   the road straight ahead as a T-junction); roads cut off at the outer edge carry on to the
-   ring road; the ground is eased 40 m each side of every seam so no step shows. Ground no
-   export covers gets rolling relief (made up, so it is never flat). The converter writes
+   the road straight ahead as a T-junction); the ground is eased 40 m each side of every seam
+   so no step shows. Ground no export covers takes the Copernicus GLO-30 elevation model (see
+   *The whole island* below). Heights are metres above the sea (the exports agree with the
+   elevation model to 0.1 m), so the game's y = 0 is the real sea level. The converter writes
    heightmap, building footprints with heights, road centrelines with width/class/sidewalk flag,
    tree positions, green areas, plus `debug_layout.png` to eyeball the result.
    ```
@@ -118,16 +119,22 @@ builders change; the results are saved in the project.
    bands of rock cliffs (too steep to walk up) and scree ledges, away from the roads, the trail
    and the buildings on top, so the road to the mast stays the easy way up. It writes
    `rock_mask.png`, which the terrain shader uses for basalt, scoria and gravel colours.
-   **Coast** (`tools/coast.py`): the square map becomes an island town. A ring road, the
-   *Avenida Marginal*, runs on a wobbly loop about 40 m inside the original edge (it bends out
-   around the radio mast and the stadium). Seaward of it the terrain drops to the sea: wide sand
-   beaches with clumps of palms where the road is low (north, east, south; in town the bake adds
-   rows of palms along the busy main streets and turns square and avenue trees into coconut and
-   date palms), a rugged rocky slope below Monte
-   Curral (west). The heightmap is grown by 120 m on every side for the sea bed. A small fishing
-   port sits at the lowest point of the middle of the east coast. Buildings, roads, trees and
-   areas cut by the new coast are removed, roads that cross the ring road are cut to meet it, and
-   zig-zag footpaths are smoothed. Constants are at the top of `coast.py`.
+   **The whole island** (`tools/island_base.py`, `tools/real_coast.py`): the map is the real
+   island of Sal, 30 × 12 km. An 8 m grid covers it all with 1.5 km of sea round it: heights
+   from the Copernicus GLO-30 elevation model (`~/.cache/salandreas/dem/`, bicubic, buildings
+   opened out of it in the towns, where it is a surface model), land and sea from the
+   OpenStreetMap coastline (`data/osm/sal.osm`, `tools/fetch_osm.py --island`), the sea bed
+   falling away to a 22 m shelf with `tools/seabed.py`'s relief. The exported core (2 m) sits
+   on that grid's 256 m lattice, grown 300 m past the exports' frame; ground no export covers
+   takes the elevation model too, eased onto the exports over 60 to 250 m (more where the two
+   disagree: the 30 m model rounds off the cliffs the exports keep). The sea is only where the
+   open sea reaches: the Pedra de Lume crater floor and the salt pans lie below the sea level
+   but are dry (`ocean_mask.png`). Buildings, trees and road stretches in the sea are dropped.
+   The island's OSM roads off the core go to `island_roads.json` (plain ribbons in game, no
+   sidewalks), its towns and villages to the zone names, and `island_map.png` (hillshade, sea,
+   roads) to the big map and the minimap. `CONVERT_CHECKPOINT=<file>` saves the converter's
+   state before this step and `CONVERT_RESUME=<file>` starts from it (the merge, buildings and
+   OSM before it take most of its 40 minutes).
 
 2. **Bake** (Godot) builds meshes, collision and materials and saves `scenes/world/espargos.scn`:
    ```
@@ -169,14 +176,16 @@ builders change; the results are saved in the project.
   centre), recessed top floors, parapets, roof clutter (water tanks, stair huts, rebar of
   unfinished floors); walls that close the gaps narrower than 4.5 m between houses where they
   open onto a street; the wall along the downhill side of the track up Morro Curral.
-- `tools/islands.py`: grows the heightmap south and shapes three islets 400+ m apart
-  with irregular coastlines (harmonics plus a headland and a cove each, kept away from the
-  bridge landings), flat plateaus and beaches, and Ilhéu da Palmeira, a low sandbank with no
-  bridge; plus `islands.json` (outlines, plateaus, bridge ends). Bridges: the big one to the
-  zoo, footbridges zoo-gym and zoo-museum, and one more suspension bridge each from the ring
-  road to the gym and the museum.
-- `tools/seabed.py`: rolling dunes, rocky ridges and hollows on the sea bed, faded out
-  towards the beaches; the underwater builder scatters big boulders (with collision) on it.
+- `tools/islands.py`: one islet off each tip of the island, about 230 m out: the gym north,
+  the zoo south (with Ilhéu da Palmeira, a low sandbank, beside it), the museum east, the
+  shooting range west. Irregular coastlines (harmonics plus a headland and a cove each, kept
+  away from the bridge landing), flat plateaus and beaches, each on its own 2 m heightmap patch
+  (`patch_<kind>.bin`) in the 8 m island grid; plus `islands.json` (outlines, plateaus, bridge
+  ends). A suspension bridge each from the shore to the gym, the zoo and the museum; the range
+  is reached by the teleport pads.
+- `tools/seabed.py`: rolling dunes, rocky ridges and hollows on the open sea's bed (8 m grid,
+  so the core and the island meet), faded out towards the beaches; the underwater builder
+  scatters big boulders (with collision) on it.
 - `tools/districts.py` (runs last): neighbourhoods of about the same size, bordered by roads
   wherever there is one (the land minus the road ribbons is split into blocks, which an
   area-balanced, connectivity-keeping grouping assigns to districts). Names are the real

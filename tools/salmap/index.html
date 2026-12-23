@@ -111,7 +111,7 @@ tbody tr.on{background:var(--sel)}
 </div>
 <div class="pane" id="p-nums" role="tabpanel" aria-labelledby="t-nums" hidden>
 <table id="tab">
-<thead><tr><th>Scan</th><th>Real ground km²</th><th>Town km²</th><th>Invented km²</th><th>Buildings</th><th>Roads km</th></tr></thead>
+<thead><tr><th>Scan</th><th>Real ground km²</th><th>Town km²</th><th>Open-data km²</th><th>Invented km²</th><th>Buildings</th><th>Roads km</th></tr></thead>
 <tbody></tbody></table>
 <p class="note" id="share"></p>
 <p class="note">Each scan is rebuilt from the game's data at that release and measured the same way on a 2 m grid. Scans are placed by matching their buildings to the v0.18 map, which sits on eight named OSM places (1 to 4 m off). Map tiles © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, embedded as images: the island at zoom 14, Palmeira to Pedra de Lume and Murdeira to Buracona at zoom 15.</p>
@@ -143,8 +143,9 @@ legend.onAdd = () => { const d = L.DomUtil.create("div", "legend"); d.innerHTML 
 <span class="sw" style="background:#f05a28;opacity:.6"></span><span>Real ground in town</span>
 <span class="sw" style="background:#ffb400;opacity:.6"></span><span>Real open terrain</span>
 <span class="sw" style="background:#965028;opacity:.75"></span><span>Real shape, reshaped rock</span>
-<span class="sw" style="background:#a03cdc;opacity:.6"></span><span>Invented: coast, beaches, islets</span>
-<span class="sw" style="background:#266ec8;opacity:.35"></span><span>Invented sea in the map</span>
+<span class="sw" style="background:#2fa38a;opacity:.55"></span><span>Open data: elevation model, OSM coast</span>
+<span class="sw" style="background:#a03cdc;opacity:.6"></span><span>Invented: islets (before v0.25 also the coast and its ground)</span>
+<span class="sw" style="background:#266ec8;opacity:.35"></span><span>Sea in the map</span>
 <span class="sw" style="border:3px solid var(--red)"></span><span>Map edge of the scan</span>
 <span class="sw" style="border:2px dashed var(--blue)"></span><span>Candidate next export</span>`;
   L.DomEvent.disableClickPropagation(d); return d; };
@@ -188,7 +189,7 @@ fetch("data.json").then(r => r.json()).then(d => {
     const t = s.stats;
     return `<tr data-i="${i}"><td><b>${esc(s.id)}</b></td>
     <td><span class="bar" style="width:${Math.round(36 * t.real_km2 / maxR)}px"></span>${num(t.real_km2)}</td>
-    <td>${num(t.town_km2)}</td><td>${num(t.invented_km2)}</td>
+    <td>${num(t.town_km2)}</td><td>${t.open_km2 != null ? num(t.open_km2) : "–"}</td><td>${num(t.invented_km2)}</td>
     <td>${Number(t.buildings).toLocaleString("en")}</td><td>${num(t.road_km, 1)}</td></tr>`;
   }).join("");
   const first = d.scans[0].stats, last = d.scans[d.scans.length - 1].stats;
@@ -213,6 +214,7 @@ function facts(s) {
   const t = s.stats;
   document.getElementById("facts").innerHTML = `<dt>Map edge</dt><dd>${num(t.frame[0])} × ${num(t.frame[1])} km</dd>
   <dt>Real ground</dt><dd>${num(t.real_km2)} km² (town ${num(t.town_km2)})</dd>
+  ${t.open_km2 != null ? `<dt>Open-data land</dt><dd>${num(t.open_km2)} km²</dd>` : ""}
   <dt>Invented land / sea</dt><dd>${num(t.invented_km2)} / ${num(t.sea_km2)} km²</dd>
   <dt>Buildings · roads</dt><dd>${Number(t.buildings).toLocaleString("en")} · ${num(t.road_km, 1)} km</dd>`;
 }

@@ -7,6 +7,7 @@ extends RefCounted
 const GRID_STEP := 5.0          # water vertex spacing near the island (m)
 const LAND_CLEAR := 4.0         # water mesh stops where the ground is this far above the sea
 const GRID_MARGIN := 60.0       # fine grid reaches this far beyond the heightmap
+const COARSE_STEP := 30.0       # the flat water over the rest of the island's sea
 const HORIZON := 6000.0         # flat skirt half-size
 const WADE_DEPTH_GAP := 5.0     # wall this far past the shoreline (water ~1 m deep there)
 const QUAY_GAP := 0.4           # wall this far past the quay edge
@@ -30,37 +31,31 @@ static func build(map: MapData, mat: Material, pier_gaps: Array = []) -> Node3D:
 
 ## Heights as a half-float texture for the water shader (depth = sea level - terrain; a few
 ## cm of precision is plenty for the water's colour and foam, and it halves the file).
-static func height_texture(map: MapData) -> ImageTexture:
+static func height_texture(map: MapData, g: MapData.Grid = null) -> ImageTexture:
+	if g != null:
+		var bimg := Image.create_from_data(g.cols, g.rows, false, Image.FORMAT_RF, g.heights.to_byte_array())
+		bimg.convert(Image.FORMAT_RH)
+		return ImageTexture.create_from_image(bimg)
 	var img := Image.create_from_data(map.cols, map.rows, false, Image.FORMAT_RF, map.heights.to_byte_array())
 	img.convert(Image.FORMAT_RH)
 	return ImageTexture.create_from_image(img)
 
 
 static func _water_mesh(map: MapData, mat: Material) -> ArrayMesh:
-	var lo := map.origin - Vector2.ONE * GRID_MARGIN
-	var hi := map.origin + map.size + Vector2.ONE * GRID_MARGIN
-	var nx := int(ceil((hi.x - lo.x) / GRID_STEP))
-	var nz := int(ceil((hi.y - lo.y) / GRID_STEP))
-	hi = lo + Vector2(nx, nz) * GRID_STEP
+	# the fine grid round the core (its corners on the coarse lattice), the coarse one over the
+	# rest of the island's sea (flat: the swell fades out before the fine grid's edge)
+	var lo := ((map.origin - Vector2.ONE * GRID_MARGIN) / COARSE_STEP).floor() * COARSE_STEP
+	var hi := ((map.origin + map.size + Vector2.ONE * GRID_MARGIN) / COARSE_STEP).ceil() * COARSE_STEP
 	var verts := PackedVector3Array()
 	var idx := PackedInt32Array()
-	for r in nz + 1:
-		for c in nx + 1:
-			verts.append(Vector3(lo.x + c * GRID_STEP, 0.0, lo.y + r * GRID_STEP))
-	# no water under dry land (it can't be seen there): a quad stays when any corner's ground is
-	# within LAND_CLEAR of the sea surface
-	var dry := func(v: Vector3) -> bool:
-		return map.contains(Vector2(v.x, v.z)) and map.height_at(v.x, v.z) > map.sea_level + LAND_CLEAR
-	var is_dry := PackedByteArray()
-	is_dry.resize(verts.size())
-	for i in verts.size():
-		is_dry[i] = 1 if dry.call(verts[i]) else 0
-	for r in nz:
-		for c in nx:
-			var i := r * (nx + 1) + c
-			if is_dry[i] and is_dry[i + 1] and is_dry[i + nx + 1] and is_dry[i + nx + 2]:
-				continue
-			idx.append_array([i, i + 1, i + nx + 2, i, i + nx + 2, i + nx + 1])
+	_grid(map, lo, hi, GRID_STEP, Rect2(), verts, idx)
+	var wr := map.world_rect()
+	var wlo := lo
+	var whi := hi
+	if map.base != null:
+		wlo = (wr.position / COARSE_STEP).floor() * COARSE_STEP
+		whi = (wr.end / COARSE_STEP).ceil() * COARSE_STEP
+		_grid(map, wlo, whi, COARSE_STEP, Rect2(lo, hi - lo), verts, idx)
 	# drop the vertices no quad uses any more
 	var remap := PackedInt32Array()
 	remap.resize(verts.size())
@@ -73,21 +68,21 @@ static func _water_mesh(map: MapData, mat: Material) -> ArrayMesh:
 			kept.append(verts[v])
 		idx[j] = remap[v]
 	verts = kept
-	# skirt: 8 flat quads from the fine grid's border out to the horizon (the shader stops
-	# displacing before the grid border, so there are no cracks)
-	var H := HORIZON
-	var xs := [-H, lo.x, hi.x, H]
-	var zs := [-H, lo.y, hi.y, H]
+	# skirt: 8 flat quads from the grids' border out to the horizon
+	var c := (wlo + whi) * 0.5
+	var H := maxf(HORIZON, (whi - wlo).length() * 1.5)
+	var xs := [c.x - H, wlo.x, whi.x, c.x + H]
+	var zs := [c.y - H, wlo.y, whi.y, c.y + H]
 	for j in 3:
 		for i in 3:
 			if i == 1 and j == 1:
 				continue
-			var b := verts.size()
+			var bi := verts.size()
 			verts.append(Vector3(xs[i], 0, zs[j]))
 			verts.append(Vector3(xs[i + 1], 0, zs[j]))
 			verts.append(Vector3(xs[i + 1], 0, zs[j + 1]))
 			verts.append(Vector3(xs[i], 0, zs[j + 1]))
-			idx.append_array([b, b + 1, b + 2, b, b + 2, b + 3])
+			idx.append_array([bi, bi + 1, bi + 2, bi, bi + 2, bi + 3])
 	var normals := PackedVector3Array()
 	normals.resize(verts.size())
 	normals.fill(Vector3.UP)
@@ -100,6 +95,35 @@ static func _water_mesh(map: MapData, mat: Material) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	mesh.surface_set_material(0, mat)
 	return mesh
+
+
+## Water quads on a grid from lo to hi, skipping the rectangle `hole` and every quad with no wet
+## corner: a corner is dry on land well above the sea, or on ground the open sea doesn't reach
+## (the Pedra de Lume crater floor lies below the sea level and holds none of it).
+static func _grid(map: MapData, lo: Vector2, hi: Vector2, st: float, hole: Rect2, verts: PackedVector3Array,
+		idx: PackedInt32Array) -> void:
+	var nx := int(round((hi.x - lo.x) / st))
+	var nz := int(round((hi.y - lo.y) / st))
+	var b0 := verts.size()
+	var is_dry := PackedByteArray()
+	is_dry.resize((nx + 1) * (nz + 1))
+	for r in nz + 1:
+		for c in nx + 1:
+			var p := lo + Vector2(c, r) * st
+			verts.append(Vector3(p.x, 0.0, p.y))
+			var dry := map.height_at(p.x, p.y) > map.sea_level + LAND_CLEAR or not map.is_ocean(p)
+			if not map.in_world(p) and map.base != null:
+				dry = false
+			is_dry[r * (nx + 1) + c] = 1 if dry else 0
+	var use_hole := hole.size != Vector2.ZERO
+	for r in nz:
+		for c in nx:
+			if use_hole and hole.encloses(Rect2(lo + Vector2(c, r) * st, Vector2(st, st)).grow(-0.01)):
+				continue
+			var i := r * (nx + 1) + c
+			if is_dry[i] and is_dry[i + 1] and is_dry[i + nx + 1] and is_dry[i + nx + 2]:
+				continue
+			idx.append_array([b0 + i, b0 + i + 1, b0 + i + nx + 2, b0 + i, b0 + i + nx + 2, b0 + i + nx + 1])
 
 
 ## Invisible wall along the coast. pier_gaps: [origin, axis (seaward), half width, length] per
